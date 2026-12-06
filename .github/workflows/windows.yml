@@ -1,0 +1,63 @@
+# Run AgentCake's tests and checks on Windows when a branch named windows-test-<name> is pushed (we test on GitHub's
+# Windows machines; nothing is built or published).
+#
+# The maintainers push the files they want tested to such a branch. This job runs what a pull request passes
+# (CONTRIBUTING.md, "Tests and checks") on three machines: Windows x64 with the oldest Python AgentCake supports
+# (pyproject.toml's requires-python) and with the release's Python (tools/releasing/release.json), and Windows on Arm64
+# with the release's Python. Python keeps Windows' own defaults (no UTF-8 mode), as on the computers AgentCake is
+# installed on, and the tests turn its default-encoding warnings into errors (PEP 597): on Windows, a file opened
+# without an encoding is read and written in the code page, not in UTF-8. Every machine and every command reports its
+# own failures. Not run here: the release build (release.yml builds it on Linux), the browser tests (they skip, as
+# web/node_modules is not installed) and the visual comparison of the local pages (its baselines are rendered on macOS).
+# .gitattributes checks text files out with LF line endings, so the tests read the same bytes as on macOS and Linux.
+#
+# Actions are pinned by commit; the version is in the comment.
+name: windows
+
+on:
+  push:
+    branches: ["windows-test-*"]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: ${{ matrix.os }} ${{ matrix.architecture }}, Python ${{ matrix.python }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60 # a test that hangs on Windows ends the job after an hour, not after GitHub's six
+    strategy:
+      fail-fast: false # one machine failing does not cancel the others
+      matrix:
+        include:
+          - {os: windows-2025, architecture: x64, python: "3.11"}
+          - {os: windows-2025, architecture: x64, python: "3.14"}
+          - {os: windows-11-arm, architecture: arm64, python: "3.14"}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        id: python
+        with:
+          python-version: ${{ matrix.python }}
+          architecture: ${{ matrix.architecture }}
+      # Each command runs even when the one before it failed, but never with another Python than the machine's.
+      - name: Python and machine
+        if: ${{ !cancelled() && steps.python.outcome == 'success' }}
+        run: python -I -c "import platform, sys; print(sys.version, platform.machine())"
+      - name: Nothing hard-coded
+        if: ${{ !cancelled() && steps.python.outcome == 'success' }}
+        run: python tools/check_hardcode.py
+      - name: Standard library only
+        if: ${{ !cancelled() && steps.python.outcome == 'success' }}
+        run: python tools/check_imports.py
+      - name: Standard library only, in tools
+        if: ${{ !cancelled() && steps.python.outcome == 'success' }}
+        run: python tools/check_imports.py tools
+      - name: Small files
+        if: ${{ !cancelled() && steps.python.outcome == 'success' }}
+        run: python tools/check_size.py
+      - name: Tests
+        if: ${{ !cancelled() && steps.python.outcome == 'success' }}
+        run: python -I -X warn_default_encoding -W error::EncodingWarning -m unittest discover -s tests -v
