@@ -170,7 +170,9 @@ class PublicHandler(LocalHandler):
         n = self.body_length(c["public_max_body_bytes"], cors)
         if n is None:
             return None
-        return self.send(view(Request(p, {}, self.headers, self.rfile.read(n))), cors=cors)
+        # The query stays: collect rebuilds from it the target a Web Bot Auth signature covers (cake.js's ?z=gzip).
+        query = parse_qs(urlsplit(self.path).query)
+        return self.send(view(Request(p, query, self.headers, self.rfile.read(n))), cors=cors)
 
 
 class Listener(ThreadingHTTPServer):
