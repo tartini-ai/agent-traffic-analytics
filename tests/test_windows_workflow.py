@@ -22,7 +22,8 @@ PYPROJECT = os.path.join(ROOT, "pyproject.toml")
 X64 = "windows-2025"  # GitHub's labels: Windows Server 2025 on x64
 ARM64 = "windows-11-arm"  # and Windows 11 on Arm64
 AFTER_SETUP = "if: ${{ !cancelled() && steps.python.outcome == 'success' }}"
-ENCODING_ERRORS = ["-X", "warn_default_encoding", "-W", "error::EncodingWarning"]  # PEP 597
+# PEP 597; -W default first, since with any -W unittest no longer shows the other warnings itself, and a later -W wins
+ENCODING_ERRORS = ["-X", "warn_default_encoding", "-W", "default", "-W", "error::EncodingWarning"]
 
 
 def read(path):
@@ -38,8 +39,9 @@ def pull_request_commands():
 
 def on_windows(command):
     """A command of CONTRIBUTING.md as the workflow runs it: python, since python.org's Python on Windows has no
-    python3, and the tests with default-encoding warnings as errors (after -I), since a file opened there without an
-    encoding is read and written in the code page."""
+    python3, and the tests with default-encoding warnings as errors and the other warnings shown (after -I), since a
+    file opened there without an encoding is read and written in the code page. CONTRIBUTING.md may already have the
+    switches."""
     words = command.split()
     words[0] = "python"
     if "unittest" in words and "warn_default_encoding" not in words:
@@ -76,8 +78,8 @@ class Workflow(unittest.TestCase):
         for command in commands:
             self.assertTrue(command.startswith("python3 "), command)
             self.assertRegex(self.text, rf"(?m)^        run: {re.escape(on_windows(command))}$")
-        self.assertIn("        run: python -I -X warn_default_encoding -W error::EncodingWarning -m unittest discover "
-                      "-s tests -v\n", self.text)
+        self.assertIn("        run: python -I -X warn_default_encoding -W default -W error::EncodingWarning -m unittest "
+                      "discover -s tests -v\n", self.text)
 
     def test_every_machine_and_every_command_reports_its_own_failures(self):
         """One machine failing does not stop the others, and one command failing does not skip the ones after it;

@@ -6,10 +6,12 @@
 # (pyproject.toml's requires-python) and with the release's Python (tools/releasing/release.json), and Windows on Arm64
 # with the release's Python. Python keeps Windows' own defaults (no UTF-8 mode), as on the computers AgentCake is
 # installed on, and the tests turn its default-encoding warnings into errors (PEP 597): on Windows, a file opened
-# without an encoding is read and written in the code page, not in UTF-8. Every machine and every command reports its
-# own failures. Not run here: the release build (release.yml builds it on Linux), the browser tests (they skip, as
-# web/node_modules is not installed) and the visual comparison of the local pages (its baselines are rendered on macOS).
-# .gitattributes checks text files out with LF line endings, so the tests read the same bytes as on macOS and Linux.
+# without an encoding is read and written in the code page, not in UTF-8. -W default, before it, keeps the other
+# warnings (DeprecationWarning, ResourceWarning) shown: with any -W, unittest no longer shows them itself. Every machine
+# and every command reports its own failures. Not run here: the release build (release.yml builds it on Linux), the
+# browser tests (they skip, as web/node_modules is not installed) and the visual comparison of the local pages (its
+# baselines are rendered on macOS). .gitattributes checks text files out with LF line endings, so the tests read the
+# same bytes as on macOS and Linux.
 #
 # Actions are pinned by commit; the version is in the comment.
 name: windows
@@ -60,4 +62,4 @@ jobs:
         run: python tools/check_size.py
       - name: Tests
         if: ${{ !cancelled() && steps.python.outcome == 'success' }}
-        run: python -I -X warn_default_encoding -W error::EncodingWarning -m unittest discover -s tests -v
+        run: python -I -X warn_default_encoding -W default -W error::EncodingWarning -m unittest discover -s tests -v
