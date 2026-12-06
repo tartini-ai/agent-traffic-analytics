@@ -7,7 +7,9 @@ The new session takes the page view's records that describe the browser it runs 
 record, the environment and the checks, made once when the page opened), never what an agent product showed at a moment
 of the earlier session: Claude in Chrome's indicator lit while it acted there does not make a person's clicks half an
 hour later a Human + agent session. The indicator's watch still counts as running on the page, so an agent that acts in
-the new session with its indicator lit is named by it there.
+the new session with its indicator lit is named by it there. botscent's reasons are told apart the same way: those that
+describe the browser and its machine come along (env_rules.json botscent.machine_reasons), so Muse's cloud browser
+holding its place on a page is still Muse's half an hour later; those of a moment of the earlier session stay there.
 """
 import http.client
 import json
@@ -18,6 +20,8 @@ import unittest
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, HERE)
+sys.path.insert(0, os.path.join(HERE, "tests"))
+from test_judging_cloud_brands import MUSE_BRANDS, MUSE_GPU, MUSE_RULE, MUSE_UA, PASSWORD_MANAGER  # noqa: E402
 from agentcake import collect, config, judging, store, visit_batches  # noqa: E402
 from agentcake.responses import Request  # noqa: E402
 
@@ -29,6 +33,12 @@ CHROME = ("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (K
           "Safari/537.36")
 INDICATOR = "claude-chrome.working"  # agent_markers.json: Claude in Chrome's "working" indicator
 AGENT_CLASSES = ("agent", "mixed")
+# Muse's cloud browser as cake.js records it (test_judging_cloud_brands.py: a browser's values, no visitor's data)
+MUSE_ENV = {"userAgent": MUSE_UA, "platform": "Linux x86_64", "vendor": "Google Inc.", "languages": ["en-US", "en"],
+            "screen": {"w": 1920, "h": 1080}, "webgl": {"vendor": "Google Inc. (Google)", "renderer": MUSE_GPU},
+            "hasFocus": True, "visibilityState": "visible",
+            "uaData": {"brands": [{"brand": brand, "version": version} for brand, version in MUSE_BRANDS],
+                       "platform": "Linux", "mobile": False}}
 
 
 def clicks(n, start_ms, wobble):
@@ -57,9 +67,9 @@ class ContinuedPage(unittest.TestCase):
         self.con = store.db()
         self.addCleanup(self.con.close)
 
-    def post(self, seq, t, raw, signals, tab=TAB):
+    def post(self, seq, t, raw, signals, tab=TAB, ua=CHROME):
         body = {"v": 1, "k": KEY, "s": tab, "pv": PV, "seq": seq, "t": t, "u": "https://shop.example/x",
-                "why": "timer", "ua": CHROME, "wd": False, "e": [], "r": raw, "x": signals}
+                "why": "timer", "ua": ua, "wd": False, "e": [], "r": raw, "x": signals}
         answer = collect.from_local(Request("/collect", {}, http.client.HTTPMessage(), json.dumps(body).encode()))
         self.assertEqual(answer.status, 204)
 
@@ -108,6 +118,46 @@ class ContinuedPage(unittest.TestCase):
         _, continued = self.sessions()
         (view,) = visit_batches.batches(self.con, continued)
         self.assertEqual([record["ty"] for record in view["x"]], ["page", "markers", "env"])
+
+    def test_the_continued_page_view_brings_botscents_reasons_that_describe_the_machine_and_no_other(self):
+        """botscent made its checks when the page opened: its reasons that describe the browser and its machine
+        (env_rules.json botscent.machine_reasons) hold in the session that continues the page. What it saw of an agent
+        at work there (Claude in Chrome's marker), and the verdict and the name it drew from that, stay behind."""
+        page = {"t": T0, "ty": "page", "n": 1, "nav": "navigate"}
+        scent = {"t": T0 + 300, "ty": "botscent", "why": "change", "type": "agent", "agent": "claude-chrome",
+                 "reasons": [PASSWORD_MANAGER, "claude.marker.active"], "probes": {}, "ver": "1.2.0"}
+        self.post(0, T0, clicks(3, T0 + 2 * S, 0), [page, scent])
+        later = T0 + 31 * MINUTE
+        self.post(1, later, clicks(3, later + 2 * S, 3), [])
+        _, continued = self.sessions()
+        (view,) = visit_batches.batches(self.con, continued)
+        self.assertEqual(view["x"], [page, {"t": T0 + 300, "ty": "botscent", "ver": "1.2.0",
+                                            "reasons": [PASSWORD_MANAGER]}])
+
+    def test_muses_cloud_browser_holding_its_page_is_still_muses_in_the_session_that_continues_it(self):
+        """Muse opens a page, clicks once and holds its place; 38 minutes later the pointer moves on the same page, in
+        a new session with no action (issue 33). Its browser is the one botscent found 1Password's credential
+        accessors in when the page opened, so the new session is Muse's too, whichever way it began: the collector
+        cut the tab, or cake.js began a new tab session on the page."""
+        scent = {"t": T0 + 300, "ty": "botscent", "why": "start", "type": "agent", "agent": "muse",
+                 "reasons": [PASSWORD_MANAGER], "probes": {}, "ver": "1.2.0"}
+        opened = [{"t": T0, "ty": "page", "n": 1, "nav": "navigate", "prerendering": False, "vis": "visible"},
+                  {"t": T0 + 200, "ty": "env", "env": MUSE_ENV}, scent]
+        later = T0 + 38 * MINUTE
+        moves = [{"t": later + k * 45, "ty": "mousemove", "cx": 100 + 9 * k, "cy": 200 + 4 * k, "sx": 110 + 9 * k,
+                  "sy": 280 + 4 * k, "mx": 3, "my": 1, "tr": 1} for k in range(3)]
+        began = {"the collector cut the tab": (1, TAB, []),
+                 "cake.js began a new tab session": (0, "4" * 32, [{"t": later, "ty": "session", "why": "idle"}])}
+        for how, (seq, tab, signals) in began.items():
+            with self.subTest(how):
+                self.setUp()
+                self.post(0, T0, clicks(1, T0 + 2 * S, 0), opened, ua=MUSE_UA)
+                self.post(seq, later, moves, signals, tab=tab, ua=MUSE_UA)
+                first, continued = self.sessions()
+                self.assertEqual((self.judged(first)["class"], self.judged(first)["name"]), ("agent", "muse"))
+                verdict = self.judged(continued)
+                self.assertEqual((verdict["class"], verdict["name"]), ("agent", "muse"))
+                self.assertIn(MUSE_RULE, [reason["id"] for reason in verdict["reasons"]])
 
     def test_a_page_continued_twice_brings_its_records_in_the_order_they_were_made(self):
         """Readers take the last record of a kind (the environment, BotD's result): the oldest session's come first."""

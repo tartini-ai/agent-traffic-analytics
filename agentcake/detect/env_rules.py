@@ -213,6 +213,9 @@ def parse_rules(data):
     strays = sorted({reason for rule in rules for reason in rule.botscent if reason not in known})
     if strays:
         raise EnvRulesError(f"botscent reasons not in botscent.page_reasons: {strays}")
+    strays = sorted(set(table.botscent.get("machine_reasons", [])) - known)  # what a continued page view brings
+    if strays:
+        raise EnvRulesError(f"botscent.machine_reasons not in botscent.page_reasons: {strays}")
     return table
 
 

@@ -79,6 +79,13 @@ class TableTest(unittest.TestCase):
         covered = {reason for rule in self.table.rules for reason in rule.botscent}
         self.assertEqual(covered, set(self.table.botscent["page_reasons"]))
 
+    def test_the_botscent_reasons_a_continued_page_view_brings_describe_the_machine_not_a_moment(self):
+        machine, moments = set(self.table.botscent["machine_reasons"]), {
+            "codex.overlay.shadow-root", "chatgpt.badge.active", "claude.marker.active", "hidden.input.focus-emulated",
+            "hidden.input.trusted-pointerdown"}  # an agent's mark on the page, input sent to a hidden page
+        self.assertEqual(machine, set(self.table.botscent["page_reasons"]) - moments)
+        self.assertIn("muse.cloud-browser.password-manager", machine)
+
     def test_every_header_a_rule_reads_is_kept_by_the_adapter(self):
         text = json.dumps([rule.match for rule in self.table.rules] + [list(rule.report) for rule in self.table.rules])
         read = set(re.findall(r"(?:nav\.headers|collect\.headers)\.([a-z-]+)", text))
@@ -116,6 +123,8 @@ class TableTest(unittest.TestCase):
                 parse_rules(merge(good, {"rules": [dict(first, **change)]}))
         with self.assertRaises(EnvRulesError):
             parse_rules(merge(good, {"rules": [first, first]}))
+        with self.assertRaisesRegex(EnvRulesError, "machine_reasons not in botscent.page_reasons"):
+            parse_rules(merge(good, {"botscent": {"machine_reasons": ["no.such.reason"]}}))
 
 
 class RuleCaseTest(unittest.TestCase):

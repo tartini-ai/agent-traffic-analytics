@@ -8,11 +8,14 @@ comes back as one batch with pv None and the session's URL. A page view that beg
 and went on in this one (a new session begun on the page after 30 minutes without activity, session_split.py) brings
 its signal records from that session too, those of BROUGHT: the page record, the environment and the checks were made
 once, when the page opened, and they describe the browser this session runs in as well, and the start of the watch on
-agent marks says that the watch runs on the page. What an agent product showed at a moment of that session (a mark it
-drew, botscent's verdicts, which name such marks too) and the page's other moments stay there: an agent that acted
-before the session began is no evidence of who acts in it, nor is a DOM lookup the page's exit record lists from
-before it (hookHits, each with its time). A page view whose page record is in this session opened
-here and brings nothing, whatever page view id another session used.
+agent marks says that the watch runs on the page. botscent's records come too, with only their reasons that describe
+the browser and its machine (env_rules.json botscent.machine_reasons, among them 1Password's credential accessors,
+which name Muse's cloud browser): botscent made those checks when the page opened as well. What an agent product
+showed at a moment of that session (a mark it drew, botscent's other reasons, which name such marks too, and the
+verdict and name botscent drew from all of them) and the page's other moments stay there: an agent that acted before
+the session began is no evidence of who acts in it, nor is a DOM lookup the page's exit record lists from before it
+(hookHits, each with its time). A page view whose page record is in this session opened here and brings nothing,
+whatever page view id another session used.
 
 collect_requests(con, session_id) -> the network facts of the visit's upload requests (netfacts.request_facts),
 oldest first, in from_cake's collect_requests shape: {"headers": [[name, value], ...]}, with "ip_class" when the
@@ -32,6 +35,7 @@ the behaviour layer so.
 import json
 
 from agentcake import log_formats, streams
+from agentcake.detect.env_rules import load_rules
 from agentcake.detect.shapes import is_measure
 from agentcake.upload import FORMAT_VERSION, RECORD_FIELDS
 
@@ -45,6 +49,9 @@ LOG_SOURCE = "log"  # log_match.SOURCE: the requests rows `agentcake logs import
 # protocol: the signal records (docs/collect-format.md) cake.js makes once when a page opens to describe its browser,
 # and the agent marks' watch (its start and exit records, never a mark): what a continued page view brings
 BROUGHT = frozenset({"page", "env", "auto", "cdp", "probes", "botd", "frames", "markers"})
+# protocol: botscent's record, its list of reasons, and what a continued page view keeps of one beside the reasons that
+# describe the browser and its machine: when it was made and botscent's version, never its verdict or the name it gave
+BOTSCENT_RECORD, REASONS, BOTSCENT_KEPT = "botscent", "reasons", ("t", "ty", "ver")
 # protocol: the raw record fields the judge reads (docs/collect-format.md, "r: raw input records"), by the type cake.js
 # sends: text, a number (none for a value it has not, as null; one beyond what a JavaScript number counts in whole
 # units is no measure, shapes.is_measure), and the target's box
@@ -124,8 +131,9 @@ def _earlier_signals(con, session_id, views):
     has them: one whose page record (made when it opened) is its own opened here, whatever page view id another
     session used. A page view cake.js began a new tab session on (its session record) takes them from any earlier
     session of that page view, as does one the collector cut (session_split.py) from a session that began so; another
-    one the collector cut, from the tab's own earlier sessions only. A continued page view's exit record keeps only
-    the DOM lookups made since its own records begin (_since)."""
+    one the collector cut, from the tab's own earlier sessions only. A botscent record comes with them as _brought
+    gives it. A continued page view's exit record keeps only the DOM lookups made since its own records begin
+    (_since)."""
     signals = FIELD_OF_STREAM[SIGNALS_STREAM]
     shared = {pv for pv, view in views.items() if pv is not None
               and not any(isinstance(record, dict) and record.get("ty") == PAGE_RECORD for record in view[signals])}
@@ -150,14 +158,29 @@ def _earlier_signals(con, session_id, views):
         if same_tab:
             rotated |= {page for _, _, text, page in streams.read_events(con, other, [SIGNALS_STREAM], with_page=True)
                         if page in shared and _began_here(json.loads(text))}
-    brought = {}
+    brought, machine = {}, load_rules().botscent.get("machine_reasons", ())
     for other, same_tab in earlier:
         for _, _, text, page in streams.read_events(con, other, [SIGNALS_STREAM], with_page=True):
-            record = json.loads(text) if page in rotated or (same_tab and page in shared) else None
-            if isinstance(record, dict) and isinstance(record.get("ty"), str) and record["ty"] in BROUGHT:
+            record = _brought(json.loads(text), machine) if page in rotated or (same_tab and page in shared) else None
+            if record is not None:
                 brought.setdefault(page, []).append(record)
     for page, records in brought.items():
         views[page][signals] = records + views[page][signals]
+
+
+def _brought(record, machine):
+    """An earlier session's signal record as a continued page view brings it, or None for one that stays there: a
+    record of BROUGHT as it is; a botscent record with only its reasons that describe the browser and its machine
+    (machine: env_rules.json botscent.machine_reasons), when it has one, and without the verdict and the name
+    botscent drew from all its reasons, the page's moments among them."""
+    kind = record.get("ty") if isinstance(record, dict) else None
+    if not isinstance(kind, str):
+        return None
+    if kind in BROUGHT:
+        return record
+    reasons = record.get(REASONS) if kind == BOTSCENT_RECORD else None
+    kept = [reason for reason in reasons if reason in machine] if isinstance(reasons, list) else []
+    return {**{key: record[key] for key in BOTSCENT_KEPT if key in record}, REASONS: kept} if kept else None
 
 
 def _began_here(record):

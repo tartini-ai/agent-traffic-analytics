@@ -67,6 +67,12 @@
       "instinct.credentials.wrappers", "instinct.geetest.accessor-pair", "grok.cloud-computer.environment",
       "codex.prompt.anonymous-native", "codex.keyboard.empty-layout-map", "codex.overlay.shadow-root",
       "chatgpt.badge.active", "claude.marker.active", "hidden.input.focus-emulated", "hidden.input.trusted-pointerdown"
+    ],
+    "$comment": "machine_reasons: the page reasons that describe the browser and the machine it runs on, which stay true for every page that browser opens: navigator.webdriver, the engine the user agent or platform declares, a password manager's or a product's own accessors and wrappers on the page's credential, CAPTCHA and prompt functions, the keyboard layout map, and the machine's platform, renderer, screen and fonts. A page view that a new session continues (after 30 minutes without activity, agentcake/visit_batches.py) brings these reasons from the botscent records of the tab's earlier session, as it brings the environment record: botscent made its checks when the page opened. The other page reasons say what was on the page or what was done on it at a moment (the Codex overlay, ChatGPT for Chrome's badge, Claude in Chrome's marker, input sent to a hidden page): they stay in the session they were seen in, since an agent that acted before a session began is no evidence of who acts in it.",
+    "machine_reasons": [
+      "browser.webdriver-flag", "ua.page-declared-engine", "muse.cloud-browser.password-manager",
+      "instinct.credentials.wrappers", "instinct.geetest.accessor-pair", "grok.cloud-computer.environment",
+      "codex.prompt.anonymous-native", "codex.keyboard.empty-layout-map"
     ]
   },
   "rules": [
