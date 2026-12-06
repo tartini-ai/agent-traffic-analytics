@@ -111,6 +111,8 @@ class NamesTest(unittest.TestCase):
         grok = self.snapshot.match_ua("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) "
                                       "Chrome/139.0.0.0 Safari/537.36 GrokAgent/1.0 (u:0123456789abcdef)")
         self.assertEqual((claude["id"], claude["evidence"]), ("claude-agent", "listed"))
+        # the token is the hosted browser's; the product Anthropic names for it is the name shown (issue 35)
+        self.assertEqual((claude["name"], claude["matched"]), ("Claude Duet", "Claude-Agent"))
         self.assertEqual((grok["id"], grok["category"], grok["evidence"]), ("grok-bot", "agent", "unverified"))
 
     def test_grok_bot_is_distinct_from_other_grok_user_agents(self):

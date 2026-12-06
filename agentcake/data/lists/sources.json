@@ -76,11 +76,11 @@
     "cake": [
       {
         "id": "claude-agent",
-        "name": "Claude-Agent",
+        "name": "Claude Duet",
         "operator": "Anthropic",
         "kind": "cloud-agent",
         "patterns": [{"match": "token", "text": "Claude-Agent"}],
-        "note": "Anthropic's hosted browser, which Claude products such as Claude Duet use to act for a user. Anthropic's help center (support.claude.com, article 18234133, read 2026-11-16) documents the Claude-Agent token in the browser's own User-Agent, for example 'compatible; Claude-Agent/1.0', and the addresses it sends from in its SAIL file (ip_ranges: anthropic-claude-agent). botscent does not list it."
+        "note": "Claude Duet's browser: Anthropic's hosted browser, which acts for a user. Anthropic's help center (support.claude.com, article 18234133, read 2026-11-16 and 2026-12-06) documents the Claude-Agent token in the browser's own User-Agent, for example 'compatible; Claude-Agent/1.0', and the addresses it sends from in its SAIL file (ip_ranges: anthropic-claude-agent). The article says some Claude products use this browser and names only Claude Duet, so the visit is shown as Claude Duet (issue 35); the token and the list id stay Claude-Agent and claude-agent. botscent does not list it."
       },
       {
         "id": "antigravity-browser",

@@ -635,15 +635,15 @@
       "collisions": "User-agent switcher extensions."
     },
     {
-      "id": "env.spoof.system-font-names", "layer": "env", "kind": "spoofing", "half": "page", "scope": "page", "strength": "soft", "enabled": true,
-      "title": "The browser appears to run on a Mac but reports another operating system.",
+      "id": "env.spoof.system-font-names", "layer": "env", "kind": "spoofing", "half": "page", "scope": "page", "strength": "weak", "enabled": true,
+      "title": "The browser resolves Apple's system font names but reports another operating system.",
       "detail": "The user agent and navigator.platform report Windows, Linux, or Android. However, the browser resolves the -apple-system or BlinkMacSystemFont font name. Apple's systems resolve these names, and other systems do only when they add aliases for them, for example with fontconfig on Linux.",
       "match": {"path": "auto.systemFontNames", "eq": "disagree"},
       "report": ["auto.systemFontNames", "env.userAgent", "env.platform"],
-      "grade": "measured", "date": "2026-11-14",
-      "evidence": "Our test page on this Mac, 2026-11-14: Camoufox claiming Linux or Windows resolves -apple-system (3 of 3), fingerprint-suite (Chromium with a generated Windows or Linux fingerprint) resolves BlinkMacSystemFont (4 of 4); the same Mac's Chrome and Camoufox claiming macOS agree. Both tools bring the claimed system's fonts, voices and graphics limits, so only these names give the Mac away. Engines map them only on Apple's systems, unless the system gives the name an alias (fontconfig can on Linux). Not yet measured on real visitors.",
+      "grade": "measured", "date": "2026-12-06",
+      "evidence": "Our test page on this Mac, 2026-11-14: Camoufox claiming Linux or Windows resolves -apple-system (3 of 3), fingerprint-suite (Chromium with a generated Windows or Linux fingerprint) resolves BlinkMacSystemFont (4 of 4); the same Mac's Chrome and Camoufox claiming macOS agree. Both tools bring the claimed system's fonts, voices and graphics limits, so only these names give the Mac away. Engines map them only on Apple's systems, unless the system gives the name an alias (fontconfig can on Linux). Weak since 2026-12-06: Anthropic's hosted browser (Claude-Agent, issue 35) runs Linux, with Linux fonts and a Linux user agent, client hints and navigator.platform, and resolves these names through such an alias. A person's Linux desktop with the alias would hold the rule the same way, and with DevTools open (env.auto.cdp-runtime-leak) the two soft traces counted as an agent, so the rule goes into the reasons only. Not yet measured on real visitors.",
       "sources": ["runs"],
-      "collisions": "On a Mac, a user-agent switcher that also changes navigator.platform, and a developer tool's device emulation (a phone's user agent on a Mac). On Linux, a fontconfig alias for -apple-system or BlinkMacSystemFont, which some developers set so that font stacks starting with Apple's names look right."
+      "collisions": "On a Mac, a user-agent switcher that also changes navigator.platform, and a developer tool's device emulation (a phone's user agent on a Mac). On Linux, a fontconfig alias for -apple-system or BlinkMacSystemFont, which some developers set so that font stacks starting with Apple's names look right, and which Anthropic's hosted browser has."
     },
     {
       "id": "env.spoof.request-os-mismatch", "layer": "env", "kind": "spoofing", "half": "collector", "scope": "session", "strength": "soft", "enabled": true,
