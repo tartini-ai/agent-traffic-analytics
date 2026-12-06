@@ -20,7 +20,7 @@ signature that does not verify. Never impersonation, only self-reported: a missi
 signature outside its time window, local mode (every visit is 127.0.0.1), no address (also an address the address
 check found to be a CDN's: address_check.py), or a name with nothing to check it against. A signature that does not
 verify but covers what a proxy in front of the site may rewrite (verdict.json "signature_proxy_components") could not
-be verified, which is not impersonation either.
+be verified: no impersonation by itself, and its name is checked like one no signature covers (reverse DNS, ranges).
 
     identify(evidence, lists_=None, settings=None) -> Identity
     claims_from_signals(signals) -> {"user_agents": {half: [User-Agent]}, "platform"}   from env_signals' dict
@@ -162,7 +162,6 @@ def _is_generic(entry):
     return bool(datafiles.load(KINDS_FILE)["kinds"][entry["kind"]].get("generic"))
 
 
-
 def _without_uploads_tools(claims, user_agents, found):
     """The claims without the tools only the uploads name, when they are the only tools named, the page reported a
     User-Agent and none of the uploads' is one it reported (see the module docstring): no automated browser, tool name
@@ -267,7 +266,7 @@ def _verify(named, signature, half, evidence, lists_, settings, found):
     outcome = signature.outcome if signature else None
     signer = _signer_entry(lists_, signature.signer or signature.claimed) if signature else None
     if outcome == webbotauth.INVALID:
-        return _invalid_signature(signature, half, signer or named, settings, found)
+        return _invalid_signature(signature, half, signer or named, evidence, lists_, settings, found)
     if outcome in (webbotauth.VERIFIED, webbotauth.DECLARED):
         found.add(reason("verify.signature", half, signature.signer or signature.claimed,
                          signature=webbotauth.as_facts(signature)))
@@ -279,22 +278,25 @@ def _verify(named, signature, half, evidence, lists_, settings, found):
     return _infrastructure(evidence, found)
 
 
-def _invalid_signature(signature, half, target, settings, found):
+def _invalid_signature(signature, half, target, evidence, lists_, settings, found):
+    """Impersonation, unless the signature covers what a proxy may rewrite: its name is then checked without it."""
     facts = webbotauth.as_facts(signature)
     covers = signature.facts.get("covers", "")
     covered = {item.split(";")[0].strip('"') for item in covers.split()}  # component names, without parameters
     rewritable = [c for c in settings["signature_proxy_components"] if c in covered]
     if rewritable:
         found.add(reason("verify.signature-proxy", half, covers, signature=facts, components=", ".join(rewritable)))
-        return {"entry": target, "status": UNVERIFIABLE, "evidence": ("declared",) if target else ()}
+        if not target:
+            return {"entry": None, "status": UNVERIFIABLE, "evidence": ()}
+        checked = _verify_name(target, evidence, lists_, found, signed=True)  # reverse DNS, the published ranges
+        return dict(checked, status=UNVERIFIABLE) if checked["status"] == SELF_REPORTED else checked
     found.add(reason("verify.signature-forged", half, covers, signature=facts,
                      name=target["name"] if target else signature.signer))
     return {"status": IMPERSONATION, "impersonating": target, "evidence": ("impersonation",)}
 
 
 def _verify_name(entry, evidence, lists_, found, signed):
-    """Check a declared name against reverse DNS, then the published ranges; signed: a signature already said
-    why it is self-reported."""
+    """Check a declared name against reverse DNS, then the ranges; signed: a signature said why it is self-reported."""
     rdns = evidence.get("rdns")
     if rdns and rdns.get("name") == entry["id"]:
         if rdns.get("verified"):

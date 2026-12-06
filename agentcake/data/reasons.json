@@ -86,7 +86,7 @@
     "verify.signature-forged": {"layer": "verify", "grade": "source", "tone": "agent",
       "text": "The signature for {name} fails verification. Visits that fail this check are treated as impersonation.", "detail": "{signature_detail}"},
     "verify.signature-proxy": {"layer": "verify", "grade": "source", "tone": "none",
-      "text": "The signature couldn't be verified, possibly because a proxy in front of your site changed the request. The visit isn't marked as impersonation.", "detail": "{signature_detail} The signature covers {components}. A proxy in front of your site can rewrite these parts."},
+      "text": "The signature couldn't be verified, possibly because a proxy in front of your site changed the request. This failed check alone isn't treated as impersonation.", "detail": "{signature_detail} The signature covers {components}. A proxy in front of your site can rewrite these parts."},
     "verify.ip-range": {"layer": "verify", "grade": "source", "tone": "agent",
       "text": "Verified: the IP address is in a range that {operator} publishes for {name}.", "detail": "The IP address is in {range}."},
     "verify.ip-agent-range": {"layer": "verify", "grade": "source", "tone": "agent",

@@ -102,8 +102,8 @@ def _web_bot_auth(request, session_id, c, public):
     """The Web Bot Auth result of a request carrying Signature-Input or Signature-Agent, as evidence.py reads it;
     None for a request without them, or when the bundled lists cannot be read (doctor says why). The target is
     rebuilt from what the listener kept, so a signature over the path or query may not verify: verdict.json's
-    signature_proxy_components then make it "could not verify", never impersonation. The authority is the request's
-    Host, then the site's other names (site_authorities)."""
+    signature_proxy_components then make it "could not verify", never impersonation by itself (the published ranges
+    still check its name). The authority is the request's Host, then the site's other names (site_authorities)."""
     headers = request.headers
     if not (headers.get(HEADERS["signature_input"]) or headers.get(HEADERS["signature_agent"])):
         return None
