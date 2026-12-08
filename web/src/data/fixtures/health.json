@@ -1,6 +1,7 @@
 {
   "ok": true,
   "version": "0.3.4",
+  "pid": 4242,
   "home": "~/.cake",
   "site_key": "<your-site-key>",
   "sessions": 150,

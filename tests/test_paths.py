@@ -12,6 +12,9 @@ no PATH, it is that command by its full path, and the background server is told 
 clean-up); `python3 -m agentcake` (SERVER.md's alias, docker exec) keeps the bare command name, which is what the alias
 is called. Every run uses a scratch CAKE_HOME and a free port.
 
+On Windows it is PowerShell's: test_paths_windows.py. On macOS and Linux a page shows a path in the home folder as ~/
+and the rest quoted, which sh expands, and the data folder keeps the mode the umask gives.
+
 The compiled pages are found in three places, in order: $CAKE_WEB_DIR when it is set; else the folder a release
 carries inside the package (agentcake/web/: wheel, .pyz and unpacked release alike); else web/dist next to the
 package, as a checkout has it after `npm run build`. Each is checked with a scratch package folder that has the one or
@@ -23,6 +26,7 @@ import os
 import re
 import shlex
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -59,6 +63,9 @@ class Scratch(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.scratch, True)
         self.env = dict(os.environ, CAKE_HOME=os.path.join(self.scratch, "home"), CAKE_PORT=str(free_port()))
         self.env.pop(paths.PYZ_ENV, None)
+        home = mock.patch.dict(os.environ, {"CAKE_HOME": self.env["CAKE_HOME"]})  # in this process too: never ~/.cake
+        home.start()
+        self.addCleanup(home.stop)
 
     def build_pyz(self):
         """agentcake.pyz the way a release makes it: the package and a bootstrap that unpacks it and runs it."""
@@ -75,12 +82,16 @@ class Scratch(unittest.TestCase):
 
 class FromThePyz(Scratch):
     def test_setup_print_names_a_command_that_runs(self):
+        """On Windows the command is PowerShell's, and Windows PowerShell runs it."""
         pyz = self.build_pyz()
-        printed = subprocess.run([sys.executable, pyz, "setup", "--print"], env=self.env, capture_output=True, text=True)
+        printed = subprocess.run([sys.executable, pyz, "setup", "--print"], env=self.env, capture_output=True,
+                                 encoding="utf-8")  # AgentCake writes UTF-8 on Windows, whatever the code page
         self.assertEqual(printed.returncode, 0, printed.stderr)
         command = re.search(r"Step 1\. Self-check:  (.+) doctor$", printed.stdout, re.M).group(1)
-        self.assertIn(pyz, command)
-        ran = subprocess.run(shlex.split(command) + ["--version"], env=self.env, capture_output=True, text=True)
+        self.assertIn(paths.quoted(pyz), command)
+        run = (["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", command + " --version"]
+               if os.name == "nt" else shlex.split(command) + ["--version"])
+        ran = subprocess.run(run, env=self.env, capture_output=True, encoding="utf-8")
         self.assertEqual((ran.returncode, ran.stdout.strip()), (0, VERSION_LINE), ran.stderr)
 
     def test_the_package_ran_from_its_unpacked_copy(self):
@@ -89,6 +100,7 @@ class FromThePyz(Scratch):
         self.assertTrue(os.path.isfile(os.path.join(self.env["CAKE_HOME"], "pyz", "test-1", "agentcake", "cli.py")))
 
 
+@unittest.skipIf(os.name == "nt", "sh's quoting, bin/agentcake and no .exe: Windows has test_paths_windows.py")
 class Launcher(Scratch):
     def test_started_from_a_pyz_it_is_this_python_and_the_pyz(self):
         pyz = self.build_pyz()
@@ -159,7 +171,8 @@ class Launcher(Scratch):
             for patch in self.as_installed_wheel([script, "start"], CAKE_HOME=self.env["CAKE_HOME"],
                                                  CAKE_PORT=self.env["CAKE_PORT"]):
                 stack.enter_context(patch)
-            stack.enter_context(mock.patch.object(daemon, "running", side_effect=[None, {"ok": True}]))
+            stack.enter_context(mock.patch.object(daemon, "running",
+                                                  side_effect=[None, {"ok": True, "pid": started.pid}]))
             popen = stack.enter_context(mock.patch("subprocess.Popen", return_value=started))
             stack.enter_context(mock.patch("time.sleep"))
             stack.enter_context(contextlib.redirect_stdout(io.StringIO()))
@@ -172,13 +185,36 @@ class Launcher(Scratch):
         started = mock.Mock(pid=4242)
         with mock.patch.dict(os.environ, {"CAKE_HOME": self.env["CAKE_HOME"], "CAKE_PORT": self.env["CAKE_PORT"]}), \
                 mock.patch.object(sys, "argv", [pyz, "start"]), \
-                mock.patch.object(daemon, "running", side_effect=[None, {"ok": True}]), \
+                mock.patch.object(daemon, "running", side_effect=[None, {"ok": True, "pid": started.pid}]), \
                 mock.patch("subprocess.Popen", return_value=started) as popen, \
                 mock.patch("time.sleep"), contextlib.redirect_stdout(io.StringIO()):
             os.makedirs(self.env["CAKE_HOME"], exist_ok=True)
             self.assertEqual(daemon.start(), 0)
         self.assertEqual(popen.call_args.kwargs["env"][paths.PYZ_ENV], pyz)
 
+
+@unittest.skipIf(os.name == "nt", "macOS and Linux only")
+class OnMacOSAndLinux(Scratch):
+    def test_a_command_a_page_shows_is_the_launcher_with_tilde(self):
+        program = os.path.expanduser("~/agentcake/bin/agentcake")
+        with mock.patch.object(paths, "_launcher_words", return_value=[program]):
+            self.assertEqual(paths.page_launcher(), "~/agentcake/bin/agentcake")
+
+    def test_the_tilde_stays_outside_the_quotes_sh_expands_it_only_there(self):
+        program = os.path.expanduser("~/My Tools/agentcake/bin/agentcake")
+        with mock.patch.object(paths, "_launcher_words", return_value=[program]):
+            shown = paths.page_launcher()
+        self.assertEqual(shown, "~/'My Tools/agentcake/bin/agentcake'")
+        said = subprocess.run(["sh", "-c", "printf %s " + shown], capture_output=True, text=True, encoding="utf-8")
+        self.assertEqual(said.stdout, program)
+
+    def test_the_data_folder_keeps_the_mode_the_umask_gives(self):
+        umask = os.umask(0)
+        os.umask(umask)
+        with mock.patch.dict(os.environ, {"CAKE_HOME": os.path.join(self.scratch, "made")}):
+            paths.make_home()
+            paths.make_home()  # a second call finds it made
+            self.assertEqual(stat.S_IMODE(os.stat(paths.home()).st_mode), 0o777 & ~umask)
 
 
 class WebFolder(unittest.TestCase):

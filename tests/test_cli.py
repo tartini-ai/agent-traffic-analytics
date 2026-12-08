@@ -5,23 +5,27 @@ AgentCake needs gets a sentence saying so from every entry point.
 
 Every command runs in its own process against a scratch CAKE_HOME and a free port, never the user's ~/.cake. Each
 command imports its own module when it runs: `--version` loads only the settings, the words and the paths,
-and the commands that need no database load no storage, judging or server.
+and the commands that need no database load no storage, judging or server. On Windows (paths.windows() stood in)
+every command writes UTF-8, which a coding agent reading its output through a pipe would otherwise get in the ANSI
+code page, without letters for most of the world's paths.
 """
-import json, os, shutil, socket, subprocess, sys, tempfile, tomllib, unittest
+import io, json, os, shutil, socket, subprocess, sys, tempfile, tomllib, unittest
+from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 import agentcake  # noqa: E402
-from agentcake import cli, wording  # noqa: E402
-from cake_server import free_port, pages_stub  # noqa: E402
+from agentcake import cli, processes, wording  # noqa: E402
+from cake_server import free_port, pages_stub, stop_cake  # noqa: E402
 
 MAIN_FILE = os.path.join(ROOT, "agentcake", "__main__.py")
 AGENTCAKE = [sys.executable, "-I", MAIN_FILE]  # what bin/agentcake runs
 VERSION_LINE = f"agentcake {agentcake.__version__}"
 OLD_PYTHON = (3, 10, 4, "final", 0)  # one minor version below the 3.11 that pyproject.toml asks for
-# What every command needs: the command line itself, the settings, the shipped data files, the words and the paths.
-CORE = {"agentcake", "agentcake.cli", "agentcake.config", "agentcake.datafiles", "agentcake.paths", "agentcake.units",
-        "agentcake.wording"}
+# What every command needs: the command line itself, the settings (and files.py, with which config.py saves them), the
+# shipped data files, the words and the paths.
+CORE = {"agentcake", "agentcake.cli", "agentcake.config", "agentcake.datafiles", "agentcake.files", "agentcake.paths",
+        "agentcake.units", "agentcake.wording"}
 # The database, the judging and the server: whatever loads one of them loads them through these.
 HEAVY = {"agentcake.store", "agentcake.streams", "agentcake.judging", "agentcake.server"}
 # Runs one command through cli.main in a fresh Python, then writes the agentcake modules it imported to a file.
@@ -42,7 +46,7 @@ def scratch_env():
 
 
 def run(command, env, *args, cwd=None):
-    return subprocess.run(command + list(args), env=env, cwd=cwd, capture_output=True, text=True)
+    return subprocess.run(command + list(args), env=env, cwd=cwd, capture_output=True, text=True, encoding="utf-8")
 
 
 class Sentence(unittest.TestCase):
@@ -59,6 +63,32 @@ class Sentence(unittest.TestCase):
         self.assertFalse(any("\u4e00" <= ch <= "\u9fff" for ch in out.stdout), "no Chinese")
 
 
+class OutputOnWindows(unittest.TestCase):
+    """main()'s stdout and stderr, standing in for a pipe in Windows' ANSI code page (cp1252 here)."""
+
+    PATH = "C:\\Users\\\u793a\u4f8b\\.cake"  # a user folder whose letters cp1252 does not have
+
+    def run_on(self, windows):
+        out = io.TextIOWrapper(io.BytesIO(), encoding="cp1252", errors="strict")
+        err = io.TextIOWrapper(io.BytesIO(), encoding="cp1252", errors="backslashreplace")
+        with mock.patch.object(cli.paths, "windows", return_value=windows), mock.patch.object(sys, "stdout", out), \
+                mock.patch.object(sys, "stderr", err):
+            self.assertEqual(cli.main(["--version"]), 0)
+        return out, err
+
+    def test_on_windows_both_write_utf8_and_keep_their_error_handlers(self):
+        out, err = self.run_on(windows=True)
+        self.assertEqual([(stream.encoding, stream.errors) for stream in (out, err)],
+                         [("utf-8", "strict"), ("utf-8", "backslashreplace")])
+        print(self.PATH, file=out)
+        out.flush()
+        self.assertIn(self.PATH.encode("utf-8"), out.buffer.getvalue())
+
+    def test_elsewhere_they_are_left_as_they_are(self):
+        out, err = self.run_on(windows=False)
+        self.assertEqual((out.encoding, err.encoding), ("cp1252", "cp1252"))
+
+
 class Version(unittest.TestCase):
     def setUp(self):
         self.env = scratch_env()
@@ -73,6 +103,8 @@ class Version(unittest.TestCase):
         out = run([sys.executable, "-m", "agentcake"], self.env, "--version", cwd=ROOT)
         self.assertEqual((out.returncode, out.stdout.strip()), (0, VERSION_LINE))
 
+    @unittest.skipIf(os.name == "nt", "bin/agentcake is a sh script, which Windows cannot run: there the wheel's "
+                     "agentcake.exe or python -m agentcake (test_python_dash_m_runs_the_package) starts AgentCake")
     def test_bin_agentcake_launcher(self):
         out = run([os.path.join(ROOT, "bin", "agentcake")], self.env, "--version")
         self.assertEqual((out.returncode, out.stdout.strip()), (0, VERSION_LINE))
@@ -89,7 +121,7 @@ class CommandsImportWhatTheyRun(unittest.TestCase):
     def modules_after(self, *args):
         listing = os.path.join(self.env["CAKE_HOME"], "modules.json")
         out = subprocess.run([sys.executable, "-I", "-c", IMPORTS_PROBE, ROOT, listing, *args], env=self.env,
-                             capture_output=True, text=True)
+                             capture_output=True, text=True, encoding="utf-8")
         self.assertEqual(out.returncode, 0, out.stderr)
         with open(listing, encoding="utf-8") as f:
             return set(json.load(f))
@@ -141,6 +173,7 @@ class Stop(unittest.TestCase):
     def test_stop_ends_the_background_cake(self):
         env = scratch_env()
         self.addCleanup(shutil.rmtree, env["CAKE_HOME"], True)
+        self.addCleanup(stop_cake, env)  # one this test did not stop
         self.assertEqual(run(AGENTCAKE, env, "start").returncode, 0)
         self.assertEqual(run(AGENTCAKE, env, "stop").returncode, 0)
         self.assertFalse(os.path.exists(os.path.join(env["CAKE_HOME"], "cake.pid")))
@@ -151,14 +184,15 @@ class Stop(unittest.TestCase):
         start straight after could find the port taken."""
         env = scratch_env()
         self.addCleanup(shutil.rmtree, env["CAKE_HOME"], True)
+        self.addCleanup(stop_cake, env)  # one this test did not stop
         self.assertEqual(run(AGENTCAKE, env, "start").returncode, 0)
-        with open(os.path.join(env["CAKE_HOME"], "cake.pid")) as f:
+        with open(os.path.join(env["CAKE_HOME"], "cake.pid"), encoding="utf-8") as f:
             pid = int(f.read())
         self.assertEqual(run(AGENTCAKE, env, "stop").returncode, 0)
-        with self.assertRaises(ProcessLookupError, msg="the server still runs"):
-            os.kill(pid, 0)  # signal 0: no signal, only whether the process exists
-        with socket.socket() as listener:  # as the server binds it (http.server: SO_REUSEADDR)
-            listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        self.assertFalse(processes.alive(pid), "the server still runs")  # on Windows os.kill(pid, 0) is a Ctrl+C
+        with socket.socket() as listener:
+            if os.name != "nt":  # as the server binds it (http.server), past connections still closing; on Windows
+                listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)  # it would bind a port in use too
             listener.bind(("127.0.0.1", int(env["CAKE_PORT"])))
 
 
@@ -174,7 +208,8 @@ class Arguments(unittest.TestCase):
         self.addCleanup(shutil.rmtree, env["CAKE_HOME"], True)
         self.addCleanup(run, AGENTCAKE, env, "stop")  # in case `start` did start one
         try:
-            out = subprocess.run(AGENTCAKE + list(args), env=env, capture_output=True, text=True, timeout=self.ANSWER_S)
+            out = subprocess.run(AGENTCAKE + list(args), env=env, capture_output=True, text=True, encoding="utf-8",
+                                 timeout=self.ANSWER_S)
         except subprocess.TimeoutExpired:
             self.fail(f"agentcake {' '.join(args)} was still running after {self.ANSWER_S} s")
         self.assertEqual(os.listdir(env["CAKE_HOME"]), [], f"agentcake {' '.join(args)} wrote into the data folder")
@@ -215,7 +250,7 @@ def run_in_python(version_info, entry, env, *args):
     version is replaced before the entry's first line runs, so whatever the entry imports sees it too."""
     code = (f"import runpy, sys; sys.version_info = {version_info!r}; sys.argv = [{entry!r}, *{list(args)!r}]; "
             f"runpy.run_path({entry!r}, run_name='__main__')")
-    return subprocess.run([sys.executable, "-I", "-c", code], env=env, capture_output=True, text=True)
+    return subprocess.run([sys.executable, "-I", "-c", code], env=env, capture_output=True, text=True, encoding="utf-8")
 
 
 class OlderPython(unittest.TestCase):

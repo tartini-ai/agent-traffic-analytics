@@ -1,9 +1,10 @@
 // Replay timing and tab-source helpers (src/lib/replay-timing.ts, src/lib/replay-tabs.ts): resolving SPA page paths
-// against a base origin, picking the open address at any moment across rrweb Meta events and session pages, and
-// keeping each tab's (and each tab part's) own pages isolated. Usage: node --test tests/
+// against a base origin, picking the open address at any moment across rrweb Meta events and session pages, finding
+// the next stop after a moment, and keeping each tab's (and each tab part's) own pages isolated.
+// Usage: node --test tests/
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { addressAt, resolvePageUrl } from "../src/lib/replay-timing.ts"
+import { addressAt, firstAfter, resolvePageUrl } from "../src/lib/replay-timing.ts"
 import { sourcesOf } from "../src/lib/replay-tabs.ts"
 import { sessionSample } from "./app.mjs"
 
@@ -113,6 +114,16 @@ test("addressAt tolerates out-of-order Meta arrivals, legacy 0.3.x sessions and 
     { at_ms: 2000, path: "/redirected" },
   ]
   assert.equal(addressAt([{ ms: 100, href: "https://app.example/" }], 2000, "https://app.example/", dupPages), "https://app.example/redirected")
+})
+
+test("firstAfter finds the first moment after a moment in a sorted list, past equal ones", () => {
+  const stops = [0, 20000, 20000, 68000]
+  assert.equal(firstAfter(stops, -Infinity), 0, "before every stop: the first")
+  assert.equal(firstAfter(stops, 0), 1, "a stop at the moment itself is not after it")
+  assert.equal(firstAfter(stops, 19999.5), 1)
+  assert.equal(firstAfter(stops, 20000), 3, "equal stops are passed together")
+  assert.equal(firstAfter(stops, 68000), stops.length, "after the last stop: none")
+  assert.equal(firstAfter([], 5), 0, "no stops")
 })
 
 test("sourcesOf keeps all pages on a single-tab session where page.tab is undefined", () => {

@@ -25,7 +25,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if ROOT not in sys.path:
     sys.path.insert(0, ROOT)  # run as a script under python3 -I, the repository root is not on sys.path
 
-from tools.code_checks import folder_argument, limits  # noqa: E402
+from tools.code_checks import folder_argument, limits, repository_path  # noqa: E402
 
 SUFFIXES = (".py", ".sh", ".js", ".mjs")
 # the first word of a command list: the name itself, a variable with it in its name, a lookup by it (shutil.which, a
@@ -52,13 +52,12 @@ AGY_SETTINGS = re.compile(r"--settings|\bagy_command\s*\(")
 
 
 def scripts(root, rules):
-    """Paths relative to root of the files the check reads."""
+    """Paths relative to root, with / (repository_path), of the files the check reads."""
     for folder, dirs, files in os.walk(root):
-        rel_folder = os.path.relpath(folder, root)
         dirs[:] = sorted(d for d in dirs if d not in rules["skip_dir_names"])
         for name in sorted(files):
             if name.endswith(SUFFIXES) and not name.startswith(("test_", "fake_")):
-                yield os.path.normpath(os.path.join(rel_folder, name))
+                yield repository_path(os.path.join(folder, name), root)
 
 
 def exempt(text):
@@ -120,7 +119,7 @@ def check(root, rules=None):
     rules = rules or limits("check_agent_mcp")
     found = []
     for rel in scripts(root, rules):
-        with open(os.path.join(root, rel), encoding="utf-8", errors="replace") as f:
+        with open(os.path.join(root, *rel.split("/")), encoding="utf-8", errors="replace") as f:
             text = f.read()
         if not exempt(text):
             found += [(rel, what) for what in problems(rel, text)]

@@ -9,9 +9,10 @@ cut_styles(con, text, now_ms) works on an event's JSON text, never re-serialisin
 least css_min_length characters is found as it is written in the text, its inside is stored in the styles table
 (compressed, keyed by a hash of those exact characters) and left out of the line, which records [position, hash];
 restore() puts the same characters back at the same positions, so an event is read back byte for byte. A text that
-cannot be found as written (an unusual JSON encoder) simply stays in the line. Cutting happens when a 10-second
-chunk is sealed (streams.py), for the streams in css_dedup_streams. gc_styles() deletes stylesheets no chunk
-refers to any more.
+cannot be found as written (an unusual JSON encoder) simply stays in the line, and so does every stylesheet of an
+event json cannot read here (one nested deeper than this Python reads, stored by one that reads more). Cutting happens
+when a 10-second chunk is sealed (streams.py), for the streams in css_dedup_streams. gc_styles() deletes stylesheets
+no chunk refers to any more.
 """
 import hashlib
 import json
@@ -28,7 +29,7 @@ def cut_styles(con, text, now_ms, cfg=SETTINGS):
         return text, []
     try:
         event = json.loads(text)
-    except ValueError:
+    except (ValueError, RecursionError):  # RecursionError: nested deeper than this Python's json reads (3.11: ~1,000)
         return text, []
     pieces, refs, cursor, removed = [], [], 0, 0
     for value in _style_values(event):
@@ -96,16 +97,29 @@ def gc_styles(con):
 
 
 def _style_values(node):
-    """Stylesheet strings in an rrweb event, in the order they are written in its JSON text."""
-    if isinstance(node, dict):
-        for key, value in node.items():
-            if isinstance(value, str) and (key == "_cssText" or (key == "textContent" and node.get("isStyle"))):
+    """Stylesheet strings in an rrweb event, in the order they are written in its JSON text. The event is walked with a
+    stack of its own, not by recursion: an upload holds any JSON, nested deeper than Python's recursion goes."""
+    if not isinstance(node, (dict, list)):
+        return
+    stack = [_members(node)]
+    while stack:
+        for parent, key, value in stack[-1]:
+            if isinstance(value, str) and parent is not None and (
+                    key == "_cssText" or (key == "textContent" and parent.get("isStyle"))):
                 yield value
             elif isinstance(value, (dict, list)):
-                yield from _style_values(value)
-    elif isinstance(node, list):
-        for value in node:
-            yield from _style_values(value)
+                stack.append(_members(value))  # its members first, then the rest of this one's
+                break
+        else:
+            stack.pop()
+
+
+def _members(node):
+    """(the object, or None for a list; the key, or None; the value) of each member of an object or item of a list,
+    in order."""
+    if isinstance(node, dict):
+        return ((node, key, value) for key, value in node.items())
+    return ((None, None, value) for value in node)
 
 
 def _find_string(text, value, cursor):

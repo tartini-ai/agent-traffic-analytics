@@ -708,7 +708,7 @@
       "agent_operator": null,
       "agent_form": null,
       "certainty": null,
-      "percent": 50,
+      "percent": null,
       "summary": "Not enough actions to classify.",
       "layers": [
         {
@@ -770,7 +770,7 @@
       "agent_operator": null,
       "agent_form": null,
       "certainty": null,
-      "percent": 50,
+      "percent": null,
       "summary": "Not enough actions to classify.",
       "layers": [
         {
@@ -832,7 +832,7 @@
       "agent_operator": null,
       "agent_form": null,
       "certainty": null,
-      "percent": 50,
+      "percent": null,
       "summary": "Not enough actions to classify.",
       "layers": [
         {

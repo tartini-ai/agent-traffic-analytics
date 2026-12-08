@@ -65,6 +65,20 @@ CREATE TRIGGER IF NOT EXISTS chunks_bytes_resize AFTER UPDATE OF byte_length ON 
 INSERT INTO totals(name, value) SELECT 'chunk_bytes', (SELECT COALESCE(SUM(byte_length), 0) FROM chunks)
     WHERE NOT EXISTS (SELECT 1 FROM totals WHERE name = 'chunk_bytes');
 
+-- The chunk files with dead bytes not yet zeroed (chunk_erase.py): a chunks row deleted (a replay dropped to free
+-- space, a session the night's recompression rewrote, a retention, a deletion) or moved (a compaction) leaves its bytes
+-- in its file, and their header names the session. Noted by these triggers whoever writes the row; chunk_erase.py
+-- writes zeros over every byte of the file no chunks row points into, then forgets it. A database whose chunks are
+-- older than these triggers notes every file a chunk is in, once: afterwards the trigger exists and the INSERT selects
+-- nothing. A write never committed leaves a chunk no row pointed to: chunk_erase.note_round notes the files written.
+CREATE TABLE IF NOT EXISTS dead_bytes(file TEXT PRIMARY KEY) WITHOUT ROWID;
+INSERT OR IGNORE INTO dead_bytes(file) SELECT DISTINCT file FROM chunks
+    WHERE NOT EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'trigger' AND name = 'chunk_dropped');
+CREATE TRIGGER IF NOT EXISTS chunk_dropped AFTER DELETE ON chunks BEGIN
+    INSERT OR IGNORE INTO dead_bytes(file) VALUES (OLD.file); END;
+CREATE TRIGGER IF NOT EXISTS chunk_moved AFTER UPDATE OF file, byte_offset, byte_length ON chunks BEGIN
+    INSERT OR IGNORE INTO dead_bytes(file) VALUES (OLD.file); END;
+
 -- The 10-second windows still being filled, uncompressed (one JSON line per event), until they are sealed.
 CREATE TABLE IF NOT EXISTS open_chunks(session_id TEXT NOT NULL, stream TEXT NOT NULL, window_ms INT NOT NULL,
     t_start INT NOT NULL, t_end INT NOT NULL, n_events INT NOT NULL, lines TEXT NOT NULL, updated_ms INT NOT NULL,
@@ -145,24 +159,89 @@ CREATE INDEX IF NOT EXISTS session_web_visitor ON session_web(visitor, active_fr
 -- upload); active_from and active_last: the first and latest activity of its tabs on the browser's clock, which the
 -- rules join by. verdict_class: its verdict, merged from its tabs' (visit_verdict.py) in the values of
 -- sessions.verdict_class: 'excluded' when none of its tabs counts (each a self-check, another site's or a prefetch the
--- browser never showed), NULL while none of those that count is judged. created_ms: when it was made.
+-- browser never showed), NULL while none of those that count is judged. created_ms: when it was made. intent: its
+-- likely intent's key (intent.py; NULL until it is computed), intent_detail its reasons as JSON, intent_basis the
+-- rules' version and shop settings it was computed under (visit_intent.py; NULL: stale, computed again), intent_rev
+-- its revision (below).
 CREATE TABLE IF NOT EXISTS visits(id TEXT PRIMARY KEY, joined_by TEXT NOT NULL, visitor TEXT, start_ms INT,
-    end_ms INT, active_from REAL, active_last REAL, verdict_class TEXT, created_ms INT NOT NULL) WITHOUT ROWID;
+    end_ms INT, active_from REAL, active_last REAL, verdict_class TEXT, created_ms INT NOT NULL, intent TEXT,
+    intent_detail TEXT, intent_basis TEXT, intent_rev INT DEFAULT 0) WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS visits_start ON visits(start_ms);
 CREATE INDEX IF NOT EXISTS visits_end ON visits(end_ms);
 CREATE INDEX IF NOT EXISTS visits_visitor ON visits(visitor, joined_by, active_from);
+CREATE INDEX IF NOT EXISTS visits_intent ON visits(intent_basis, start_ms, id);  -- the stale ones, newest first
+
+-- A visit's likely intent is computed outside any write (visit_intent.py). Whoever writes, these triggers make it
+-- stale on every write it rests on: an upload (its batch, and the events it adds to an open window, as `agentcake
+-- migrate` adds them too), a tab session judged again, found to be another site's, given its address or its replay
+-- freed, a tab session joining, leaving or deleted, a new merged verdict. Each also gives the visit a new revision
+-- (intent_rev: intent_revision's one value, which only goes up), and so does a new visits row: an intent is kept only
+-- on the revision it was read at, so neither a change meanwhile nor a visit deleted and made again under its id is
+-- overwritten. A tab session that leaves its visit (for another or none) or is deleted takes the visit's reasons with
+-- it, in a backup too (the triggers are in the file): they can name its pages.
+-- intent_changed holds no rows: a trigger marks a visit by inserting its id there.
+CREATE TABLE IF NOT EXISTS intent_revision(value INT NOT NULL);
+INSERT INTO intent_revision(value) SELECT 0 WHERE NOT EXISTS (SELECT 1 FROM intent_revision);
+CREATE VIEW IF NOT EXISTS intent_changed(visit_id) AS SELECT NULL WHERE 0;
+CREATE TRIGGER IF NOT EXISTS intent_mark INSTEAD OF INSERT ON intent_changed WHEN NEW.visit_id IS NOT NULL BEGIN
+    UPDATE intent_revision SET value = value + 1;
+    UPDATE visits SET intent_basis = NULL, intent_rev = (SELECT value FROM intent_revision) WHERE id = NEW.visit_id;
+    END;
+CREATE TRIGGER IF NOT EXISTS intent_visit_made AFTER INSERT ON visits BEGIN
+    INSERT INTO intent_changed VALUES (NEW.id); END;
+CREATE TRIGGER IF NOT EXISTS intent_visit_merged AFTER UPDATE OF verdict_class ON visits
+    WHEN OLD.verdict_class IS NOT NEW.verdict_class BEGIN INSERT INTO intent_changed VALUES (NEW.id); END;
+CREATE TRIGGER IF NOT EXISTS intent_upload AFTER INSERT ON batches BEGIN
+    INSERT INTO intent_changed SELECT visit_id FROM session_web WHERE session_id = NEW.session_id; END;
+CREATE TRIGGER IF NOT EXISTS intent_events AFTER INSERT ON open_chunks BEGIN
+    INSERT INTO intent_changed SELECT visit_id FROM session_web WHERE session_id = NEW.session_id; END;
+CREATE TRIGGER IF NOT EXISTS intent_more_events AFTER UPDATE OF n_events ON open_chunks BEGIN
+    INSERT INTO intent_changed SELECT visit_id FROM session_web WHERE session_id = NEW.session_id; END;
+CREATE TRIGGER IF NOT EXISTS intent_tab_changed AFTER UPDATE OF judged_ms, verdict_class, origin, url, replay_freed_ms
+    ON sessions WHEN OLD.judged_ms IS NOT NEW.judged_ms OR OLD.verdict_class IS NOT NEW.verdict_class
+    OR OLD.origin IS NOT NEW.origin OR OLD.url IS NOT NEW.url OR OLD.replay_freed_ms IS NOT NEW.replay_freed_ms BEGIN
+    INSERT INTO intent_changed SELECT visit_id FROM session_web WHERE session_id = NEW.id; END;
+CREATE TRIGGER IF NOT EXISTS intent_tab_joined AFTER INSERT ON session_web BEGIN
+    INSERT INTO intent_changed VALUES (NEW.visit_id); END;
+CREATE TRIGGER IF NOT EXISTS intent_tab_moved AFTER UPDATE OF visit_id ON session_web
+    WHEN OLD.visit_id IS NOT NEW.visit_id BEGIN
+    UPDATE visits SET intent = NULL, intent_detail = NULL WHERE id = OLD.visit_id;
+    INSERT INTO intent_changed VALUES (OLD.visit_id), (NEW.visit_id); END;
+CREATE TRIGGER IF NOT EXISTS intent_tab_deleted AFTER DELETE ON session_web BEGIN
+    UPDATE visits SET intent = NULL, intent_detail = NULL WHERE id = OLD.visit_id;
+    INSERT INTO intent_changed VALUES (OLD.visit_id); END;
 -- A session's page views by path, as PostHog counts $pageview (web_time.py): each page load and each new path
 -- within it; a session's page views are the sum of its rows.
 CREATE TABLE IF NOT EXISTS web_paths(session_id TEXT NOT NULL, path TEXT NOT NULL, views INT NOT NULL,
     PRIMARY KEY(session_id, path)) WITHOUT ROWID;
+-- What the orders report reads of a tab session (shop_facts.py): its page views as JSON, each with the shop's page it
+-- was, the digest of an order page's address and what happened on it; read at the tab's `revision` (its batch count,
+-- last upload and replay deletion) with the shop settings of digest `shop`, and read again when either is no longer so.
+CREATE TABLE IF NOT EXISTS shop_tabs(session_id TEXT PRIMARY KEY, revision TEXT NOT NULL, shop TEXT NOT NULL,
+    views TEXT NOT NULL) WITHOUT ROWID;
 
 -- The database's own state as JSON values: schema version, what `agentcake migrate` did. A person's settings stay
 -- in config.json.
 CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_ms INT NOT NULL) WITHOUT ROWID;
 
--- A deletion this database has done while a backup or cake.log may still hold what it took (delete.py): id, the first
--- id it was asked for; tabs and visits, JSON arrays of the tab sessions and visits it took; created_ms, when. Written
+-- A deletion this database has done while a backup or cake.log may still hold what it took (delete.py): id, its own
+-- (random, so that no other deletion replaces it; an AgentCake older than 0.6.5 used the first id it was asked for);
+-- tabs and visits, JSON arrays of the tab sessions and visits it took; created_ms, when. Written
 -- in the deletion's own transaction and deleted once no backup and no log line is left, so that running the deletion
 -- again finishes it even when its ids name nothing here any more. No session_id column: not a session's rows.
 CREATE TABLE IF NOT EXISTS deletions(id TEXT PRIMARY KEY, tabs TEXT NOT NULL, visits TEXT NOT NULL,
     created_ms INT NOT NULL) WITHOUT ROWID;
+
+-- The dashboard at a web address (option A, SERVER.md): its password and its logins, which are the site owner's, not
+-- any visitor's. Tables of their own without a session_id column, out of a deletion's reach: deleting a session
+-- rewrites its id wherever the settings table's values name it (delete.py), and a visitor chooses a session's id.
+-- dashboard_password (dashboard_password.py) has one row while a password is set: scrypt's parameters, the salt and
+-- the hash (hex), when it was set, how many logins setting it ended, and the wrong passwords in a row since then
+-- (dashboard_logins.py: at data/login.json's total_tries, logging in is closed until a password is set again).
+CREATE TABLE IF NOT EXISTS dashboard_password(id INTEGER PRIMARY KEY CHECK (id = 1), algorithm TEXT NOT NULL,
+    n INT NOT NULL, r INT NOT NULL, p INT NOT NULL, salt TEXT NOT NULL, hash TEXT NOT NULL, set_ms INT NOT NULL,
+    logins_ended INT NOT NULL DEFAULT 0, failures INT NOT NULL DEFAULT 0);
+-- dashboard_logins (dashboard_logins.py): one row per login, the SHA-256 of its cookie's value (never the value), when
+-- it began and when it ends (data/login.json's session_days later, never extended).
+CREATE TABLE IF NOT EXISTS dashboard_logins(hash TEXT PRIMARY KEY, created_ms INT NOT NULL, expires_ms INT NOT NULL)
+    WITHOUT ROWID;

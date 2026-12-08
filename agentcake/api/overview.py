@@ -1,4 +1,4 @@
-"""GET /api/overview?range=24h|7d|30d|all: the dashboard (the dashboard page draws it).
+"""GET /api/overview?range=24h|7d|30d|all&intent=: the dashboard (the dashboard page draws it).
 
 First the sessions with data newer than their verdict are judged (judging.catch_up, as the 0.3.4 dashboard did); then,
 over the sessions that count (visits.py) in the range (no range: every session):
@@ -9,7 +9,8 @@ over the sessions that count (visits.py) in the range (no range: every session):
     agents_seen             sessions per agent as the pages call it (label: the name, or what the evidence shows of
                             one no name fits: "Unnamed · Automated browser", "OpenAI", "Unnamed"; name null and its
                             category then; operator and form, the label's other parts), Agent sessions only; a
-                            session whose tabs had two agents counts for each, so the agents can add up to more
+                            session whose tabs had two agents counts for each, so the agents can add up to more;
+                            with intent, only the sessions whose kept likely intent is that one (visit_intent.py)
     page_views              the range's page views as PostHog counts $pageview (web_time.py: each page load and each
                             new path within it, not a new query string alone), in every tab of a session; all of them,
                             and by the session's verdict; the sessions recorded before these were counted are filled
@@ -27,7 +28,7 @@ over the sessions that count (visits.py) in the range (no range: every session):
                             across tabs yet (each counts as a session of its own until then): how many, of how many,
                             and what it waits for (visit_upgrade.progress); null otherwise
 """
-from agentcake import address_check, config, judging, timezone, visit_upgrade
+from agentcake import address_check, config, intent, judging, timezone, visit_upgrade
 from agentcake.api import answers, coverage, periods, settings, visits, web
 from agentcake.api.visits import AGENT_VERDICT, VERDICT
 
@@ -37,6 +38,7 @@ ALL = "all"
 @answers.view
 def view(request):
     range_key = answers.choice(request, "range", periods.range_keys())
+    likely = answers.choice(request, "intent", intent.keys())
     judging.catch_up()
     numbers, now, zone = answers.numbers(), periods.now_ms(), timezone.chosen(config.load_cfg())
     start, _ = periods.window(range_key, now, zone)
@@ -51,7 +53,7 @@ def view(request):
         body = {"counts": counts,
                 "agent_earlier": agent_earlier,
                 "agents_seen": [{**visits.agent_fields(called), "sessions": n}
-                                for called, n in visits.agents(con, scope)],
+                                for called, n in visits.agents(con, scope.intent(likely))],
                 "page_views": views,
                 "pages_per_session": pages_per_session(views, counts),
                 "latest_agent": latest_agent,

@@ -61,8 +61,8 @@ class CountsAsBefore(unittest.TestCase):
         settings = verdict.load_settings()
         for member in FAMILY:
             with self.subTest(member):
-                self.assertTrue(verdict_soft.counts([hit(member)], [hit("env.cloud.password-manager")], False,
-                                                    settings))
+                self.assertTrue(verdict_soft.counted([hit(member)], [hit("env.cloud.password-manager")], False,
+                                                     settings))
 
 
 Hit = collections.namedtuple("Hit", "rule kind family")
@@ -79,7 +79,7 @@ class TwoFamilies(unittest.TestCase):
     OTHER = Hit("other-rule", "automation", "other")
 
     def counts(self, *soft):
-        return verdict_soft.counts(soft, [], False, self.SETTINGS)
+        return verdict_soft.counted(soft, [], False, self.SETTINGS)
 
     def test_a_family_that_leaves_the_others_hit_neither_backs_it_nor_is_backed(self):
         self.assertFalse(self.counts(self.POINTER, self.CLOUD))

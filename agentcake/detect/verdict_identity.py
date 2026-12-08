@@ -14,13 +14,14 @@ such as Antigravity's in-app browser) is a fact for neither side (name.ua-browse
 
 Verification layer (step 2): a declared name holds when something that cannot be claimed confirms it: a Web Bot Auth
 signature verified with the signer's bundled key (webbotauth.py), the operator's published address range
-(ip_ranges.json "verifies"), or reverse DNS when such a check is given. Impersonation (after Known Agents'
-definition), and so no name: a name that a published range could verify, seen from an address outside it, and a
-signature that does not verify. Never impersonation, only self-reported: a missing, expired or unknown key, a
-signature outside its time window, local mode (every visit is 127.0.0.1), no address (also an address the address
-check found to be a CDN's: address_check.py), or a name with nothing to check it against. A signature that does not
-verify but covers what a proxy in front of the site may rewrite (verdict.json "signature_proxy_components") could not
-be verified: no impersonation by itself, and its name is checked like one no signature covers (reverse DNS, ranges).
+(ip_ranges.json "verifies"), or reverse DNS when such a check is given. Impersonation (after Known Agents' definition),
+and so no name: a name that a published range could verify, seen from an address outside it, and a signature that does
+not verify. Never impersonation, only self-reported: a missing, expired or unknown key, a signature outside its time
+window, local mode (every visit is 127.0.0.1), no address (also an address the address check found to be a CDN's:
+address_check.py), or a name with nothing to check it against. A signature that does not verify but covers what a proxy
+in front of the site may rewrite (verdict.json "signature_proxy_components") could not be verified, which is not
+impersonation either. A log line's signature kept apart (evidence.py "elsewhere": maybe another request's) names and
+verifies nothing: its signers only disagree with a name the visit claims (owner list B4; verdict_readings.py).
 
     identify(evidence, lists_=None, settings=None) -> Identity
     claims_from_signals(signals) -> {"user_agents": {half: [User-Agent]}, "platform"}   from env_signals' dict
@@ -33,16 +34,15 @@ reasons and candidates as they are.
 from dataclasses import dataclass, field
 
 from agentcake import datafiles
-from agentcake.detect import lists, webbotauth
+from agentcake.detect import lists, verdict_readings, webbotauth
 from agentcake.detect.shapes import object_of
 from agentcake.detect.verdict_text import reason
 
-SETTINGS_FILE = "data/verdict.json"
-KINDS_FILE = "data/lists/kinds.json"
+SETTINGS_FILE, KINDS_FILE = "data/verdict.json", "data/lists/kinds.json"
 EDGE_FILE = "data/edge.json"  # the header names of the server half, by role
 HALVES = ("page", "collector", "server")
-PAGE = "page"
-LOCAL_MODE = "local"
+WITHHELD = "withheld"  # evidence.py's batch User-Agent when rule 0 left a page out: it names no one (see below)
+PAGE, LOCAL_MODE = "page", "local"
 VERIFIED, SELF_REPORTED, UNVERIFIABLE, IMPERSONATION = "verified", "self_reported", "unverifiable", "impersonation"
 AGENT, BOT, NO_HIT, UNSURE, OFF = "agent", "bot", "no_hit", "unsure", "off"  # the interface's layer states
 CANDIDATE_LAYER = {"ua": "name", "platform": "name", "signature-agent": "name", "signature": "verify", "ip": "verify",
@@ -123,14 +123,16 @@ def identify(evidence, lists_=None, settings=None):
     lists_ = lists_ or lists.current()
     settings = settings or datafiles.load(SETTINGS_FILE)
     found = _Found(settings)
-    signature, signature_half = _best_signature(evidence.get("signatures") or {})
+    signatures = evidence.get("signatures") or {}
+    signature, signature_half = _best_signature(signatures)
     user_agents = evidence.get("user_agents") or {}
     claims = (_ua_claims(user_agents, lists_, found)
               + _platform_claims(evidence.get("platform"), lists_, found)
               + _signer_claims(signature, signature_half, lists_, found))
     claims = _without_uploads_tools(claims, user_agents, found)
     generic = tuple(_distinct_entries(c.entry for c in claims if _is_generic(c.entry)))
-    named = _agreed_name([c for c in claims if not _is_generic(c.entry)], found)
+    vetoes = [_signer_entry(lists_, host) for host in verdict_readings.signers_apart(signatures)]
+    named = _agreed_name([c for c in claims if not _is_generic(c.entry)], found, vetoes)
     result = _verify(named, signature, signature_half, evidence, lists_, settings, found)
     return Identity(generic=generic, declared=named, verify_layer=_verify_layer(evidence, result),
                     reasons=tuple(found.reasons), candidates=tuple(found.candidates), **result)
@@ -166,8 +168,9 @@ def _without_uploads_tools(claims, user_agents, found):
     """The claims without the tools only the uploads name, when they are the only tools named, the page reported a
     User-Agent and none of the uploads' is one it reported (see the module docstring): no automated browser, tool name
     or reason from them; their candidates stay, keeping a lower level from naming the agent. Another tool named keeps
-    everything as it was, and another name only the uploads give still counts: taking it away could make an Agent."""
-    page, collector = user_agents.get("page") or [], user_agents.get("collector") or []
+    everything as it was, and another name only the uploads give still counts: taking it away could make an Agent. A
+    page whose User-Agent rule 0 withholds from the names (WITHHELD) reported it all the same."""
+    page, collector = user_agents.get("page") or user_agents.get(WITHHELD) or [], user_agents.get("collector") or []
     tools = [claim for claim in claims if _is_generic(claim.entry)]
     alone = [claim for claim in tools if claim.method == "ua" and claim.halves == ("collector",)]
     if not alone or len(alone) < len(tools) or not page or not collector or set(page) & set(collector):
@@ -252,8 +255,8 @@ def _signer_claims(signature, half, lists_, found):
     return [_Claim(entry, (half,), "signature-agent")]
 
 
-def _agreed_name(claims, found):
-    names = sorted({claim.entry["id"] for claim in claims})
+def _agreed_name(claims, found, vetoes=()):
+    names = sorted({c.entry["id"] for c in claims} | {e["id"] for e in vetoes if claims and e and not _is_generic(e)})
     if len(names) > 1:
         found.add(reason("name.disagree", None, names, names=", ".join(names)))
         return None
@@ -266,7 +269,7 @@ def _verify(named, signature, half, evidence, lists_, settings, found):
     outcome = signature.outcome if signature else None
     signer = _signer_entry(lists_, signature.signer or signature.claimed) if signature else None
     if outcome == webbotauth.INVALID:
-        return _invalid_signature(signature, half, signer or named, evidence, lists_, settings, found)
+        return _invalid_signature(signature, half, signer or named, settings, found)
     if outcome in (webbotauth.VERIFIED, webbotauth.DECLARED):
         found.add(reason("verify.signature", half, signature.signer or signature.claimed,
                          signature=webbotauth.as_facts(signature)))
@@ -278,25 +281,22 @@ def _verify(named, signature, half, evidence, lists_, settings, found):
     return _infrastructure(evidence, found)
 
 
-def _invalid_signature(signature, half, target, evidence, lists_, settings, found):
-    """Impersonation, unless the signature covers what a proxy may rewrite: its name is then checked without it."""
+def _invalid_signature(signature, half, target, settings, found):
     facts = webbotauth.as_facts(signature)
     covers = signature.facts.get("covers", "")
     covered = {item.split(";")[0].strip('"') for item in covers.split()}  # component names, without parameters
     rewritable = [c for c in settings["signature_proxy_components"] if c in covered]
     if rewritable:
         found.add(reason("verify.signature-proxy", half, covers, signature=facts, components=", ".join(rewritable)))
-        if not target:
-            return {"entry": None, "status": UNVERIFIABLE, "evidence": ()}
-        checked = _verify_name(target, evidence, lists_, found, signed=True)  # reverse DNS, the published ranges
-        return dict(checked, status=UNVERIFIABLE) if checked["status"] == SELF_REPORTED else checked
+        return {"entry": target, "status": UNVERIFIABLE, "evidence": ("declared",) if target else ()}
     found.add(reason("verify.signature-forged", half, covers, signature=facts,
                      name=target["name"] if target else signature.signer))
     return {"status": IMPERSONATION, "impersonating": target, "evidence": ("impersonation",)}
 
 
 def _verify_name(entry, evidence, lists_, found, signed):
-    """Check a declared name against reverse DNS, then the ranges; signed: a signature said why it is self-reported."""
+    """Check a declared name against reverse DNS, then the published ranges; signed: a signature already said
+    why it is self-reported."""
     rdns = evidence.get("rdns")
     if rdns and rdns.get("name") == entry["id"]:
         if rdns.get("verified"):

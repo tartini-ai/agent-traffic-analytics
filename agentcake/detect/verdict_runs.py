@@ -4,8 +4,11 @@ for the runs too short to count. Split from verdict.py, which decides the class 
     long_runs(runs, who, rule) -> the runs of who that count
     both_sides(runs, says_agent, rule) -> whether behaviour shows both sides of a Human + agent session
     with_agent(runs, handoffs, says_agent, named, rule, reasons) -> the class of a session with agent evidence
+    takeover_reading(result, says_agent, named, assistive, rule) -> (the behaviour reading with_agent() classes the
+                     session by, whether it says an agent acted)
     short_reasons(runs, cls, rule) -> one behavior.short-run reason per run of the other side that does not count
     segments(runs, cls) -> the segments a verdict keeps: the runs with "who" as the class decides it
+    shares(segments) -> the verdict's shares: of the segments' steps, each side's
     agent_acted(runs), unacted_reasons(runs, rule) -> whether behaviour alone may make an Agent, and why not
 
 runs: timeline.build()'s runs ({"who", "start", "end", "n", "acts", ...}: n steps, acts of them clicks or inputs);
@@ -17,7 +20,12 @@ scrolling and pointer movement alone, however much evidence they carry, never ma
 be taken for an agent, and missing an agent is the safer side (a person scrolling and hovering the browser beside
 their editor was shown as Human + agent with an agent share of 0%). A name that drives its own cloud browser (rule
 "handoff_only": Muse, Grok Bot) leaves a human nothing to act on but the agent's live view, so there Human + agent
-needs both sides and a hand-off between them; human-looking actions alone are the agent's own.
+needs both sides and a hand-off between them; human-looking actions alone are the agent's own. Where a session-level
+check of the behaviour model no longer counts as it did (model.py "loose": a teleport needs a seen jump, a fast arrival
+a press's own part, owner list O1 and O2), the steps it gave the agent are judged on their own evidence, which can take
+away the agent's part and the hand-off that made such a session's person a person (judge-audit-group-b's review: Muse
+from Human + agent to Agent). So there the reading the checks gave before is kept when it shows the takeover and the
+session's own reading does not (takeover_reading): taking agent evidence away never makes an Agent of it.
 """
 from agentcake.detect.verdict_text import reason
 from agentcake.units import MS_PER_S
@@ -53,6 +61,27 @@ def with_agent(runs, handoffs, says_agent, named, rule, reasons):
     return AGENT
 
 
+def takeover_reading(result, says_agent, named, assistive, rule):
+    """(the behaviour reading with_agent() classes a session by, whether it says an agent acted): the result's own
+    ({"verdict", "timeline": {"runs", "handoffs"}, ...}) and says_agent as given; for a name that drives its own cloud
+    browser ("handoff_only"), where that shows no person's takeover (a long human run, an agent's part and a hand-off)
+    and the reading its checks gave before (result "loose") shows one, that reading and its own verdict: the person's
+    part it found is kept (see the module docstring)."""
+    before = (result or {}).get("loose")
+    if before is None or not (named and named["id"] in rule.get("handoff_only", {})):
+        return result, says_agent
+    if _taken_over(before, assistive, rule) and not _taken_over(result, assistive, rule):
+        return before, before["verdict"] == AGENT and not assistive
+    return result, says_agent
+
+
+def _taken_over(reading, assistive, rule):
+    """Whether a reading shows a person's takeover: what with_agent() asks of a "handoff_only" name for Mixed."""
+    line = reading.get("timeline") or {}
+    runs, says_agent = line.get("runs") or [], reading.get("verdict") == AGENT and not assistive
+    return bool(long_runs(runs, HUMAN, rule) and line.get("handoffs")) and both_sides(runs, says_agent, rule)
+
+
 def segments(runs, cls):
     """The runs with "who" as the class decides it: an Agent's or a Human's decided runs are all theirs ("model_who":
     the run's own); a Human on thin evidence (not_sure: the model's agent inference did not count, being one kind of
@@ -71,6 +100,14 @@ def segments(runs, cls):
                     "start": start, "end": max(r["end"], start), "n": r["n"], "p": r["p"]})
         ended = r["end"] if ended is None else max(ended, r["end"])
     return out
+
+
+def shares(segments):
+    """Of the segments' steps (n), each side's share; no step at all is all unsure."""
+    total = sum(s["n"] for s in segments)
+    if not total:
+        return {HUMAN: 0.0, AGENT: 0.0, UNSURE: 1.0}
+    return {who: sum(s["n"] for s in segments if s["who"] == who) / total for who in (HUMAN, AGENT, UNSURE)}
 
 
 def agent_acted(runs):

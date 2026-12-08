@@ -6,7 +6,7 @@ from botscent, PostHog, ai.robots.txt and our own (names.json), operators' publi
 Web Bot Auth signers (signers.json) and their key directories (keys.json), all built by lists_build.py from
 sources.json. Nothing in this module opens a connection. `agentcake lists update`, and `agentcake serve` once a month
 (agentcake/updates.py), write a dated copy under <CAKE_HOME>/lists/, which is used while it is at least as new as the
-release's own.
+release's own and this version's list build made it (lists_recipe: an update an older version made waits for one).
 
     Lists.load(bundled_dir, user_root) -> the snapshot in use (the release's own folder is parsed once per process)
     current()            -> the same for this CAKE_HOME, kept for the process until an update changes it
@@ -36,7 +36,7 @@ import re
 import socket
 
 from agentcake import paths
-from agentcake.detect import lists_compat
+from agentcake.detect import lists_compat, lists_recipe
 
 BUNDLED_DIR = os.path.join(paths.PACKAGE_DIR, "data", "lists")
 SOURCES_FILE = os.path.join(BUNDLED_DIR, "sources.json")
@@ -58,7 +58,7 @@ def _read_json(path):
     try:
         with open(path, encoding="utf-8") as f:
             return json.load(f)
-    except (OSError, ValueError) as error:
+    except (OSError, ValueError, RecursionError) as error:  # RecursionError: JSON nested past a decoder that recurses
         raise ListsError(f"{path}: {error}") from error
 
 
@@ -188,9 +188,10 @@ class Lists:
     def from_dir(cls, directory, location):
         files = {name: _read_json(os.path.join(directory, name)) for name in SNAPSHOT_FILES}
         try:
+            lists_recipe.check(files, own=location == "bundled")  # a dated copy another build made, or half of one
             return cls(files, _read_json(KINDS_FILE), location)
-        except (KeyError, TypeError, ValueError, re.error) as error:
-            raise ListsError(f"{directory}: {error!r}") from error
+        except (KeyError, TypeError, ValueError, re.error, OverflowError, RecursionError) as error:  # the last two: a
+            raise ListsError(f"{directory}: {error!r}") from error  # source's pattern past re's repeat or nesting limit
 
     @classmethod
     def load(cls, bundled_dir=BUNDLED_DIR, user_root=None):
@@ -332,8 +333,7 @@ class Lists:
 
     def status(self, max_age_days=None, today=None):
         """How old the lists in use are against their age limit (sources.json "update", unless given)."""
-        if max_age_days is None:
-            max_age_days = update_settings()["max_age_days"]
+        max_age_days = update_settings()["max_age_days"] if max_age_days is None else max_age_days
         today = today or datetime.datetime.now(datetime.timezone.utc).date()
         # a clock behind the build date (a wrong clock, a fixed demo clock) reads as the build day, never a negative age
         age = max(0, (today - datetime.date.fromisoformat(self.built)).days)

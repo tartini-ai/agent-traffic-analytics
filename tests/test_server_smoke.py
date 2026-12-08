@@ -65,7 +65,8 @@ class ServerMode(unittest.TestCase):
         cls.cli("secret", "init")
         cls.secret_print = cls.cli("secret", "print")
         cls.secret = cls.secret_print.stdout.strip().encode()
-        cls.server = subprocess.Popen(AGENTCAKE + ["serve"], env=cls.env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        cls.server = subprocess.Popen(AGENTCAKE + ["serve"], env=cls.env, stdout=subprocess.PIPE,
+                                      stderr=subprocess.STDOUT, text=True, encoding="utf-8")
         cls.wait_until_public_health_answers()
         cls.send_visits()
 
@@ -78,7 +79,7 @@ class ServerMode(unittest.TestCase):
 
     @classmethod
     def cli(cls, *args):
-        return subprocess.run(AGENTCAKE + list(args), env=cls.env, capture_output=True, text=True)
+        return subprocess.run(AGENTCAKE + list(args), env=cls.env, capture_output=True, text=True, encoding="utf-8")
 
     @classmethod
     def wait_until_public_health_answers(cls):
@@ -145,6 +146,10 @@ class ServerMode(unittest.TestCase):
     def test_secret_init_and_print(self):
         self.assertEqual(self.secret_print.returncode, 0)
         self.assertGreaterEqual(len(self.secret), 32)
+
+    @unittest.skipIf(os.name == "nt", "Windows keeps no owner-only mode: os.chmod sets only the read-only flag "
+                                      "(Python's documentation), so 0o600 reads back as 0o666")
+    def test_the_secret_file_is_readable_by_its_owner_only(self):
         self.assertEqual(os.stat(os.path.join(self.home, "srv_secret")).st_mode & 0o777, 0o600)
 
     # ---------------------------------------------------------------- what the public listener serves

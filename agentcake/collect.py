@@ -15,6 +15,8 @@ data/sizes.json). A request that carries Web Bot Auth headers is checked here, w
 batch to, so that one cut from a tab after 30 idle minutes is checked on its own; a signature that does not verify
 with the request's Host is tried with the site's other names, which a front door that replaces Host leaves out), and
 the result is kept with the request's facts for the verdict (evidence.py). Sessions older than the retention are pruned.
+The upload's time is read once it holds store.LOCK: it names the hour's file its chunks are written to, which must not
+be one a maintenance round has already noted as finished (chunk_erase.py).
 Only after the transaction is committed does judging.on_data decide whether to judge the session now (schedule.py:
 every batch on this computer, at most every public_judge_interval_ms on the public listener; the maintenance round
 and an opened page do the rest).
@@ -54,14 +56,15 @@ def from_public(request):
 
 
 def collect(request, public):
-    c, now = config.load_cfg(), clock_ms()
+    c = config.load_cfg()
     try:
         batch = read(request.body, c)
     except upload.Refused as refusal:
-        _count(refusal, now)
+        _count(refusal, clock_ms())
         return Response(refusal.status, refusal.reason, TEXT)
     visit = _visit(request, batch, c, public)
     with store.LOCK:
+        now = clock_ms()  # holding the lock: a round that noted the hour's files ran before it or runs after
         con = store.db()
         try:
             batch = session_split.route(con, batch)
@@ -102,8 +105,8 @@ def _web_bot_auth(request, session_id, c, public):
     """The Web Bot Auth result of a request carrying Signature-Input or Signature-Agent, as evidence.py reads it;
     None for a request without them, or when the bundled lists cannot be read (doctor says why). The target is
     rebuilt from what the listener kept, so a signature over the path or query may not verify: verdict.json's
-    signature_proxy_components then make it "could not verify", never impersonation by itself (the published ranges
-    still check its name). The authority is the request's Host, then the site's other names (site_authorities)."""
+    signature_proxy_components then make it "could not verify", never impersonation. The authority is the request's
+    Host, then the site's other names (site_authorities)."""
     headers = request.headers
     if not (headers.get(HEADERS["signature_input"]) or headers.get(HEADERS["signature_agent"])):
         return None

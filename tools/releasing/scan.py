@@ -29,7 +29,8 @@ def personal_texts(repository, build_folder, min_chars):
 
 
 def git_config(repository, key):
-    out = subprocess.run(["git", "-C", repository, "config", "--get", key], capture_output=True, text=True)
+    out = subprocess.run(["git", "-C", repository, "config", "--get", key], capture_output=True, text=True,
+                         encoding="utf-8")
     return out.stdout.strip() if out.returncode == 0 else ""
 
 

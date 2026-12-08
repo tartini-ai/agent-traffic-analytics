@@ -4,7 +4,8 @@ dashboard's latest Agent sessions and the summary at the top of a session's page
 A session is a visit and its tabs (tabs.py); visits.py's docstring says what a row holds. A session of one tab is the
 row its tab session always was, key for key. A session of more than one tab is read over all of them: its length runs
 from the first recorded event of any tab to the latest end of any (tabs.clock), its pages and its actions are all its
-tabs', each tab's actions told by the tab's own verdict (actions.taken), and instead of segments it has tabs: each tab
+tabs', each tab's actions told as its page tells them (actions.taken, told_by the session's verdict: one reading for
+the list's share and the page's), and instead of segments it has tabs: each tab
 session in the order it opened, with its tab's number and who acted when in it on the session's clock (the row draws
 them on one line and counts its tabs by number: a tab recorded in two parts, with the visit's other tabs quiet between
 them, is two stretches, so the row shortens the quiet time between them as the session page does). Its agent is named
@@ -22,6 +23,7 @@ in the order of their tabs, when there are more than one.
     tracks(parts, stored, epoch, length) -> [TabTrack]    each tab session's stretch, tab and runs, on the session's
                                                           clock
 """
+from agentcake import intent
 from agentcake.api import periods, tabs, visits
 
 VERIFIED = "verified"  # data/api.json certainty: a name checked by a signature or a published address range
@@ -40,7 +42,8 @@ def summaries(con, rows, now, zone):
         for part in listed:
             routes, opens, _ = pages.signals(con, part.id)
             views = pages.views(con, part.id, routes)
-            part_actions = actions.taken(con, part.id, part.verdict, part.turns, stored.get(part.id, []), views, opens)
+            part_actions = actions.taken(con, part.id, part.verdict, part.turns, stored.get(part.id, []), views, opens,
+                                         beside=row.verdict, evidence=part.evidence, detail=part.detail)
             taken.extend(part_actions)
             count += len(pages.Visit(views, part_actions, part.epoch).pages)
         named = names(listed, row.verdict)
@@ -50,7 +53,8 @@ def summaries(con, rows, now, zone):
                    "when": periods.when(row.start_ms, now, zone),
                    "duration_ms": length,
                    "pages": count,
-                   "share": actions.share(taken)}
+                   "share": actions.share(taken),
+                   "intent": intent.named(row.intent)}
         if len(listed) == 1 and stored.get(listed[0].id):
             summary["segments"] = visits.relative(stored[listed[0].id], epoch, length)
         if row.origin == visits.DEMO_SHOP:

@@ -4,11 +4,13 @@ delete_backups.py).
     row_counts(con, sid) -> {table: rows}      a session's rows in every table that holds any (sessions included)
     delete_plain(con, sid, skip=())            delete them, but in the tables of `skip`
     visit_rows(con, ids, visits, delete=True)  delete (or count) the visits rows of these visits or tab sessions
-    scrub_settings(con, ids, now_ms)           in the database's own settings each id becomes DELETED_MARK
+    scrub_settings(con, ids, now_ms)           in `agentcake migrate`'s record, the one setting that names sessions,
+                                               an entry naming one of ids becomes DELETED_MARK
     rewrite(con) -> {vacuumed, log_cleared, error}   VACUUM, then empty the write-ahead log
     kept(con, ids) -> [(id, tabs, visits)]     the deletions a database still keeps (schema.sql "deletions") that name
-                                               any of these ids, as a tab session, a visit or the id it was asked by
-    kept_ids(con) -> [id]                      the id each of them was asked by, oldest first
+                                               any of these ids, as a tab session or a visit (or, in a record an
+                                               AgentCake older than 0.6.5 made, as the id it was asked by)
+    kept_ids(con) -> [id]                      a tab session each of them took, oldest first
     named(ids, visits), id_pattern(ids, kind), has_table(con, name)
 
 A table that keeps a session's rows names its column session_id (store.SESSION_TABLES), so a table a later version adds
@@ -21,7 +23,7 @@ import sqlite3
 
 from agentcake import store
 
-DELETED_MARK = "deleted"  # what a deleted id becomes inside the settings cake keeps about itself
+DELETED_MARK = "deleted"  # what an entry naming a deleted session becomes in migrate's record (scrub_settings)
 KEPT = "deletions"  # schema.sql: what a deletion took, until every backup and cake.log have lost it too
 
 
@@ -64,13 +66,27 @@ def named(ids, visits):
 
 
 def scrub_settings(con, ids, now_ms):
+    """In `agentcake migrate`'s record, the one setting that names sessions ("failed": a "<session id>: <why>" for each
+    session it could not copy), each entry whose session is one of ids, compared whole, becomes DELETED_MARK. No other
+    setting holds a session id, and none is touched: an id is the visitor's to pick (letters and digits, up to 40), so
+    replacing it as a word wherever it showed changed any setting a visitor named (a session called "salt", deleted,
+    took the address salt's own field name, and every upload with an address failed until the next salt)."""
     if not has_table(con, "settings"):
         return
-    pattern = id_pattern(ids, str)
-    for key, value in con.execute("SELECT key, value FROM settings").fetchall():
-        cleaned = pattern.sub(DELETED_MARK, value)  # an id is letters and digits: the JSON stays valid
-        if cleaned != value:
-            con.execute("UPDATE settings SET value=?, updated_ms=? WHERE key=?", (cleaned, now_ms, key))
+    row = con.execute("SELECT value FROM settings WHERE key=?", (store.MIGRATION,)).fetchone()
+    try:
+        record = json.loads(row[0]) if row else None
+    except ValueError:  # not the record migrate writes: nothing in it is read as a session's
+        return
+    failed = record.get("failed") if isinstance(record, dict) else None
+    if not isinstance(failed, list):
+        return
+    wanted = set(ids)
+    kept = [DELETED_MARK if isinstance(entry, str) and entry.partition(store.MIGRATION_SEPARATOR)[0] in wanted
+            else entry for entry in failed]
+    if kept != failed:
+        con.execute("UPDATE settings SET value=?, updated_ms=? WHERE key=?",
+                    (json.dumps(dict(record, failed=kept)), now_ms, store.MIGRATION))
 
 
 def rewrite(con):
@@ -98,10 +114,11 @@ def kept(con, ids):
 
 
 def kept_ids(con):
-    """The id each deletion this database still keeps was asked by, oldest first; [] without the table."""
+    """A tab session each deletion this database still keeps took, oldest first: deleting it again finishes that
+    deletion (its record's own id is random); [] without the table."""
     if not has_table(con, KEPT):
         return []
-    return [record_id for (record_id,) in con.execute(f"SELECT id FROM {KEPT} ORDER BY created_ms, id")]
+    return [json.loads(tabs)[0] for (tabs,) in con.execute(f"SELECT tabs FROM {KEPT} ORDER BY created_ms, id")]
 
 
 def id_pattern(ids, kind):

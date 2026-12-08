@@ -1,7 +1,7 @@
 {
   "counts": { "all": 151, "human": 81, "agent": 48, "bot": 22, "agent_only": 38, "human_agent": 10, "thin": 10 },
   "total": 151,
-  "agent_names": ["Claude in Chrome", "Muse · Cloud browser", "ChatGPT", "Grok Bot", "Codex in-app browser"],
+  "agent_names": ["Claude in Chrome", "Muse · Cloud browser", "ChatGPT · Cloud browser", "Grok Bot", "Codex in-app browser"],
   "results": [
     { "id": "7f3a-c1", "verdict": "agent", "evidence": null, "agent_turns": "human_agent", "agent": "Claude in Chrome", "agent_label": "Claude in Chrome", "agent_category": null, "agent_operator": null, "agent_form": null, "certainty": "likely", "when": "Today 09:12", "duration_ms": 96400, "pages": 4,
       "share": { "human": 52, "agent": 43, "unsure": 5 },
@@ -25,7 +25,7 @@
       "share": { "human": 0, "agent": 91, "unsure": 9 } },
     { "id": "d3e1-8a", "verdict": "bot", "evidence": null, "agent_turns": null, "agent": "Googlebot", "agent_label": "Googlebot", "agent_category": null, "agent_operator": null, "agent_form": null, "certainty": "verified", "when": "Yesterday 21:15", "duration_ms": 3000, "pages": 1,
       "share": { "human": 0, "agent": 0, "unsure": 0 } },
-    { "id": "f8a2-6d", "verdict": "agent", "evidence": null, "agent_turns": "human_agent", "agent": "ChatGPT", "agent_label": "ChatGPT", "agent_category": null, "agent_operator": null, "agent_form": null, "certainty": "verified", "when": "Yesterday 19:30", "duration_ms": 302000, "pages": 8,
+    { "id": "f8a2-6d", "verdict": "agent", "evidence": null, "agent_turns": "human_agent", "agent": "ChatGPT", "agent_label": "ChatGPT · Cloud browser", "agent_category": null, "agent_operator": null, "agent_form": "cloud_browser", "certainty": "verified", "when": "Yesterday 19:30", "duration_ms": 302000, "pages": 8,
       "share": { "human": 38, "agent": 58, "unsure": 4 },
       "segments": [
         { "who": "agent", "start_ms": 0, "end_ms": 90600 },

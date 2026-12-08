@@ -19,7 +19,7 @@ import json
 import os
 import sys
 
-from agentcake import datafiles
+from agentcake import datafiles, paths
 from agentcake.evaluation import gate, measures, report, sources, tables, takeovers
 from agentcake.wording import product, raw, text
 
@@ -52,7 +52,7 @@ def run(options, settings=None):
     settings = settings or datafiles.load(SETTINGS_FILE)
     where = sources.locate(options, settings)
     if not where["thresholds"]:
-        raise FileNotFoundError(text("eval_no_thresholds"))
+        raise FileNotFoundError(text("eval_no_thresholds", python=paths.command_line([sys.executable])))
     thresholds = gate.load(where["thresholds"])
     limit_s = gate.by_id(thresholds)[HANDOFF_THRESHOLD]["value"]
     data = sources.load(where, settings)

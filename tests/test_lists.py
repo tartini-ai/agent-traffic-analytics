@@ -15,7 +15,7 @@ from unittest import mock
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, HERE)
 
-from agentcake.detect import lists  # noqa: E402
+from agentcake.detect import lists, lists_recipe  # noqa: E402
 
 BUNDLED = os.path.join(HERE, "agentcake", "data", "lists")
 TEST_NET = "192.0.2.10"  # RFC 5737 documentation range: in nobody's published list
@@ -111,9 +111,21 @@ class NamesTest(unittest.TestCase):
         grok = self.snapshot.match_ua("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) "
                                       "Chrome/139.0.0.0 Safari/537.36 GrokAgent/1.0 (u:0123456789abcdef)")
         self.assertEqual((claude["id"], claude["evidence"]), ("claude-agent", "listed"))
-        # the token is the hosted browser's; the product Anthropic names for it is the name shown (issue 35)
-        self.assertEqual((claude["name"], claude["matched"]), ("Claude Duet", "Claude-Agent"))
         self.assertEqual((grok["id"], grok["category"], grok["evidence"]), ("grok-bot", "agent", "unverified"))
+
+    def test_every_names_own_user_agent_names_it_and_nothing_else(self):
+        # Two entries that match the same User-Agent name nothing (a conflict) or take each other's: MiniMaxAgent/1.0,
+        # node and Ruby named nothing, and Java/<version> went to a second Java entry, until they became one entry each.
+        sample = {"token": "{}", "word": "{}", "versioned": "{}/1.0", "exact": "{}", "prefix": "{}1.0"}  # regex: none
+        with open(os.path.join(BUNDLED, "names.json"), encoding="utf-8") as f:
+            entries = json.load(f)["names"]
+        for entry in entries:
+            for pattern in entry["patterns"]:
+                if pattern["match"] in sample:
+                    ua = sample[pattern["match"]].format(pattern["text"])
+                    with self.subTest(ua=ua):
+                        found = self.snapshot.match_ua(ua) or {}
+                        self.assertEqual((found.get("id"), found.get("conflict")), (entry["id"], None))
 
     def test_grok_bot_is_distinct_from_other_grok_user_agents(self):
         for ua, name in (("GrokAgent/1.0", "grok-bot"), ("grok-agent/1.0", "grok-agent"), ("GrokBot/1.0", "grokbot")):
@@ -209,6 +221,14 @@ class NamesTest(unittest.TestCase):
         self.assertIsNone(self.snapshot.match_ua("Mozilla/5.0"))
         self.assertEqual([h["id"] for h in self.snapshot.ua_hints("Mozilla/5.0")], ["bare-mozilla-ua"])
         self.assertEqual(self.snapshot.ua_hints(HUMANS[0]), [])
+        # PostHog calls two forged shapes Truncated WebKit UA: cut short after Safari/537.3, or after AppleWebKit/537.36
+        cut = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36"
+        for ua in (cut + " (KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.3", cut):
+            self.assertIsNone(self.snapshot.match_ua(ua), ua)
+            self.assertEqual([h["id"] for h in self.snapshot.ua_hints(ua)], ["truncated-webkit-ua"], ua)
+        with open(os.path.join(BUNDLED, "names.json"), encoding="utf-8") as f:
+            names = json.load(f)
+        self.assertEqual({h["id"] for h in names["hints"]} & {n["id"] for n in names["names"]}, set())  # none names
 
 
 class AddressesTest(unittest.TestCase):
@@ -286,14 +306,16 @@ class StatusTest(unittest.TestCase):
             self.assertRegex(sources[name]["commit"], "^[0-9a-f]{40}$")
 
 
-def copy_bundled(root, built):
-    """The release's lists as an update dated `built` under root (its folder, written in place)."""
+def copy_bundled(root, built, recipe=None):
+    """The release's lists as an update dated `built` under root (its folder, written in place), made by this version's
+    list build, or by the one `recipe` names ("": by a version from before builds wrote theirs; lists_recipe)."""
     target = os.path.join(root, built)
     os.makedirs(target)
     for name in lists.SNAPSHOT_FILES:
         with open(os.path.join(BUNDLED, name), encoding="utf-8") as f:
             data = json.load(f)
-        data["built"] = built
+        data["built"], data["recipe"] = built, lists_recipe.current() if recipe is None else recipe
+        data = {key: value for key, value in data.items() if key != "recipe" or value}  # "": no fingerprint at all
         with open(os.path.join(target, name), "w", encoding="utf-8") as f:
             json.dump(data, f)
     return target

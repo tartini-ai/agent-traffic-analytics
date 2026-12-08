@@ -92,7 +92,7 @@ def parse(text):
     """The upload's JSON object."""
     try:
         data = json.loads(text)
-    except ValueError:  # also a body that is not UTF-8
+    except (ValueError, RecursionError):  # also a body that is not UTF-8, or one nested deeper than json reads
         raise Refused("bad_body", HTTPStatus.BAD_REQUEST) from None
     if not isinstance(data, dict):
         raise Refused("bad_body", HTTPStatus.BAD_REQUEST)

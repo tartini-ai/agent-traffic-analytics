@@ -45,8 +45,8 @@ def chromium_problem(chrome, playwright):
     """Why the Chromium chromium.mjs picks does not start here, or None when it does; checked once per CAKE_CHROME
     and playwright-core (the arguments), since starting it takes seconds."""
     try:
-        out = subprocess.run(["node", CHROMIUM], capture_output=True, text=True, timeout=CHROMIUM_START_S,
-                             env=dict(os.environ, CAKE_PLAYWRIGHT=playwright))
+        out = subprocess.run(["node", CHROMIUM], capture_output=True, text=True, encoding="utf-8",
+                             timeout=CHROMIUM_START_S, env=dict(os.environ, CAKE_PLAYWRIGHT=playwright))
     except subprocess.TimeoutExpired:
         return f"it did not start within {CHROMIUM_START_S} s"
     return None if out.returncode == 0 else (out.stderr.strip() or f"chromium.mjs exited {out.returncode}")

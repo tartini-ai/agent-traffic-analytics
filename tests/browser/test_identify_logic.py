@@ -28,7 +28,8 @@ class IdentifyLogic(unittest.TestCase):
     def setUpClass(cls):
         if not shutil.which("node"):
             raise unittest.SkipTest("needs node")
-        out = subprocess.run(["node", DRIVER], check=True, capture_output=True, text=True, timeout=60).stdout
+        out = subprocess.run(["node", DRIVER], check=True, capture_output=True, text=True, encoding="utf-8",
+                             timeout=60).stdout
         found = json.loads(out)
         cls.cases, cls.keys, cls.separator = found["cases"], found["keys"], found["separator"]
 

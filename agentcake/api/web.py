@@ -116,8 +116,8 @@ def view(request):
 
 
 def fill(con, scope):
-    """Describe the tab sessions of the scope's sessions that no first page record has (web_props.fill), in a
-    transaction of its own."""
+    """Describe the tab sessions of the scope's sessions that no first page record has (web_props.fill: each in a
+    savepoint of its own), holding the store's lock."""
     ids = [session_id for (session_id,) in con.execute(
         f"SELECT ps.id FROM {visits.SESSIONS} {visits.TABS} WHERE {scope.sql()} AND pw.entry_t IS NULL "
         "ORDER BY ps.start_ms DESC LIMIT ?", scope.args + (settings()["fill_sessions"],))]

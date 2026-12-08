@@ -26,8 +26,9 @@ from unittest import mock
 
 TESTS = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [os.path.dirname(TESTS), TESTS]
-from agentcake import config, recompress, replay_chunks, space, streams  # noqa: E402  (needs the path above)
+from agentcake import config, files, recompress, replay_chunks, space, streams  # noqa: E402  (needs the path above)
 from api_client import Client  # noqa: E402
+from windows_fixtures import in_use  # noqa: E402
 from agentcake.storage_config import SETTINGS  # noqa: E402
 from space_sessions import (DAY, MB, MIX, RAW_EVENTS, ROOMY, add_mix, add_session, chunk_file_bytes,  # noqa: E402
                             disk_with, fresh_cake, recorded, replay)
@@ -206,6 +207,18 @@ class Space(unittest.TestCase):
         self.assertIsNone(space.reclaim_if_due(self.con, self.now), "once, until something is dropped again")
         self.assertEqual({sid: recorded(self.con, sid, ["raw", "env"]) for sid in QUIET}, raw, "moved, not lost")
 
+    def test_on_windows_a_file_another_process_has_open_waits_for_the_next_round_not_the_night(self):
+        """The replay page reading a chunk file holds it open, and Windows refuses to delete it then: the round
+        leaves it and stays due, so the next maintenance round deletes it."""
+        on_disk, dropped = chunk_file_bytes(), sum(streams.replay_bytes(self.con, sid) for sid in QUIET)
+        self.cake.free_space(self.con, self.tiny(), self.now)
+        self.con.commit()
+        with mock.patch.object(files, "WINDOWS", True), mock.patch("os.remove", side_effect=in_use()):
+            self.assertGreater(space.reclaim_if_due(self.con, self.now)["left"], 0)
+        self.assertEqual(space.reclaim_if_due(self.con, self.now)["left"], 0, "still due: the next round ran")
+        self.assertEqual(chunk_file_bytes(), on_disk - dropped)
+        self.assertIsNone(space.reclaim_if_due(self.con, self.now), "once nothing is left, until a drop")
+
     def test_a_chosen_retention_deletes_whole_old_sessions_with_their_chunks(self):
         # an agent session too: a retention is the user's own choice, unlike freeing space
         old = self.now - 40 * DAY
@@ -345,7 +358,7 @@ class FullOverHttp(unittest.TestCase):
 class Config(unittest.TestCase):
     def test_legacy_max_db_mb_becomes_the_budget(self):
         cake, home = fresh_cake()
-        with open(os.path.join(home, "config.json"), "w") as f:
+        with open(os.path.join(home, "config.json"), "w", encoding="utf-8") as f:
             json.dump({"max_db_mb": 3000, "site_key": "ck_abc"}, f)
         self.assertEqual(cake.load_cfg()["budget_mb"], 3000)
         self.assertNotIn("max_db_mb", cake.load_cfg())

@@ -91,6 +91,13 @@ class RequestFacts(unittest.TestCase):
         self.assertEqual([pair for pair in facts_for(CHROME + sig, lb=False)["headers"] if pair[0].startswith("Signature")],
                          sig)
 
+    def test_an_uploads_sec_purpose_keeps_only_its_name(self):
+        """Sec-Purpose says what a page request was for: a log line's page request keeps it (log_match.py), an
+        upload only its name."""
+        facts = facts_for(CHROME + [["Sec-Purpose", "prefetch;prerender"]], lb=False)
+        self.assertNotIn("Sec-Purpose", dict(facts["headers"]))
+        self.assertIn("sec-purpose", facts["names"])
+
     def test_values_are_cut_to_their_caps(self):
         caps = sizes()["max_chars"]
         facts = facts_for([["User-Agent", "u" * 1000], ["Accept-Language", "a" * 1000], ["Signature", "s" * 1000]], lb=False)

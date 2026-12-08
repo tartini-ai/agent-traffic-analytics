@@ -31,7 +31,8 @@ class NavigationLogic(unittest.TestCase):
     def setUpClass(cls):
         if not shutil.which("node"):
             raise unittest.SkipTest("needs node")
-        out = subprocess.run(["node", DRIVER], check=True, capture_output=True, text=True, timeout=60).stdout
+        out = subprocess.run(["node", DRIVER], check=True, capture_output=True, text=True, encoding="utf-8",
+                             timeout=60).stdout
         payload = json.loads(out)
         cls.T0 = payload["T0"]
         cls.gzip_query = payload["gzipQuery"]

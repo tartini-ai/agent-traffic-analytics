@@ -34,7 +34,8 @@ The features, by group:
   (pointerdowns with pressure 0), screen_offset_jump (screen-minus-client offset changed between pointer events on a
   page, which a real mouse does not do while the window stays put).
 - scroll and keys: wheel_n, scroll_no_wheel (scrolls with no wheel or key just before, no finger on the screen or
-  button held down, and no release just before), keys_n, input_no_keydown
+  button held down, no release just before, and not the page's own smooth scroll that goes on after one of those),
+  keys_n, input_no_keydown
   (typed text with no keydown just before; only typed text, not a paste, an autofill, a drop or an input method's
   composition, and not in a session where a finger or a pen gave input), key_iv_cv (spread of
   the gaps between keydowns), key_burst (share of gaps too short for a hand); keys_n and both read the presses only,
@@ -181,6 +182,7 @@ class SessionIndex:
         self.held_starts, self.held_ends = _held_presses(events)
         self.release_times = _times(events, RELEASES)
         self.release_ends = [t + params["wheel_after_ms"] for t in self.release_times]
+        self.smooth_scrolls = self._smooth(_times(events, {"scroll"}))
         self.hover_times = {}  # target selector -> times of mouseovers on it
         for e in events:
             if e.get("ty") == "mouseover":
@@ -216,7 +218,10 @@ class SessionIndex:
 
     def scroll_input_before(self, t):
         """Whether something other than a script moved the page at t: a wheel or a key just before, a finger or a
-        button held down, or a release just before (all "just before" is wheel_after_ms)."""
+        button held down, a release just before (all "just before" is wheel_after_ms), or its smooth scroll after."""
+        return self._input_behind(t) or t in self.smooth_scrolls
+
+    def _input_behind(self, t):
         if self.wheel_or_key_before(t):
             return True
         i = bisect.bisect_right(self.held_starts, t)
@@ -224,6 +229,22 @@ class SessionIndex:
             return True
         first_covering = bisect.bisect_left(self.release_ends, t)
         return first_covering < bisect.bisect_right(self.release_times, t)
+
+    def _smooth(self, times):
+        """The scrolls a page made by itself after the input behind one (a link to a place on it, a key or a fling
+        scrolls it smoothly, a scroll a frame): each at most smooth_scroll_gap_ms after the scroll before it, and at
+        most smooth_scroll_ms after the last scroll that had input behind it (_input_behind). Their times."""
+        found, origin, prev = set(), None, None
+        for t in times:
+            if self._input_behind(t):
+                origin = t
+            elif (origin is not None and t - prev <= self.params["smooth_scroll_gap_ms"]
+                  and t - origin <= self.params["smooth_scroll_ms"]):
+                found.add(t)
+            else:
+                origin = None
+            prev = t
+        return found
 
     def keydown_before(self, t):
         """Whether a keydown came at most keydown_before_ms before t (or at t)."""

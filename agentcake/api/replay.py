@@ -26,7 +26,7 @@ from http import HTTPStatus
 from agentcake.api import answers, tabs, visits
 from agentcake.session_replay import STREAM
 from agentcake.storage_config import SETTINGS
-from agentcake import streams
+from agentcake import digits, streams
 
 BLANK_PAGE = "about:blank"  # protocol: the address of a page that names none (WHATWG URL)
 
@@ -63,7 +63,7 @@ def end(con, session_id):
 
 def chunk(request, address_id):
     number = (request.query.get("chunk") or [""])[0]
-    if not (number.isascii() and number.isdigit()):
+    if not digits.DIGITS.fullmatch(number):
         raise answers.Refused(answers.error(HTTPStatus.BAD_REQUEST, "bad_count", field="chunk"))
     con = visits.connect()
     try:
@@ -76,15 +76,16 @@ def chunk(request, address_id):
         if wanted not in ids:
             return answers.error(HTTPStatus.NOT_FOUND, "no_chunk")
         found = windows(con, wanted)
-        if int(number) >= len(found):
+        index = digits.value(number, len(found) - 1)  # read as text: int() refuses thousands of digits
+        if index is None:
             return answers.error(HTTPStatus.NOT_FOUND, "no_chunk")
-        window, low, high = found[int(number)]
+        window, low, high = found[index]
         epoch, _ = tabs.clock(listed)
         events = [_event(text) for _, _, text in
                   streams.read_events(con, wanted, [STREAM], window, window + SETTINGS["chunk_ms"] - 1)]
     finally:
         con.close()
-    return answers.ok({"chunk": int(number), "start_ms": max(0, low - epoch), "end_ms": max(0, high - epoch),
+    return answers.ok({"chunk": index, "start_ms": max(0, low - epoch), "end_ms": max(0, high - epoch),
                        "events": [event for event in events if event]})
 
 

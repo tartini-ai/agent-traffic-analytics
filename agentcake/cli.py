@@ -5,7 +5,8 @@ Used by bin/agentcake, by `python3 -m agentcake`, and by the `agentcake` command
 where it comes from.
 
 Every command is a Python process of its own, so each imports its module when it runs: importing them
-all up front made every command, --version too, load the server, the judging and the storage first.
+all up front made every command, --version too, load the server, the judging and the storage first. On Windows every
+command writes UTF-8 (utf8_output).
 """
 import importlib.util
 import json
@@ -28,7 +29,7 @@ OPTIONS = {"serve": (), "_serve": (), "start": (), "stop": (), "status": (), "sn
 WITH_VALUE = ("--dir", "--url", "--db")
 # The commands that read their own words, each with its usage line in data/copy.en.json (eval has its own parser).
 USAGES = {"secret": "secret_usage", "config": "config_usage", "lists": "lists_usage", "logs": "logs_usage",
-          "delete": "delete_usage"}
+          "delete": "delete_usage", "dashboard": "dashboard_usage"}
 
 
 def help_text():
@@ -93,7 +94,8 @@ def lists_command(args):
     `lists update`: fetches them now, whether or not `serve` updates them once a month (updates.py): the lists into
     $CAKE_HOME/lists/<date>/, and on an AgentCake that sees visitor addresses the city database into $CAKE_HOME/geo/
     (geoip_build.py); the run is recorded as the monthly one is. Each part that fails says what, and what it would have
-    replaced stays as it was."""
+    replaced stays as it was. The data folder is made first, as every other command that writes there makes it
+    (paths.make_home): this may be the first command an installed wheel runs."""
     from agentcake import geoip
     from agentcake.detect import lists
 
@@ -101,6 +103,7 @@ def lists_command(args):
     if sub == "update":
         from agentcake import updates
 
+        paths.make_home()
         record = updates.run(updates.MANUAL)  # waits while the monthly update runs, then runs every part
         results, details, updated = record["parts"], record["details"], {}
         if results[updates.LISTS] == updates.FAILED:
@@ -141,7 +144,18 @@ def option_value(words, flag):
     return words[at] if at < len(words) else None
 
 
+def utf8_output():
+    """On Windows Python writes to a pipe or a file, which is what a coding agent reads, in the ANSI code page, which
+    has no letters for most of the world's paths and addresses: stdout and stderr write UTF-8 there instead, as on macOS
+    and Linux (and as Python 3.15 does by default, PEP 686), each keeping its error handler."""
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):  # None under pythonw.exe, which has no console
+            stream.reconfigure(encoding="utf-8", errors=stream.errors)
+
+
 def main(argv=None):
+    if paths.windows():
+        utf8_output()
     a = sys.argv[1:] if argv is None else list(argv)
     if not a or a[0] in ("-h", "--help", "help"):
         print(help_text()); return 0
@@ -203,10 +217,14 @@ def main(argv=None):
         return lists_command(args)
     if cmd == "eval":  # the evaluation code is the biggest of all, and only a checkout has it (a release leaves it out)
         if importlib.util.find_spec("agentcake.eval") is None:
-            print(text("eval_from_checkout"), file=sys.stderr); return EXIT_USAGE
+            print(text("eval_from_checkout", python=paths.command_line([sys.executable])), file=sys.stderr)
+            return EXIT_USAGE
         from agentcake import eval as eval_command
         return eval_command.main(args)
     if cmd == "logs":
         from agentcake.logs import logs_command
         return logs_command(args)
+    if cmd == "dashboard":
+        from agentcake import dashboard_command
+        return dashboard_command.run(args)
     print(text("unknown_command")); return EXIT_USAGE

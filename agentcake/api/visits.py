@@ -38,12 +38,13 @@ cake_label(verdict, detail) and cake_certainty(verdict, detail).
 
     connect()                          a database connection with those functions
     Scope()                            the WHERE of a query over SESSIONS (`visits v`, its first tab session `s`),
-                                       built with between(), group(), agent(), from_site(), before(); every scope
-                                       starts from the sessions that count
+                                       built with between(), group(), agent(), intent(), from_site(), before();
+                                       every scope starts from the sessions that count
     total(con, scope)                  how many sessions a scope holds
     page(con, scope, limit, now, zone) ([SessionSummary], [(start_ms, id)]): newest first, times in AgentCake's
                                        timezone (periods.py)
     counts(con, scope)                 SessionCounts
+    intent_counts(con, scope)          {intent key: sessions} of the kept likely intents (visit_intent.py)
     agents(con, scope)                 [(Called, sessions)] of the Agent sessions by what the pages call their
                                        agents, most first; a session two agents acted in counts for each
     called_of(verdict, detail)         Called(name, label, category, operator, form) of a session's agent or bot, None
@@ -57,15 +58,18 @@ cake_label(verdict, detail) and cake_certainty(verdict, detail).
     EPOCH, RECORDING                   SQL over a tab session `s`: where its recording, and its clock, start (its first
                                        recorded event, else its start), and the epoch and ends tabs.end_of() reads
     page_path(url)                     the page an address names, as the lists show it: path and query
-    whole_percents(values)             whole percents adding up to 100 (largest remainder), all 0 for nothing
+    whole_percents(values, alone=None) whole percents adding up to 100 (largest remainder), all 0 for nothing; the
+                                       value at index alone its own share's nearest, a half down, the others the
+                                       points left by theirs
 """
 import contextlib
 import json
 import math
 from collections import namedtuple
+from fractions import Fraction
 from urllib.parse import urlsplit
 
-from agentcake import store
+from agentcake import intent, store
 from agentcake.api.answers import numbers
 from agentcake.detect.verdict_text import agent_label, agent_parts
 from agentcake.session_replay import STREAM
@@ -102,9 +106,9 @@ def tab_counts(alias):
 # before sessions spanned tabs: the upgrade places a database an older AgentCake made in the background
 # (visit_upgrade.py), and nothing it recorded leaves the lists meanwhile. old_verdict: a lone tab session's cake 0.3.4
 # verdict, which its class stands for when it has none.
-SESSION_ROWS = ("(SELECT id, start_ms, verdict_class, NULL AS old_verdict, NULL AS alone FROM visits UNION ALL "
-                "SELECT o.id, o.start_ms, o.verdict_class, o.verdict, o.id FROM sessions o LEFT JOIN session_web ow "
-                "ON ow.session_id = o.id WHERE ow.visit_id IS NULL)")
+SESSION_ROWS = ("(SELECT id, start_ms, verdict_class, NULL AS old_verdict, NULL AS alone, intent FROM "
+                "visits UNION ALL SELECT o.id, o.start_ms, o.verdict_class, o.verdict, o.id, NULL FROM sessions o "
+                "LEFT JOIN session_web ow ON ow.session_id = o.id WHERE ow.visit_id IS NULL)")
 TAB_IDS = "(SELECT session_id FROM session_web WHERE visit_id = v.id UNION ALL SELECT v.alone)"  # the tabs of `v`
 FIRST_TAB = (f"(SELECT t.id FROM sessions t WHERE t.id IN {TAB_IDS} AND {tab_counts('t')} ORDER BY t.start_ms, t.id "
              "LIMIT 1)")
@@ -129,8 +133,8 @@ REPLAY_END = (f"(SELECT MAX(t) FROM (SELECT MAX(t_end) AS t FROM chunks WHERE se
               f"UNION ALL SELECT MAX(t_end) FROM open_chunks WHERE session_id = s.id AND stream = '{STREAM}'))")
 SEGMENTS_END = "(SELECT MAX(t_end) FROM segments WHERE session_id = s.id)"
 RECORDING = f"{EPOCH}, s.last_action_ms, {REPLAY_END}, {SEGMENTS_END}"  # tabs.end_of()'s epoch and ends
-COLUMNS = f"v.id, v.start_ms, s.origin, {VERDICT}, {TURN}, {THIN}"
-Row = namedtuple("Row", "id start_ms origin verdict turns evidence")
+COLUMNS = f"v.id, v.start_ms, s.origin, {VERDICT}, {TURN}, {THIN}, v.intent"
+Row = namedtuple("Row", "id start_ms origin verdict turns evidence intent")
 
 
 @contextlib.contextmanager
@@ -274,6 +278,11 @@ class Scope:
         return self.where(f"EXISTS (SELECT 1 FROM sessions a WHERE {NAMING} AND {TAB_NAME} IS NOT NULL AND "
                           f"({TAB_LABEL} = ? OR {TAB_NAME} = ?))", label, label)
 
+    def intent(self, key):
+        """The sessions whose kept likely intent is this one (visit_intent.py): a session whose intent is not computed
+        yet has none."""
+        return self.where("v.intent = ?", key) if key else self
+
     def from_site(self):
         """Only the website's own sessions: not those an earlier AgentCake's demo shop recorded."""
         return self.where(FROM_SITE)
@@ -290,6 +299,16 @@ def page(con, scope, limit, now, zone):
                                                        "v.start_ms DESC, v.id DESC LIMIT ?", scope.args + (limit,))]
         from agentcake.api import rows as listed  # it reads this module's helpers: imported when first needed
         return listed.summaries(con, rows, now, zone), [(row.start_ms, row.id) for row in rows]
+
+
+def intent_counts(con, scope):
+    """{intent key: sessions}: how many of the scope's sessions have each kept likely intent."""
+    out = dict.fromkeys(intent.keys(), 0)
+    for key, n in con.execute(f"SELECT v.intent, COUNT(*) FROM {SESSIONS} WHERE {scope.sql()} AND v.intent IS NOT "
+                              "NULL GROUP BY 1", scope.args):
+        if key in out:
+            out[key] = n
+    return out
 
 
 def counts(con, scope):
@@ -324,15 +343,43 @@ def page_path(url):
     return (parts.path or "/") + ("?" + parts.query if parts.query else "")
 
 
-def whole_percents(values):
-    total = sum(values)
+def whole_percents(values, alone=None):
+    """Whole percents of values that add up to 100 (largest remainder, the first of equal remainders first; all 0 for
+    nothing; each value taken exactly, a float as the fraction it is). With alone (a list's index, from the end too;
+    IndexError out of range), the value there is its own share's nearest whole percent, a half down, and the others
+    share the points left by their own values, by largest remainder: a count moved between the others never moves it
+    (the agent's share of a session's actions)."""
+    total = _exact_sum(values)
     if not total:
         return [0] * len(values)
-    exact = [value * PERCENT / total for value in values]
+    if alone is None:
+        return _largest_remainder(values, PERCENT)
+    alone = range(len(values))[alone]
+    exact = Fraction(values[alone]) * PERCENT / total
+    lower, upper = math.floor(exact), math.ceil(exact)
+    own = upper if upper - exact < exact - lower else lower  # the nearest, a half down
+    others = [index for index in range(len(values)) if index != alone]
+    whole = dict(zip(others, _largest_remainder([values[index] for index in others], PERCENT - own)))
+    whole[alone] = own
+    return [whole[index] for index in range(len(values))]
+
+
+def _largest_remainder(values, points):
+    """Whole numbers adding up to points, shared by values (whole numbers or not) in proportion: each its exact share
+    rounded down, then a point each to the largest remainders, the first of equal ones first; all 0 for nothing."""
+    total = _exact_sum(values)
+    if not total:
+        return [0] * len(values)
+    exact = [Fraction(value) * points / total for value in values]
     whole = [math.floor(share) for share in exact]
-    for index in sorted(range(len(values)), key=lambda i: whole[i] - exact[i])[:PERCENT - sum(whole)]:
+    for index in sorted(range(len(values)), key=lambda i: whole[i] - exact[i])[:points - sum(whole)]:
         whole[index] += 1
     return whole
+
+
+def _exact_sum(values):
+    """The sum of values, each taken exactly (a float summed as a float rounds: 0.1 + 0.7 is just over 0.8)."""
+    return sum(map(Fraction, values), Fraction())
 
 
 def relative(runs, origin, length):

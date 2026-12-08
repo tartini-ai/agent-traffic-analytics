@@ -20,7 +20,9 @@ session's own verdict does not read them. Nothing is sent anywhere: it is plain 
      "n_actions": action segments (segment.actions), "raw_input": as given,
      "segments": [{"start", "end", "act_t", "kind", "p_rules", "p", "who", "rules"}] (empty when too little data),
      "timeline": timeline.build(...) (who did each action, the scroll and movement stretches that carry evidence,
-                 shares by action, hand-offs, the turn spans it was given), or None}
+                 shares by action, hand-offs, the turn spans it was given), or None,
+     "loose": only where the session-level checks read the session otherwise before 0.6.5 (loose_reading()) and
+              that reading differs: {"verdict", "basis", "timeline": {"runs", "handoffs"}} as they read it then}
 
 The verdict is the main model of our study of PostHog replays, in its missing-data variant: the lab's readable rules score each
 action segment (features.py; without raw input the 8 features rrweb cannot see are "no data" and fire nothing),
@@ -54,7 +56,10 @@ A session-level check in the basis reads the session as a whole, so no action's 
 evidence covers (checked_stretches(): the typing window, each teleport click, the run of movements where fast arrivals
 gather, and all the pointer movement when no segment located the agent's part) goes to the agent on the timeline, as
 a lit indicator's span does, and a hand-off, and so a Human + agent session, needs a human's evidence outside it (no
-evidence that a human was there, no Human + agent).
+evidence that a human was there, no Human + agent). A teleport needs a seen jump and a fast arrival a press's own part
+(owner list O1 (b), O2 (b), 0.6.5): where the checks read the session otherwise before (loose_reading()), the stretches
+they no longer give stay edges of the timeline's smoothing (timeline.py bounds), and their reading is kept in the result
+("loose") for the products verdict_runs.takeover_reading reads it for: taking agent evidence away makes no Agent.
 
 Ported from our own code with the same arithmetic: the rules and the HMM from the behaviour lab's
 labcore.py (rule_score, forward_backward; 2026-11-11), the fallback from
@@ -81,6 +86,7 @@ TELEPORTS = "teleport_clicks"  # the fallback basis read from the clicks right a
 ARRIVALS = "fast_arrivals"  # the fallback basis read from how the pointer arrives at its presses (arrival.py)
 QUICK = "quick_approaches"  # the fallback basis read from how fast it covers long ways to them (approach_speed.py)
 RULES = "rules"  # the basis of enough segments that are an agent's on their own evidence
+RUN_KEYS = ("runs", "handoffs")  # what a reading before keeps of its timeline (result "loose")
 MOUSE = clicks.MOUSE
 NOT_A_MOUSE = clicks.TOUCH_OR_PEN
 MOUSE_EVENTS = frozenset({"mousemove", "mousedown", "mouseup", "click", "dblclick", "contextmenu"})
@@ -100,13 +106,22 @@ def judge_session(events, raw_input=True, touch=False, session_start=None, param
     decided = decide_segments(segments, events, raw_input, params)
     scored, smoothed, labels = decided["scored"], decided["smoothed"], decided["labels"]
     verdict, basis, evidence = decided["verdict"], decided["basis"], decided["evidence"]
-    return {"verdict": verdict, "confidence": evidence[verdict + "_share"], "basis": basis, "evidence": evidence,
-            "n_actions": len(segments), "raw_input": raw_input,
-            "segments": [{"start": seg["start"], "end": seg["end"], "act_t": seg["act_t"], "kind": seg["kind"],
-                          "p_rules": p_rules, "p": p, "who": who, "rules": fired}
-                         for seg, (p_rules, fired), p, who in zip(segments, scored, smoothed, labels)],
-            "timeline": timeline.build(events, params, session_start, movement_evidence(segments, params), turns,
-                                       checked_stretches(basis, evidence, features.visitor_input(events), params))}
+    inputs, steps = features.visitor_input(events), movement_evidence(segments, params)
+    checks = checked_stretches(basis, evidence, inputs, params)
+    before = loose_reading(evidence, inputs, raw_input, params)
+    bounds = [stretch for stretch in before["checks"] if stretch not in checks] if before else ()
+    result = {"verdict": verdict, "confidence": evidence[verdict + "_share"], "basis": basis, "evidence": evidence,
+              "n_actions": len(segments), "raw_input": raw_input,
+              "segments": [{"start": seg["start"], "end": seg["end"], "act_t": seg["act_t"], "kind": seg["kind"],
+                            "p_rules": p_rules, "p": p, "who": who, "rules": fired}
+                           for seg, (p_rules, fired), p, who in zip(segments, scored, smoothed, labels)],
+              "timeline": timeline.build(events, params, session_start, steps, turns, checks, bounds)}
+    if before:  # kept only where that reading differs from the session's own
+        line, own = timeline.build(events, params, session_start, steps, turns, before["checks"]), result["timeline"]
+        loose = {"verdict": before["verdict"], "basis": before["basis"], "timeline": {k: line[k] for k in RUN_KEYS}}
+        if (loose["verdict"], loose["basis"], loose["timeline"]) != (verdict, basis, {k: own[k] for k in RUN_KEYS}):
+            result["loose"] = loose
+    return result
 
 
 def counted_actions(events):
@@ -196,18 +211,20 @@ def mouse_pointer(events):
     return any(e.get("ty") in MOUSE_EVENTS for e in events)
 
 
-def teleport_click_share(events, params=None):
+def teleport_click_share(events, params=None, first_move=False):
     """Share of the clicks a mouse made that show an approach of their own (features.approached_clicks(): not the
     keyboard's, a finger's or a pen's, and not a repeat in place of the click before) with no mousemove before
     them, or whose last move (at most click_window_ms before) came after a jump of more than jump_px in less than
-    jump_ms from the move dispatched before it, or was the session's first move; None without such clicks
-    (compare_models.choudhary). Moves and clicks of one millisecond are read in the order they came."""
+    jump_ms from the move dispatched before it; None without such clicks (compare_models.choudhary). A jump must be
+    seen: a click right after the session's first recorded move (a pointer at rest that moved once) is no teleport,
+    except with first_move, as before 0.6.5 (loose_reading()). Moves and clicks of one millisecond are read in the
+    order they came."""
     approached = features.approached_clicks(sorted(events, key=lambda e: e["t"]))
-    return len(teleport_clicks(events, params)) / len(approached) if approached else None
+    return len(teleport_clicks(events, params, first_move)) / len(approached) if approached else None
 
 
-def teleport_clicks(events, params=None):
-    """The times of the clicks teleport_click_share() counts."""
+def teleport_clicks(events, params=None, first_move=False):
+    """The times of the clicks teleport_click_share() counts (with first_move, as it counted them before 0.6.5)."""
     p = (params or load_params())["fallback"]
     events = sorted(events, key=lambda e: e["t"])
     order = {id(e): i for i, e in enumerate(events)}  # dispatch order: a moment's events in the order they came
@@ -223,25 +240,50 @@ def teleport_clicks(events, params=None):
             continue
         at = seen - 1  # the last move dispatched before the click
         last = moves[at]
-        if click["t"] - last["t"] <= p["click_window_ms"]:
-            if not at:  # the session's first recorded move
+        if click["t"] - last["t"] > p["click_window_ms"]:
+            continue
+        if not at:  # the session's first recorded move: no step into it was seen
+            if first_move:
                 out.append(click["t"])
-            elif last["t"] - times[at - 1] < p["jump_ms"] and _jump(moves[at - 1], last) > p["jump_px"]:
-                out.append(click["t"])  # the step into the last move, from the move dispatched before it
+        elif last["t"] - times[at - 1] < p["jump_ms"] and _jump(moves[at - 1], last) > p["jump_px"]:
+            out.append(click["t"])  # the step into the last move, from the move dispatched before it
     return out
 
 
-def checked_stretches(basis, evidence, events, params=None):
+def loose_reading(evidence, events, raw_input=True, params=None):
+    """How the session-level checks read the session before 0.6.5, where a click right after the session's first
+    recorded move was a teleport (owner list O1 (b)) and a press arrived fast by its whole path, back across the
+    presses before it (O2 (b)): {"verdict", "basis", "checks": checked_stretches()}, or None where both read as now.
+    evidence: _evidence()'s, as decided; events: the visitor's own input (features.visitor_input). Checks only take
+    agent evidence away since, so its basis holds every check of now's."""
+    params = params or load_params()
+    share = teleport_click_share(events, params, first_move=True)
+    arrivals = arrival.judge(events, params["arrival"], own_part=False)
+    if share == evidence["teleport_click_share"] and _holds_fast(arrivals) == _holds_fast(evidence[ARRIVALS]):
+        return None
+    loose = {key: found for key, found in evidence.items() if key != "one_kind"}  # one_kind: now's decision
+    loose.update({"teleport_click_share": share, ARRIVALS: arrivals})
+    verdict, basis = _decide(loose, params, raw_input)
+    return {"verdict": verdict, "basis": basis,
+            "checks": checked_stretches(basis, loose, events, params, first_move=True)}
+
+
+def _holds_fast(arrivals):
+    return bool(arrivals and arrivals["holds"])
+
+
+def checked_stretches(basis, evidence, events, params=None, first_move=False):
     """The stretch each session-level check in the basis covers, which the timeline gives to the agent (timeline.py
     checks, after the indicator's turn spans): the typing rhythm its window of keys (cadence.py span), the move rate
-    the pointer movement it measured (the first move to the last), a teleport click its own moment, fast arrivals the
-    run of movements where they gather (arrival.py span)."""
+    the pointer movement it measured (the first move to the last), a teleport click its own moment (first_move: as
+    teleport_clicks() counted them before 0.6.5), fast arrivals the run of movements where they gather (arrival.py
+    span)."""
     out = []
     typing = evidence.get(TYPING)
     if TYPING in basis and typing and typing.get("span"):
         out.append({"check": TYPING, "from": typing["span"][0], "to": typing["span"][1]})
     if TELEPORTS in basis:
-        out += [{"check": TELEPORTS, "from": t, "to": t} for t in teleport_clicks(events, params)]
+        out += [{"check": TELEPORTS, "from": t, "to": t} for t in teleport_clicks(events, params, first_move)]
     if ARRIVALS in basis:
         out.append({"check": ARRIVALS, "from": evidence[ARRIVALS]["span"][0], "to": evidence[ARRIVALS]["span"][1]})
     if QUICK in basis:

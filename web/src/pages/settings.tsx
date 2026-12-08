@@ -1,13 +1,14 @@
 // Settings, like PostHog 1.0's setup page, in rows of two cards: your website's domain (the project: the top bar shows
-// it) and the line to add to its pages, beside the page script's two settings; where visits come from and when each
+// it) and the line to add to its pages, beside the page script's two settings and your shop's pages (what the
+// dashboard's orders count by); where visits come from and when each
 // last arrived (asked again every refresh_ms), with what the server middleware says about your site's server, beside how
 // AgentCake decides (the four layers and the lists' age, which are not settings, and the monthly update of the lists,
 // which is: lists_auto_update, with its last run and a warning once updates fail in a row); keeping data (as cake 0.3.4: keep
 // everything by default, a budget whose cleanup deletes the oldest replays of every kind of session, and the disk's
 // floor), beside the registration and deleting everything. Data: GET /api/settings and GET /api/register; each change is saved at once with POST /api/settings,
 // which answers the new state; "Delete all data" posts /api/delete after its Dialog.
-import { useEffect, useState } from "react"
-import { Code, Database, Fingerprint, Globe, HardDrive, Plug, Server, ShieldCheck, Trash2 } from "lucide-react"
+import { useEffect, useState, type FormEvent } from "react"
+import { Code, Database, Fingerprint, Globe, HardDrive, Plug, Server, ShieldCheck, Store, Trash2 } from "lucide-react"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -113,6 +114,7 @@ function SettingsForm({ initial, registration, zones }: { initial: Settings; reg
             <p className="text-xs text-muted-foreground">{WORDS.timeZoneAbout}</p>
           </CardContent>
         </Card>
+        <div className="flex flex-col gap-5">
         <Card>
           <CardHeader><CardTitle icon={Code}>Page script</CardTitle></CardHeader>
           <CardContent className="flex flex-col gap-3">
@@ -131,6 +133,8 @@ function SettingsForm({ initial, registration, zones }: { initial: Settings; reg
             </p>
           </CardContent>
         </Card>
+        <ShopCard s={s} save={save} />
+        </div>
       </Columns>
       <Columns ratio="1-1" equalHeight>
         <Card>
@@ -203,6 +207,42 @@ function SettingsForm({ initial, registration, zones }: { initial: Settings; reg
         </div>
       </Columns>
     </>
+  )
+}
+
+type ShopKey = keyof typeof WORDS.shop.fields
+const SHOP_KEYS = Object.keys(WORDS.shop.fields) as ShopKey[]
+const shopPaths = (s: Settings) => Object.fromEntries(SHOP_KEYS.map((key) => [key, s[key]])) as Record<ShopKey, string>
+
+/** The shop's pages by parts of their path (the settings shop_*_paths), which the dashboard's Orders, Shop funnel and
+ *  Where agents get stuck count by. One Save sends the paths that changed; a refusal shows above the cards, as every
+ *  setting's does. */
+function ShopCard({ s, save }: { s: Settings; save: (update: SettingsUpdate) => Promise<Settings | null> }) {
+  const saved = shopPaths(s)
+  const [paths, setPaths] = useState(saved)
+  const changed = SHOP_KEYS.filter((key) => paths[key].trim() !== saved[key])
+  const submit = (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault()
+    void save(Object.fromEntries(changed.map((key) => [key, paths[key].trim()]))).then((now) => now && setPaths(shopPaths(now)))
+  }
+  return (
+    <Card className="flex-1">
+      <CardHeader><CardTitle icon={Store}>{WORDS.shop.title}</CardTitle></CardHeader>
+      <CardContent className="flex flex-col gap-3">
+        <p className="text-sm text-muted-foreground">{WORDS.shop.about}</p>
+        <form className="flex flex-col gap-3" onSubmit={submit}>
+          {SHOP_KEYS.map((key) => (
+            <div key={key} className="flex flex-col gap-2">
+              <Label htmlFor={key}>{WORDS.shop.fields[key].label}</Label>
+              <Input id={key} value={paths[key]} placeholder={WORDS.shop.fields[key].example} aria-describedby="shop-parts"
+                onChange={(e) => setPaths({ ...paths, [key]: e.target.value })} />
+            </div>
+          ))}
+          <div><Button type="submit" variant="outline" disabled={changed.length === 0}>Save</Button></div>
+        </form>
+        <p id="shop-parts" className="text-xs text-muted-foreground">{WORDS.shop.parts}</p>
+      </CardContent>
+    </Card>
   )
 }
 

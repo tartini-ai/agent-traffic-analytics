@@ -42,6 +42,9 @@ automated browser, a cloud browser or a browser extension, that follows the comp
 browser. When AgentCake finds an agent but none of these clues tells it more, the label is just Unnamed
 ([what each label means](../README.md#faq)).
 
+For every name AgentCake knows and how it recognizes each one, see
+[AI agents and bots AgentCake recognizes](agents.md).
+
 ## How does it tell humans from AI agents?
 
 Four layers, all on your machine: the agent's name (User-Agent, signed requests), its verification (on a server:
@@ -125,9 +128,9 @@ when it can tell, when a human and an agent took turns.
 
 ## How is it different from web analytics and bot protection?
 
-Web analytics count visitors, and many leave out traffic they take for automated. Bot protection decides whether to
-block a request. AgentCake records each visit that runs its page script and classifies it as Human, Agent, or Script
-bot, with the reasons for each classification.
+Web analytics count visitors, and bot protection decides whether a request gets through. AgentCake records each visit
+that runs its page script and classifies it as Human, Agent or Script bot, with the reasons. For PostHog, Google
+Analytics, Cloudflare and other tools, see [How AgentCake compares](compare.md).
 
 ## Does it send my visitors' data anywhere?
 
@@ -156,9 +159,10 @@ and on what the page script and your web server report.
 
 Yes. You can run AgentCake on your own server with Docker Compose or systemd. By default, your pages load the page
 script from a subdomain of your site, such as `cake.example.com`. If your site already has a load balancer or a reverse
-proxy, you can use a path of your own site instead. Only the page script and the collect endpoint are public. The
-dashboard is available only at 127.0.0.1 on the server. To open it from your computer, use an SSH tunnel. For details,
-see [`SERVER.md`](../SERVER.md).
+proxy, you can use a path of your own site instead. By default, only the page script and the collect endpoint are
+public. By default, the dashboard opens only on the server, and you open it from your computer through an SSH tunnel.
+You can also open it at a web address of your own, such as `agentcake.example.com`, with a password. Then its login
+page is public too. For details, see [`SERVER.md`](../SERVER.md#the-dashboard).
 
 ## Is it free and open source?
 

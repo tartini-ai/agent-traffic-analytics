@@ -6,6 +6,7 @@ release file and named without their value; a clean release has no problem.
 import os
 import unittest
 
+import release_platforms  # noqa: F401  (on Windows it skips this module: no release is built there)
 from release_trees import ROOT, scratch, settings
 
 from tools.releasing import reproducible, scan

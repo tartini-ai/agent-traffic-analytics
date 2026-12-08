@@ -24,7 +24,8 @@ class Startup(unittest.TestCase):
     def setUpClass(cls):
         if not shutil.which("node"):
             raise unittest.SkipTest("needs node")
-        out = subprocess.run(["node", DRIVER], check=True, capture_output=True, text=True, timeout=60).stdout
+        out = subprocess.run(["node", DRIVER], check=True, capture_output=True, text=True, encoding="utf-8",
+                             timeout=60).stdout
         cls.cases = json.loads(out)
 
     def test_a_session_reaching_its_idle_time_as_the_page_begins_is_the_pages_session(self):

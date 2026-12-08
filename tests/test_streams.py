@@ -6,6 +6,8 @@ Batches of events go in as cake.js sends them (every 2-10 s, several streams); t
 byte for byte, whether still in an open 10-second window or already sealed into a compressed chunk file; a session's
 replay can be dropped while its session, server-half and segment rows stay.
 """
+import contextlib
+import io
 import json
 import os
 import sys
@@ -173,6 +175,37 @@ class AppendAndRead(unittest.TestCase):
         with self.assertRaises(FileNotFoundError):
             self.texts()
         self.assertEqual(self.texts(skip_missing=True), [t for _, t in later])
+
+    def test_a_window_that_cannot_be_sealed_stays_open_and_the_others_are_sealed(self):
+        """One window that fails to be sealed (here its chunk cannot be written) is rolled back to before it and stays
+        open, still read, named in one line of the log (no traceback), and sealed by a later round; the windows of the
+        other sessions are sealed."""
+        for sid in ("tab-a", "tab-b", "tab-c"):
+            self.put(batch(0, 5), sid=sid)
+        write = replay_chunks.write_chunk
+
+        def failing(meta, *rest):
+            if meta["session"] == "tab-b":
+                raise OSError("no room\nfor the chunk")  # on two lines: the log still gets one
+            return write(meta, *rest)
+
+        log = io.StringIO()
+        with mock.patch.object(replay_chunks, "write_chunk", side_effect=failing), contextlib.redirect_stderr(log):
+            self.assertEqual(streams.seal(self.con, BASE + 60 * SECOND, force=True), 2)
+        self.con.commit()
+        open_windows = self.con.execute("SELECT session_id, stream FROM open_chunks").fetchall()
+        self.assertEqual(open_windows, [("tab-b", "rrweb")])
+        self.assertEqual(self.con.execute("SELECT COUNT(*) FROM chunks WHERE session_id='tab-b'").fetchone()[0], 0)
+        lines = log.getvalue().splitlines()
+        self.assertEqual(len(lines), 1, log.getvalue())
+        for part in ("tab-b", "rrweb", str(BASE), "OSError: no room for the chunk"):
+            self.assertIn(part, lines[0])
+        self.assertNotIn("Traceback", log.getvalue())
+        sent = [t for _, t in batch(0, 5)]
+        self.assertEqual([self.texts(sid) for sid in ("tab-a", "tab-b", "tab-c")], [sent] * 3)
+        self.assertEqual(streams.seal(self.con, BASE + 60 * SECOND, force=True), 1)
+        self.assertEqual(self.con.execute("SELECT COUNT(*) FROM open_chunks").fetchone()[0], 0)
+        self.assertEqual(self.texts("tab-b"), sent)
 
     def test_dict_events_are_stored_as_compact_json(self):
         self.put([(BASE, {"type": 4, "data": {"href": "https://example.com/é"}})])

@@ -235,7 +235,8 @@ def _calibration(table):
              "coin; weighted alike / as counted.", ""]
     parts = (("behaviour, each data set held out of the fit", table["behaviour"]["held_out"]),
              ("behaviour, the packaged map", table["behaviour"]["packaged"]),
-             ("the session percent, every layer", table["session"]))
+             ("the session percent, every layer (not a Script bot's: it says how sure its name is)",
+              table["session"]))
     for title, check in parts:
         lines += [f"{title}: {check['sessions']} sessions, Brier {_number(check['brier'])} / "
                   f"{_number(check['brier_natural'])}.", "",

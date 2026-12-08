@@ -8,7 +8,8 @@ mode: ok; kill (SIGKILL itself), exit (status 3) or switch (lists_auto_update tu
 at its first download; hold (at its first download, wait until the test writes <folder>/go, at most GO_WAIT_S);
 say (a line on stdout and one on stderr, then as ok). Notes in <folder>: pid (its process id), sid and pgid (its
 session and its process group), and fetched and nice (written at its first download: nice is its CPU priority then,
-its nice value).
+its nice value). Windows has no sessions, process groups of this kind or nice value: there it notes none of the three,
+and kill is the one mode that needs macOS or Linux.
 """
 import datetime
 import os
@@ -37,7 +38,8 @@ def note(name, text=""):
 
 def first_download(mode):
     """What the first download does before it answers."""
-    note("nice", str(os.getpriority(os.PRIO_PROCESS, 0)))
+    if hasattr(os, "getpriority"):  # Windows has none: the priority class is set when the process starts
+        note("nice", str(os.getpriority(os.PRIO_PROCESS, 0)))
     note("fetched")
     if mode == "kill":
         os.kill(os.getpid(), signal.SIGKILL)
@@ -63,8 +65,9 @@ def faulty(fetch, mode, started):
 if __name__ == "__main__":
     MODE, NOW, NOTES, PARTS = sys.argv[1], datetime.datetime.fromisoformat(sys.argv[2]), sys.argv[3], sys.argv[4:]
     note("pid", str(os.getpid()))
-    note("sid", str(os.getsid(0)))
-    note("pgid", str(os.getpgid(0)))
+    if hasattr(os, "getsid"):  # macOS and Linux
+        note("sid", str(os.getsid(0)))
+        note("pgid", str(os.getpgid(0)))
     if MODE == "say":
         print(SAID, flush=True)
         print(SAID, file=sys.stderr, flush=True)

@@ -20,6 +20,7 @@ import urllib.parse
 from dataclasses import dataclass
 from functools import cached_property
 
+from agentcake import digits
 from agentcake.detect import sfv
 
 # @authority leaves out the default port of the scheme (RFC 9421 2.2.3)
@@ -152,14 +153,18 @@ def _canonical_line(name, value):
 
 
 def _authority(request):
-    """The authority, lowercased and without the scheme's default port (RFC 9421 2.2.3, RFC 9110 4.2.3)."""
+    """The authority, lowercased and without the scheme's default port (RFC 9421 2.2.3, RFC 9110 4.2.3). A port is
+    ASCII digits (RFC 3986 3.2.3), read as text (digits.py): anyone can send a Host, and one of thousands of digits, or
+    of digits int() refuses ("\u00b2"), used to raise ValueError here. Anything else after the last colon is no port:
+    the authority stays as it came, and a base cannot hold it when it is not ASCII (ComponentError)."""
     authority = request.authority.strip().lower()
     if not authority:
         raise ComponentError("the request has no authority")
-    host, _, port = authority.rpartition(":")
-    is_port = port.isdigit() and (host.endswith("]") or "[" not in host)  # an IPv6 literal keeps its colons in [ ]
-    if is_port and int(port) == DEFAULT_PORTS.get(request.scheme.lower()):
-        return host
+    host, colon, port = authority.rpartition(":")
+    default = DEFAULT_PORTS.get(request.scheme.lower())
+    on_host = host.endswith("]") or "[" not in host  # an IPv6 literal keeps its colons in [ ]
+    if default is not None and colon and host and on_host and digits.value(port, default) == default:
+        return host  # a name and its port; digits alone are a name ("443"), and ":443" has none: both stay
     return authority
 
 

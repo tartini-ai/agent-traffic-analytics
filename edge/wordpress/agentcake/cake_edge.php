@@ -60,15 +60,15 @@ if (!\class_exists(Edge::class, false)) {
             $this->warn = self::hook($options, 'warn') ?? function (string $line): void {
                 error_log($line);
             };
-            try {
+            try { // a cake_edge.json from an earlier release can lack a value read here, such as secret_trim_chars
                 $settings = EdgeFormat::settings();
+                $this->chosen = $this->choose($settings['options'], $options);
+                $given = $options['secret'] ?? self::environment($this->chosen['secret_env']);
+                $this->key = self::secretBytes($given);
             } catch (\Throwable $error) { // a mistake in the setup must cost the site its token, never its pages
                 ($this->warn)(self::NO_SETTINGS);
                 return;
             }
-            $this->chosen = $this->choose($settings['options'], $options);
-            $given = $options['secret'] ?? self::environment($this->chosen['secret_env']);
-            $this->key = self::secretBytes($given);
             if (is_string($given) && $given !== '' && $this->key === null) {
                 $this->say('short_secret', ['min' => $settings['fixed']['min_secret_bytes']]);
             }
@@ -319,9 +319,19 @@ if (!\class_exists(Edge::class, false)) {
             return isset($_SERVER[$name]) && is_string($_SERVER[$name]) ? $_SERVER[$name] : null;
         }
 
+        /**
+         * The secret without the spaces, tabs and line breaks around it (secret_trim_chars: what a pipe, a paste or a
+         * file leaves there, while a secret AgentCake makes holds none), or null when there is none or it is shorter
+         * than min_secret_bytes.
+         */
         private static function secretBytes($secret): ?string
         {
-            return is_string($secret) && strlen($secret) >= EdgeFormat::settings()['fixed']['min_secret_bytes'] ? $secret : null;
+            if (!is_string($secret)) {
+                return null;
+            }
+            $fixed = EdgeFormat::settings()['fixed'];
+            $secret = trim($secret, $fixed['secret_trim_chars']);
+            return strlen($secret) >= $fixed['min_secret_bytes'] ? $secret : null;
         }
 
         /** Milliseconds since 1970: an integer, or on a 32-bit PHP a float, which holds them exactly. */

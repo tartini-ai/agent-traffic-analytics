@@ -20,7 +20,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if ROOT not in sys.path:
     sys.path.insert(0, ROOT)  # run as a script under python3 -I, the repository root is not on sys.path
 
-from tools.code_checks import folder_argument, limits  # noqa: E402
+from tools.code_checks import folder_argument, limits, repository_path  # noqa: E402
 
 OWN_PACKAGE = "agentcake"
 DEFAULT_FOLDER = os.path.join(ROOT, OWN_PACKAGE)
@@ -65,7 +65,7 @@ def offending_imports(folder):
     exempt = set(limits("check_imports").get("exempt", {}))
     found = []
     for path in python_files(folder):
-        rel = os.path.relpath(path, os.path.dirname(os.path.normpath(folder))).replace(os.sep, "/")
+        rel = repository_path(path, os.path.dirname(os.path.normpath(folder)))
         if rel in exempt:
             continue
         with open(path, encoding="utf-8") as f:

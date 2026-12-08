@@ -1,18 +1,19 @@
-"""GET and POST /api/register: the local dashboard's registration card (the sending is agentcake/register.py).
+"""GET and POST /api/register: the dashboard's registration card (the sending is agentcake/register.py).
 
 GET answers Registration (web/src/data/types.ts): whether this data folder has registered (until it has, the pages
 show the card before anything else), what it sent and when (the settings page shows it), the rules the card checks
 before its button turns on (the ones register.payload() checks), and where to write to have a registration deleted.
 
 POST is the press of "Register & Continue", from this computer's own pages only (answers.view, answers.json_object),
+or on the dashboard at a web address from its own page, logged in (dashboard_server.py),
 its body the JSON the card's "See what is sent" showed:
     409   this data folder has registered already, or another press is being sent right now
     400   a body the page does not write (register.payload says what is wrong); nothing is sent
     503   register_url is empty; nothing is sent, no connection is opened
     502   it could not be sent, or the receiver did not take it (register.send says why); nothing is kept
     200   the receiver took it: what was sent is kept (register.keep) and the answer is the new Registration
-Nothing is tried again and nothing waits in a queue: the card says what happened and asks again next time. Only the
-local listener has these routes (routes.py), like POST /api/delete.
+Nothing is tried again and nothing waits in a queue: the card says what happened and asks again next time. The
+public listener never has these routes (routes.py), like POST /api/delete.
 """
 import threading
 from http import HTTPStatus

@@ -172,7 +172,7 @@ class SpaReplayEndToEnd(unittest.TestCase):
             ["node", DRIVER, *args],
             check=True,
             capture_output=True,
-            text=True,
+            text=True, encoding="utf-8",
             timeout=harness.DRIVE_TIMEOUT_S,
             env=dict(os.environ, CAKE_PLAYWRIGHT=harness.playwright_dir()),
         )

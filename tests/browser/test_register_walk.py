@@ -55,7 +55,8 @@ class RegisterWalk(unittest.TestCase):
         out = harness.out_dir("register-walk")
         try:
             walked = subprocess.run(["node", WALK, "--base", config.base_url(), "--out", out, "--scenario", scenario],
-                                    check=True, capture_output=True, text=True, timeout=harness.DRIVE_TIMEOUT_S,
+                                    check=True, capture_output=True, text=True, encoding="utf-8",
+                                    timeout=harness.DRIVE_TIMEOUT_S,
                                     env=dict(os.environ, CAKE_PLAYWRIGHT=harness.playwright_dir()))
         finally:
             local.shutdown()

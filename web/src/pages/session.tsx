@@ -2,8 +2,10 @@
 // /api/session/<id>; the replay plays in rrweb-player, chunk by chunk from …/replay?chunk=<n> (lib/use-replay.ts).
 // A session of more than one tab (a visit's tabs are one session, as PostHog's are) says how many, plays one tab at a
 // time (the tab the visitor is active in, or one picked), draws the whole visit as one timeline without the tabs, names
-// the tab of each page and action, and shows each tab's own reasons, the tab the verdict rests on first.
-import { useMemo, useState } from "react"
+// the tab of each page and action, and shows each tab's own reasons, the tab the verdict rests on first. An address
+// with ?at=<ms> (a moment the dashboard's Where agents get stuck links to) moves the replay there once it is ready,
+// showing the tab ?tab=<n> names.
+import { useEffect, useMemo, useRef, useState } from "react"
 import { ArrowLeft, Search, Sparkles, Timer } from "lucide-react"
 import { Link, useLocation, useNavigate, useParams } from "react-router"
 import { Alert, AlertDescription } from "@/components/ui/alert"
@@ -38,7 +40,7 @@ export function SessionPage() {
 function SessionView({ id }: { id: string }) {
   const { search } = useLocation()
   const navigate = useNavigate()
-  const toList = { pathname: "/sessions", search }
+  const toList = { pathname: "/sessions", search: withoutMoment(search) }
   const detail = useApi((signal) => api.session(id, signal), [id])
   const shown = detail.status === "ready" ? detail.data : undefined
   // Delete session sits at the end of the back link's row, so no title, however long, pushes it to a line of its own
@@ -84,9 +86,51 @@ function tabName(tabs: SessionTab[], tab: SessionTab) {
   return tabs.filter((t) => t.tab === tab.tab).length > 1 ? WORDS.tabFrom(tab.tab, clock(tab.start_ms)) : WORDS.tab(tab.tab)
 }
 
+/** A whole number an address gives (digits only, within what a number holds exactly), or null. */
+function wholeOf(value: string | null) {
+  const n = value !== null && /^\d+$/.test(value) ? Number(value) : NaN
+  return Number.isSafeInteger(n) ? n : null
+}
+
+/** The moment the address names: ?at= in ms on the session's clock, and the tab ?tab= names by its number (or null);
+ *  null without a moment. */
+function momentOf(search: string) {
+  const query = new URLSearchParams(search)
+  const at = wholeOf(query.get("at"))
+  return at === null ? null : { at, tab: wholeOf(query.get("tab")) }
+}
+
+/** The list's own query, without the moment: the back link and a deletion return to the list's filters. */
+function withoutMoment(search: string) {
+  const query = new URLSearchParams(search)
+  query.delete("at")
+  query.delete("tab")
+  const rest = query.toString()
+  return rest ? `?${rest}` : ""
+}
+
+/** Once the replay is ready, it shows the tab the address names (as the tab menu picks one, when the session has it),
+ *  moves to the moment, within the session's length, and plays, as a row of Pages visited does; read once, so moving
+ *  the replay later is the visitor's own. */
+function useStartAt(replay: ReplayState, lengthMs: number) {
+  const { search } = useLocation()
+  const moment = useRef(momentOf(search))
+  const live = useRef(replay)
+  live.current = replay
+  useEffect(() => {
+    const wanted = moment.current
+    if (wanted === null || replay.status !== "ready") return
+    moment.current = null
+    const tabs = live.current.tabs
+    if (wanted.tab !== null && tabs?.numbers.includes(wanted.tab)) tabs.setView(wanted.tab)
+    live.current.jumpTo(Math.min(wanted.at, lengthMs))
+  }, [replay.status])
+}
+
 function SessionBody({ d }: { d: SessionDetail }) {
   const s = d.session
   const replay = useReplay(d, (n, signal, tab) => api.replayChunk(s.id, n, signal, tab), cursorLabels)
+  useStartAt(replay, d.timeline.duration_ms)
   const live = replay.status !== "missing"
   // a session of several tabs keeps its controls while another tab has a replay to play; with none, none (§6.4)
   const anyReplay = live || (d.tabs ?? []).some((t) => playable(t.replay))

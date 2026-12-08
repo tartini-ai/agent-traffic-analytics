@@ -7,25 +7,29 @@ every tab session of the visit it names (delete.py). Either can be given several
 
 run(ids, dry_run) deletes them where it is safe (delete.py says what goes): in this process when no cake runs on this
 data folder, else by asking the running cake (POST /api/delete on the local page's own address, which only this
-computer can reach), so that one process writes the database and the chunk files. A pid file naming a live process
-that does not answer as cake stops it: that cake might be on another port, and two writers would damage the chunk
-files. --dry-run only reads, so it runs here either way. The exit code is 0 when something was deleted (or would be),
-1 when nothing was recorded under any id, the running cake refused, or traces may be left (the database file could
-not be rewritten, or a reader kept its write-ahead log).
+computer can reach: daemon.ask), so that one process writes the database and the chunk files. A pid file naming a live
+process (processes.alive) that does not answer as cake stops it: that cake might be on another port, and two writers
+would damage the chunk files. --dry-run only reads, so it runs here either way, unless the database an older cake made
+must first be set up, which writes it (store.db()). The exit code is 0 when something was deleted (or would be), 1
+when nothing was recorded under any id, the running cake refused, another process owns the data folder (locks.owner),
+or traces may be left (the database file could not be rewritten, or a reader kept its write-ahead log). A deletion in
+this process that stops at a file it cannot change says which file, and that a second run finishes what is left
+(delete.py): another program is using it (on Windows, a file another program has open: a virus scan, a backup or sync
+tool, an editor; on any system, the database while another program writes to it), or the system's own words for
+anything else.
 """
-import json
-import os
-import urllib.error
-import urllib.request
+import sqlite3
 
-from agentcake import daemon, delete, paths
+from agentcake import daemon, delete, locks, paths, processes
 from agentcake.config import base_url, load_cfg
 from agentcake.datafiles import sizes
-from agentcake.responses import JSON
 from agentcake.wording import text
 
 FLAGS = ("--session", "--visitor")
 DRY_RUN = "--dry-run"
+IN_USE_WINDOWS = (32, 33)  # protocol: Windows system error codes ERROR_SHARING_VIOLATION, ERROR_LOCK_VIOLATION
+IN_USE_SQLITE = (5, 6)  # protocol: SQLite's primary result codes SQLITE_BUSY, SQLITE_LOCKED
+SQLITE_PRIMARY = 0xFF  # protocol: an extended result code is its primary code in the low 8 bits
 
 
 class DeleteFailed(RuntimeError):
@@ -53,9 +57,13 @@ def parse(args):
 
 def run(ids, dry_run=False):
     c = load_cfg()
-    here = daemon.running_here()
+    here = daemon.running_here(c)  # the cake checked is the one asked below
     if dry_run:
-        return report(delete.preview(ids), dry_run=True)
+        try:
+            return report(delete.preview(ids), dry_run=True)
+        except locks.Owned as owned:  # the database had to be set up first, and another process owns the folder
+            print(owned)
+            return 1
     if not here:
         pid = _live_pid()
         if pid is not None:
@@ -63,8 +71,14 @@ def run(ids, dry_run=False):
             return 1
         try:
             return report(delete.delete_sessions(ids))
+        except locks.Owned as owned:  # another process owns the data folder: nothing was changed
+            print(owned)
+            return 1
         except delete.WipeRefused as refused:
             print(text("delete_refused", error=refused))
+            return 1
+        except (OSError, sqlite3.OperationalError) as error:  # a file it could not change: the deletion stopped there
+            print(could_not_change(error))
             return 1
     try:
         return report(ask_running_cake(base_url(c), ids, c["delete_timeout_s"]))
@@ -73,21 +87,25 @@ def run(ids, dry_run=False):
         return 1
 
 
+def could_not_change(error):
+    """What to say when the deletion in this process stopped at a file: the file, when another program is using it
+    (os.replace names the file it replaces second), else the error's own words."""
+    if isinstance(error, sqlite3.Error):
+        if (getattr(error, "sqlite_errorcode", 0) & SQLITE_PRIMARY) in IN_USE_SQLITE:
+            return text("delete_file_in_use", file=paths.tilde(paths.db_file()))
+        return text("delete_file_error", error=f"{paths.tilde(paths.db_file())}: {error}")
+    file = error.filename2 or error.filename
+    if file and getattr(error, "winerror", None) in IN_USE_WINDOWS:
+        return text("delete_file_in_use", file=paths.tilde(file))
+    return text("delete_file_error", error=error)
+
+
 def ask_running_cake(base, ids, timeout):
     """The running cake's answer to POST /api/delete for these ids, sent as this computer's own page would send it."""
-    request = urllib.request.Request(base + "/api/delete", data=json.dumps({"sessions": ids}).encode(), method="POST",
-                                     headers={"Content-Type": JSON, "Origin": base, "Accept": JSON})
     try:
-        with urllib.request.urlopen(request, timeout=timeout) as response:
-            return json.load(response)
-    except urllib.error.HTTPError as error:
-        with error:
-            body = error.read()
-        try:
-            said = json.loads(body).get("error")
-        except (ValueError, AttributeError):
-            said = None
-        raise DeleteFailed(said or f"HTTP {error.code}") from error
+        return daemon.ask(base, "/api/delete", {"sessions": ids}, timeout)
+    except daemon.ErrorAnswer as error:
+        raise DeleteFailed(str(error)) from error
     except OSError as error:  # refused, reset, timed out
         raise DeleteFailed(str(error)) from error
 
@@ -144,14 +162,7 @@ def _traces_left(result):
 def _live_pid():
     """The pid in $CAKE_HOME/cake.pid when that process is alive, else None."""
     try:
-        with open(paths.pid_file()) as f:
-            pid = int(f.read().strip())
+        pid = processes.read_pid(paths.pid_file())
     except (OSError, ValueError):
         return None
-    try:
-        os.kill(pid, 0)  # signal 0: no signal, only whether the process exists
-    except ProcessLookupError:
-        return None
-    except PermissionError:  # it exists, run by another user
-        return pid
-    return pid
+    return pid if processes.alive(pid) else None

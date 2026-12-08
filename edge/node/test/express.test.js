@@ -135,6 +135,23 @@ test("the secret can come from the environment variable named in defaults.json",
   }
 })
 
+test("a line break after the secret in the environment variable, as a pipe or a paste leaves it, is not part of it", async () => {
+  const name = options.secret_env
+  const saved = process.env[name]
+  try {
+    for (const ending of ["\n", "\r\n"]) {
+      process.env[name] = `${SECRET}${ending}`
+      await withServer(cakeExpress({ now: () => NOW, warn: () => {} }), page, async (origin) => {
+        const token = tokenIn((await send(origin, "/")).headers["server-timing"])
+        assert.equal((await verifyToken(SECRET, token, { nowMs: NOW })).result, "ok", JSON.stringify(ending))
+      })
+    }
+  } finally {
+    if (saved === undefined) delete process.env[name]
+    else process.env[name] = saved
+  }
+})
+
 test("a slow or failing botscent never holds the page: the token goes without its verdict", async () => {
   const never = { inspect: () => new Promise(() => {}), VERSION: "1.2.0" }
   await withServer(mount({ botscent: never, verdictWaitMs: 0 }), page, async (origin) => {

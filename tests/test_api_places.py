@@ -16,10 +16,11 @@ import unittest
 from unittest import mock
 
 import geo_fixtures
+import windows_stand_in
 from api_client import Client, contract_problems
 from web_uploads import T0, WebCase, upload
 from agentcake import config, geoip
-from agentcake.api import periods
+from agentcake.api import periods, places
 
 ADDRESSES = {"us": "192.0.2.10", "de": "192.0.2.200", "au": "203.0.113.200", "nowhere": geo_fixtures.beside("198.51.100.255", 2)}
 TABS = {name: f"{n:032x}" for n, name in enumerate(ADDRESSES, start=1)}
@@ -114,6 +115,10 @@ class WithoutTheCityDatabase(Places):
         self.assertEqual(contract_problems(health, "health"), [])
         self.assertEqual((health["places"]["source"], health["places"]["database"]), ("missing", None))
         self.assertTrue(health["places"]["update_command"].endswith("lists update"))
+
+    def test_on_windows_the_command_names_the_home_folder_the_way_powershell_expands_it(self):
+        with windows_stand_in.windows():
+            self.assertEqual(places.update_command(), f"{windows_stand_in.PAGE_LAUNCHER} lists update")
 
     def test_once_it_is_downloaded_the_next_sessions_have_places(self):
         geo_fixtures.install(geoip.user_folder())

@@ -140,7 +140,7 @@ class NodeReadsThem(Mounting):
                 removed = [os.path.join("src", "index.ts")] if kind == "hono" else []
                 code = mounting(self.setup_for(kind, files, removed), file)
                 path = write(scratch, kind + NODE_SUFFIX[language], code + "\n")
-                checked = subprocess.run(["node", "--check", path], capture_output=True, text=True)
+                checked = subprocess.run(["node", "--check", path], capture_output=True, text=True, encoding="utf-8")
                 self.assertEqual(checked.returncode, 0, checked.stderr + code)
 
 

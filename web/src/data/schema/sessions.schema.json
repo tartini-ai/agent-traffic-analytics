@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "sessions.schema.json",
   "title": "SessionsPage",
-  "description": "GET /api/sessions?verdict=&turns=&evidence=&agent=&range=&path=&cursor= : one page of the session list, newest first.",
+  "description": "GET /api/sessions?verdict=&turns=&evidence=&agent=&intent=&range=&path=&cursor= : one page of the session list, newest first.",
   "type": "object",
   "additionalProperties": false,
   "required": ["counts", "total", "agent_names", "results", "next", "page_size", "visit_upgrade"],
@@ -13,6 +13,13 @@
     "results": { "type": "array", "items": { "$ref": "common.schema.json#/$defs/SessionSummary" } },
     "next": { "type": ["string", "null"], "minLength": 1 },
     "page_size": { "type": "integer", "minimum": 1 },
-    "visit_upgrade": { "$ref": "common.schema.json#/$defs/VisitUpgrade" }
+    "visit_upgrade": { "$ref": "common.schema.json#/$defs/VisitUpgrade" },
+    "intent_counts": {
+      "description": "How many sessions have each kept likely intent, under every filter but intent.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["shopping", "quick_visit", "collecting", "comparing", "login", "browsing"],
+      "properties": { "shopping": { "$ref": "common.schema.json#/$defs/Count" }, "quick_visit": { "$ref": "common.schema.json#/$defs/Count" }, "collecting": { "$ref": "common.schema.json#/$defs/Count" }, "comparing": { "$ref": "common.schema.json#/$defs/Count" }, "login": { "$ref": "common.schema.json#/$defs/Count" }, "browsing": { "$ref": "common.schema.json#/$defs/Count" } }
+    }
   }
 }

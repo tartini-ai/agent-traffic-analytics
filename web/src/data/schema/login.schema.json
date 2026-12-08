@@ -1,0 +1,12 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "login.schema.json",
+  "title": "LoginState",
+  "description": "Whether this browser has a login to the dashboard at a web address (agentcake/api/login.py), the answer of GET /api/login, POST /api/login (true) and POST /api/logout (false). GET /api/login: {\"logged_in\": true} with a login, even while logging in is closed, else {\"logged_in\": false}; 503 while no dashboard password is set; 403 while logging in is closed and this browser has no login; 404 on the local page (127.0.0.1), which has no login. POST /api/login: {\"logged_in\": true} and the login's cookie; 400 no password sent; 401 incorrect password; 429 this address waits (Retry-After, in seconds); 403 logging in is closed; 503 no dashboard password is set. POST /api/logout (body {}): {\"logged_in\": false}, and this browser's login ends and its cookie is emptied, whether it had a live login, an ended one or none. Any other /api request: 503 while no dashboard password is set, else 401 without a login. Every request: 421 for another host name; 403 for a POST that the dashboard's own page did not send, or an /api GET that another site or the website's pages sent; 415 for a POST that is not JSON. Each non-2xx answer is an ApiErrorBody: show its sentence.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["logged_in"],
+  "properties": {
+    "logged_in": { "type": "boolean" }
+  }
+}

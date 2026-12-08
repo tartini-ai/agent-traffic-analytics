@@ -4,7 +4,8 @@
     python3 -I -m unittest discover -s tests -p test_api_session_agree.py -v
 
 An agent that acted takes a turn on the timeline and in the title beside the human, and a share of the actions; one
-that took no part (its name, signature or trace says whose browser it is) is in the browser, as the title says, at 0%.
+that took no part (its name, signature or trace says whose browser it is) is in the browser, as the title says, at 0%,
+unless a person's behaviour outweighs what says so (verdict.py rule 9): then the session is a Human.
 A person scrolling and hovering the browser beside their editor without activating it is a Human, and so is a session
 whose agent part, as the model left it, holds no click or input of its own: the page once said Human + agent at 86%
 with the title "A human" and the agent at 0% of the actions. In the cloud browser Muse drives itself, where a human acts
@@ -34,6 +35,14 @@ IN_MUSE = {"ty": "botscent", "why": "start", "type": "agent", "agent": None,
 MUSE_ENV = {"ty": "env", "env": {"uaData": {"brands": [{"brand": "Chromium", "version": "157"},
                                                        {"brand": "Not-A.Brand", "version": "99"}],
                                             "platform": "Linux", "mobile": False}}}
+
+
+def near_even(start):
+    """The model's judgement of a person's 8 clicks from start, scored near even: a name the User-Agent gives is not
+    outweighed by it, as it is by clicks the model scores as a person's (verdict.py rule 9)."""
+    clicked = {"who": "human", "start": start - 300, "end": start + 7_000, "n": 8, "acts": 8, "p": 0.3}
+    return dict(verdict_cases.behavior("human", clicked),
+                segments=[{"who": "human", "p": 0.3, "act_t": start + 1000 * k} for k in range(8)])
 
 
 def disagreements(body):
@@ -82,9 +91,11 @@ class HumanAndAgentAgree(OpenedCase):
         self.assertEqual((body["session"]["verdict"], body["title"]), ("human", answers.words()["title"]["human"]))
 
     def test_a_human_in_a_named_agents_browser_has_it_in_the_browser_at_no_share(self):
-        """A browser that names an agent (its User-Agent) and a human's clicks: Human + agent, the agent with no action
-        of its own; the title says it was in the browser, the summary tells the human, and the agent's share is 0%."""
-        body = self.opened(clicks(8, T0), ua=verdict_cases.MANUS)
+        """A browser that names an agent (its User-Agent) and a human's clicks scored near even: Human + agent, the
+        agent with no action of its own; the title says it was in the browser, the summary tells the human, and the
+        agent's share is 0%."""
+        with mock.patch.object(model, "judge_session", return_value=near_even(T0)):
+            body = self.opened(clicks(8, T0), ua=verdict_cases.MANUS)
         session = body["session"]
         self.assertEqual((session["verdict"], session["agent_turns"], session["share"]["agent"]),
                          ("agent", "human_agent", 0))
@@ -95,13 +106,56 @@ class HumanAndAgentAgree(OpenedCase):
     def test_the_behavior_layer_of_a_human_agent_session_without_hand_offs_reads_what_it_saw(self):
         """The same session has no hand-off on its timeline: its behavior layer saw a human only, so it reads Human with
         its own percent (it reads Human + agent when the timeline has hand-offs)."""
-        body = self.opened(clicks(8, T0), ua=verdict_cases.MANUS)
+        with mock.patch.object(model, "judge_session", return_value=near_even(T0)):
+            body = self.opened(clicks(8, T0), ua=verdict_cases.MANUS)
         self.assertEqual((body["session"]["agent_turns"], body["timeline"]["handoffs"]), ("human_agent", []))
         behavior = next(layer for layer in body["layers"] if layer["layer"] == "behavior")
         self.assertEqual(behavior["state"], "human")
         self.assertIsNotNone(behavior["percent"])
         self.assertNotIn("took turns", " ".join(reason["text"] for reason in behavior["reasons"]))
         self.assertEqual(disagreements(body), [])
+
+    def test_clicks_the_model_scores_as_a_persons_outweigh_the_name_and_make_a_human(self):
+        """The same browser and clicks, scored as a person's: an agent's chance under 50% (verdict.py rule 9), so a
+        Human at the chance of a human, titled a human, whose name layer still says what the User-Agent claims and
+        whose behavior layer says it outweighs that."""
+        judgements, judge = [], model.judge_session
+
+        def judging(*args, **kwargs):  # the model itself, its judgement kept
+            judgements.append(judge(*args, **kwargs))
+            return judgements[-1]
+        with mock.patch.object(model, "judge_session", side_effect=judging):
+            body = self.opened(clicks(8, T0), ua=verdict_cases.MANUS)
+        own = [(one["timeline"]["runs"], one["segments"]) for one in judgements]
+        self.assertTrue(own)
+        self.assertEqual({part["who"] for runs, segments in own for part in runs + segments}, {"human"},
+                         "the model gives none of the 8 clicks to the agent")
+        self.assertEqual((body["session"]["verdict"], body["session"]["agent_turns"], body["title"]),
+                         ("human", None, answers.words()["title"]["human"]))
+        self.assertGreaterEqual(body["percent"], 50)
+        layer = {one["layer"]: one for one in body["layers"]}
+        self.assertEqual(layer["name"]["state"], "agent")
+        self.assertTrue(layer["name"]["reasons"])
+        outweighs = verdict_text.words(verdict_text.reason("behavior.outweighs"), None)[0]
+        self.assertIn(outweighs, [reason["text"] for reason in layer["behavior"]["reasons"]])
+        self.assertEqual(contract_problems(body, "session"), [])
+
+    def test_a_human_the_model_called_an_agent_has_its_behavior_layer_on_the_humans_side(self):
+        """The same browser and clicks, the model's rules calling the clicks an agent's turn after the human's while
+        each one scores as a person's: a Human (rule 9) whose behavior layer reads Human with its percent and says it
+        outweighs the name, not the model's Agent at 2%, which the page would show as unable to tell."""
+        human = {"who": "human", "start": T0 - 300, "end": T0 + 7_000, "n": 8, "acts": 8, "p": 0.002}
+        agent = {"who": "agent", "start": T0 + 9_000, "end": T0 + 11_360, "n": 1, "acts": 1, "p": 0.002}
+        judged = dict(verdict_cases.behavior("agent", human, agent),
+                      segments=[{"who": "human", "p": 0.002, "act_t": T0 + 1000 * k} for k in range(8)])
+        with mock.patch.object(model, "judge_session", return_value=judged):
+            body = self.opened(clicks(8, T0), ua=verdict_cases.MANUS)
+        self.assertEqual((body["session"]["verdict"], body["percent"]), ("human", 82))
+        behavior = next(layer for layer in body["layers"] if layer["layer"] == "behavior")
+        self.assertEqual((behavior["state"], behavior["percent"]), ("human", 98))
+        outweighs = verdict_text.words(verdict_text.reason("behavior.outweighs"), None)[0]
+        self.assertIn(outweighs, [reason["text"] for reason in behavior["reasons"]])
+        self.assertEqual(contract_problems(body, "session"), [])
 
     def test_only_a_human_and_agent_session_whose_agent_took_no_part_is_told_as_the_humans_turn(self):
         """The human's turn alone is how the page tells a human with the agent in the browser (its title says so);

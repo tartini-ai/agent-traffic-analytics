@@ -8,7 +8,8 @@ requests arrived without and how the last log import went, how old the lists are
 again, retention and the disk (with the share of the budget freeing space stops at, which the page's description
 of auto_free states, from auto_free_target_ratio), the page script's two settings (hook_dom, hide_selectors) and the
 four layers, which are not settings. A POST of only the fields to change saves retention_days, budget_mb, auto_free, site_domain,
-hook_dom and hide_selectors to config.json under those names, checked as `agentcake config set` checks them, and answers
+hook_dom, hide_selectors and the shop's pages (the orders report's steps) to config.json under those names, checked as
+`agentcake config set` checks them, and answers
 the whole Settings; a bad value, an unknown field or a budget off the list is a 400 that saves nothing. Only this
 computer's own pages can post (403), only JSON (415).
 """
@@ -24,6 +25,7 @@ from collections import namedtuple
 from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import windows_stand_in  # noqa: E402
 from api_client import Client, contract_problems  # noqa: E402
 from cake_server import AGENTCAKE  # noqa: E402
 from agentcake import config, log_report, store, updates, wording  # noqa: E402
@@ -33,6 +35,7 @@ from agentcake.units import BYTES_PER_MB, MS_PER_DAY, MS_PER_S, PERCENT  # noqa:
 
 DiskUsage = namedtuple("DiskUsage", "total used free")  # what shutil.disk_usage returns
 FETCH = {"s": "same-origin", "m": "navigate", "d": "document", "u": "?1"}  # a browser's Sec-Fetch-* in a token
+SHOP = ("shop_product_paths", "shop_cart_paths", "shop_checkout_paths", "shop_order_paths")
 
 
 class SettingsCase(unittest.TestCase):
@@ -50,7 +53,7 @@ class SettingsCase(unittest.TestCase):
         return answer.body
 
     def saved(self):
-        with open(os.path.join(self.home, "config.json")) as f:
+        with open(os.path.join(self.home, "config.json"), encoding="utf-8") as f:
             return json.load(f)
 
     def refused(self, body, status=400, **kwargs):
@@ -126,6 +129,11 @@ class Settings(SettingsCase):
                                dict(status, age_days=(late - built).days, stale=True)):
             self.assertTrue(self.settings()["lists"]["stale"])
 
+    def test_on_windows_the_update_command_names_the_home_folder_the_way_powershell_expands_it(self):
+        with windows_stand_in.windows():
+            command = self.settings()["lists"]["update_command"]
+        self.assertEqual(command, f"{windows_stand_in.PAGE_LAUNCHER} lists update")
+
     def test_automatic_updates_are_on_by_default(self):
         self.assertIs(self.settings()["lists_auto_update"], True)
 
@@ -180,7 +188,8 @@ class Changes(SettingsCase):
         saved = self.saved()
         self.assertEqual({key: saved[key] for key in changes}, tidied)
         self.assertEqual(saved["site_key"], "ck_settings")
-        printed = subprocess.run(AGENTCAKE + ["config", "get"], capture_output=True, text=True, check=True).stdout
+        printed = subprocess.run(AGENTCAKE + ["config", "get"], capture_output=True, text=True, encoding="utf-8",
+                                 check=True).stdout
         for key, value in tidied.items():
             line = next(line for line in printed.splitlines() if line.split()[:1] == [key])
             self.assertIn(json.dumps(value), line, key)
@@ -208,6 +217,23 @@ class Changes(SettingsCase):
         config.save_user(site_domain="shop.example", hide_selectors="#address")
         answer = self.client.post("/api/settings", {"site_domain": "", "hide_selectors": ""})
         self.assertEqual((answer.status, answer.body["site_domain"], answer.body["hide_selectors"]), (200, "", ""))
+
+    def test_the_shop_pages_are_saved_tidied_and_refused_when_they_name_no_path(self):
+        """The orders report's steps (agentcake/shop_pages.py): parts of a path, a pasted address keeps its path."""
+        self.assertEqual({key: self.settings()[key] for key in SHOP}, dict.fromkeys(SHOP, ""), "none by default")
+        changes = {"shop_product_paths": " /product/, /product/ ", "shop_cart_paths": "/cart",
+                   "shop_checkout_paths": "/checkout", "shop_order_paths": "https://shop.example/checkout/success?o=1"}
+        answer = self.client.post("/api/settings", changes)
+        self.assertEqual(answer.status, 200, answer.body)
+        self.assertEqual(contract_problems(answer.body, "settings"), [])
+        tidied = {"shop_product_paths": "/product/", "shop_cart_paths": "/cart", "shop_checkout_paths": "/checkout",
+                  "shop_order_paths": "/checkout/success"}
+        self.assertEqual({key: answer.body[key] for key in SHOP}, tidied)
+        self.assertEqual({key: self.saved()[key] for key in SHOP}, tidied)
+        self.assertEqual(self.refused({"shop_order_paths": "checkout/success"}),
+                         wording.raw("invalid_setting")["shop_order_paths"])
+        self.assertIn("must be text", self.refused({"shop_cart_paths": ["/cart"]}))
+        self.assertEqual(self.client.post("/api/settings", {"shop_cart_paths": ""}).body["shop_cart_paths"], "")
 
     def test_only_this_computers_pages_may_post_and_only_json(self):
         self.refused({"auto_free": False}, 403, headers={"Origin": "https://evil.example"})

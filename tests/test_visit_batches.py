@@ -94,6 +94,15 @@ class VisitBatches(unittest.TestCase):
                           "pv2": {"headers": [[UA, "Mozilla/5.0"]], "logged": [UA]},
                           "pv3": {"headers": [[CH_UA, '"HeadlessChrome";v="149"']], "logged": []}})
 
+    def test_a_row_kept_without_a_logged_list_never_has_sec_purpose_logged(self):
+        """Such a row came from an import before 0.6.5, which never sent Sec-Purpose: whatever its format (Caddy's
+        JSON logs every header), the header stays unknown rather than missing."""
+        self.insert_request("pv1", T0, None, {"source": "log", "format": "caddy-json",
+                                              "headers": [[UA, "Mozilla/5.0"]]})
+        logged = visit_batches.log_page_requests(self.con, "visit1")["pv1"]["logged"]
+        self.assertIn(UA, logged)
+        self.assertNotIn("sec-purpose", logged)
+
 
 if __name__ == "__main__":
     unittest.main()

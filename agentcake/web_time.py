@@ -27,7 +27,10 @@ session (only then are its stored records read).
     fill(con, session_id, records, rows, url)   a session recorded before this: records, its stored (stream,
                                            record, page view) triples, oldest first; rows, batch_rows(); url, its
                                            landing address
-    page_history(con, session_id, url, start) -> [(time, path)]: the timed history of a tab with counted views
+    page_history(con, session_id, url, start, with_page=False, skip_missing=False) -> [(time, path)]: the timed
+                                           history of a tab with counted views; with_page, [(time, path, page view)]
+                                           (cake.js's pv: the document each view is in; None for a cake 0.3.4
+                                           visit's); skip_missing, what can be read (streams.readable_events)
     active(first_t, last_t, hidden_ms, hidden_since) -> (active_ms, total_ms) or None without a time
     session_active(con, tabs, skip_missing=False) -> (active_ms, total_ms) or None: a session's over its tabs, each
                                            tab (session_id, first_t, last_t, hidden_ms, hidden_since): the union of the
@@ -42,7 +45,8 @@ session_active, visible_spans and page_history only read: the database through t
 chunk files under the data folder (paths.home(), CAKE_HOME), as streams.read_events reads every replay; they write
 nothing and open no connection of their own (no store.db()). To count a database in another folder (agentcake session-counts --db),
 point CAKE_HOME at that folder while it reads, as evaluation/store.py does; with skip_missing, a chunk whose file is
-not there (a copy of the database alone) is left out, so its changes are not followed (streams.read_events).
+not there (a copy of the database alone) is left out, so its changes are not followed (streams.read_events), and a
+chunk that fails its checks ends what visible_spans follows there, as the orders report reads a replay.
 """
 import json
 from collections import Counter, namedtuple
@@ -81,9 +85,9 @@ def fill(con, session_id, records, rows, url=None):
     signals = [(record["t"], record, page) for stream, record, page in records
                if stream == SIGNALS and record.get("ty") in (PAGE, PATH)]
     if _has_paths(signals):
-        counted = Counter(path for _, path in _signal_views(signals, rows, url))
+        counted = Counter(path for _, path, _ in _signal_views(signals, rows, url))
     else:
-        counted = Counter(path for _, path in _batch_views(rows)) or Counter({_path(url): 1})
+        counted = Counter(path for _, path, _ in _batch_views(rows)) or Counter({_path(url): 1})
     con.execute("DELETE FROM web_paths WHERE session_id=?", (session_id,))
     _add_views(con, session_id, counted)
     changes = _in_order([(*_visibility(record), page) for stream, record, page in records if _is_change(stream, record)])
@@ -99,19 +103,25 @@ def batch_rows(con, session_id):
                        (session_id,)).fetchall()
 
 
-def page_history(con, session_id, url, start):
-    """Page loads and SPA path changes, oldest first. Older batches can supply paths without a page or path signal."""
+def page_history(con, session_id, url, start, with_page=False, skip_missing=False):
+    """Page loads and SPA path changes, oldest first. Older batches can supply paths without a page or path signal.
+    skip_missing reads what can be read (streams.readable_events): a funnel answers for a copy of the database too,
+    while the orders report keeps a tab it cannot read whole for later (shop_facts.fill)."""
     signals = []
-    for t, _, text, page in streams.read_events(con, session_id, [SIGNALS], with_page=True):
+    read = streams.readable_events if skip_missing else streams.read_events
+    for t, _, text, page in read(con, session_id, [SIGNALS], with_page=True):
         if MARKS[PAGE] in text or MARKS[PATH] in text:
-            record = json.loads(text)
-            if record.get("ty") in (PAGE, PATH):
+            record = streams.stored_record(text)
+            if isinstance(record, dict) and record.get("ty") in (PAGE, PATH):
                 signals.append((t, record, page))
     if _has_paths(signals):
-        rows = batch_rows(con, session_id) if any(not r.get("p") for _, r, _ in signals) else []
-        return _signal_views(signals, rows, url)
-    opened = {page: t for t, record, page in signals if record.get("ty") == PAGE}
-    return sorted(_batch_views(batch_rows(con, session_id), opened), key=lambda view: view[0]) or [(start, _path(url))]
+        rows = batch_rows(con, session_id) if any(_own_path(r) is None for _, r, _ in signals) else []
+        views = _signal_views(signals, rows, url)
+    else:
+        opened = {page: t for t, record, page in signals if record.get("ty") == PAGE}
+        views = (sorted(_batch_views(batch_rows(con, session_id), opened), key=lambda view: view[0])
+                 or [(start, _path(url), None)])
+    return views if with_page else [(t, path) for t, path, _ in views]
 
 
 def _has_paths(signals):
@@ -123,7 +133,7 @@ def _signal_views(signals, rows, url):
     urls = {}
     for page, address, _ in rows:
         urls.setdefault(page, address)
-    return [(t, _path_of(record, urls.get(page, url))) for t, record, page in signals]
+    return [(t, _path_of(record, urls.get(page, url)), page) for t, record, page in signals]
 
 
 def _kept_span(con, session_id):
@@ -173,8 +183,9 @@ def visible_spans(con, session_id, first_t, last_t, skip_missing=False):
     hidden until last_t). Their lengths add up to active()'s active time of the same session."""
     if first_t is None or last_t is None:
         return []
-    kept = _changes((stream, text, page) for _, stream, text, page in
-                    streams.read_events(con, session_id, [SIGNALS, RAW], with_page=True, skip_missing=skip_missing))
+    read = streams.readable_events if skip_missing else streams.read_events
+    events = read(con, session_id, [SIGNALS, RAW], with_page=True)
+    kept = _changes((stream, text, page) for _, stream, text, page in events)
     hidden, since, _ = _hidden(kept, None, None)
     if since is not None:
         hidden.append((since, last_t))
@@ -207,8 +218,13 @@ def _add_views(con, session_id, counted):
 
 def _path_of(record, url):
     """The path of a page view: its record's own (a path record's, a page record's), else its address's."""
+    return _own_path(record) or _path(url)
+
+
+def _own_path(record):
+    """A record's own path: its p when that is text and not empty (an upload's p may be anything), else None."""
     path = record.get("p")
-    return path if isinstance(path, str) and path else _path(url)
+    return path if isinstance(path, str) and path else None
 
 
 def _path(url):
@@ -227,8 +243,8 @@ def _changes(items):
     found = []
     for stream, text, page in items:
         if MARKS[VISIBILITY] in text or MARKS[PAGE] in text:
-            record = json.loads(text)
-            if _is_change(stream, record):
+            record = streams.stored_record(text)
+            if isinstance(record, dict) and _is_change(stream, record):
                 found.append((*_visibility(record), page))
     return _in_order(found)
 
@@ -285,10 +301,11 @@ def _hidden(changes, since, shown):
 
 
 def _batch_views(rows, opened=None):
-    """An older cake.js's page views: each view's first path and each change of path between its batches."""
+    """An older cake.js's page views, (time, path, page view): each view's first path and each change of path between
+    its batches."""
     opened, last = opened or {}, {}
     for page_view, url, t in rows:
         path = _path(url)
         if last.get(page_view) != path:
-            yield (t if page_view in last else opened.get(page_view, t), path)
+            yield (t if page_view in last else opened.get(page_view, t), path, page_view)
             last[page_view] = path

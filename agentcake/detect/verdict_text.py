@@ -38,6 +38,9 @@ with it:
     at                a hand-off's moment, in whole seconds from the visit's start: said as the player writes a moment
                       (markers.clock, "0:47")
 
+A reason that quotes a request header (QUOTED: rule 0's Sec-Purpose) keeps it whole in its value, and words() quotes
+it from there: "prefetch;prerender", not the token that made the page a prerender (a session judged before it was
+quoted reads the same).
 A reason that says a moment (MOMENTS: a hand-off, an indicator's span) also keeps it in its value, in epoch ms on the
 events' clock. Given the replay's start (origin: the session's first recorded event, from which the player, the
 timeline and every list of the session page count), words() says those moments from it, so that a reason and the
@@ -70,6 +73,7 @@ RULES_BASIS, RULES_ONE, RULES_UNNAMED = "rules", "rules_one", "rules_unnamed"  #
 # The facts that say a reason's moments, in the order its value keeps them (epoch ms on the events' clock, verdict.py)
 MOMENTS = {"behavior.handoff": ("at",), "behavior.indicator": ("from_ms", "to_ms"),
            "behavior.indicator-tail": ("from_ms", "to_ms", "until_ms")}
+QUOTED = {"exclude.prefetch": "sec_purpose"}  # reason id -> the fact its kept value is said as (a header it quotes)
 SECONDS_FACTS = frozenset({"at"})  # moment facts kept in whole seconds from the visit's start (the others in ms)
 INFRASTRUCTURE = "infrastructure"  # attribute.py's category of an operator's published agent range
 LabelParts = namedtuple("LabelParts", "name operator form")  # what agent_label joins
@@ -191,8 +195,14 @@ def words(kept, origin=None):
         if _needs_facts(entry):
             return kept.get("text"), kept.get("detail")
         facts = {}
-    said = _phrases(_moments(reason_id, kept.get("value"), facts, origin))
+    said = _phrases(_moments(reason_id, kept.get("value"), _quoted(reason_id, kept.get("value"), facts), origin))
     return _fill(entry["text"], said), (_fill(entry["detail"], said) if entry.get("detail") else None)
+
+
+def _quoted(reason_id, value, facts):
+    """facts with the header a reason quotes (QUOTED), from its kept value when that is text."""
+    name = QUOTED.get(reason_id)
+    return dict(facts, **{name: value}) if name and isinstance(value, str) and value else facts
 
 
 def _moments(reason_id, value, facts, origin):

@@ -12,10 +12,12 @@ measure); a Human + agent row's segments count from the same start. Its pages ar
 page lists: each page view and each new address within one. Paging is stable while sessions arrive.
 """
 import json
+import math
 import os
 import sys
 import tempfile
 import unittest
+from fractions import Fraction
 from unittest import mock
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -288,6 +290,66 @@ class WholePercents(unittest.TestCase):
         self.assertEqual(visits.whole_percents([1, 1, 1]), [34, 33, 33])
         self.assertEqual(visits.whole_percents([2, 1, 0]), [67, 33, 0])
         self.assertEqual(visits.whole_percents([0, 0, 0]), [0, 0, 0])
+
+    def test_one_rounded_alone_keeps_its_own_share(self):
+        # (human, agent, unsure) actions (3, 1, 4) and (4, 1, 3): the agent's one action of eight both times, which by
+        # largest remainder read 12% and then 13% (Codex's review of owner list B4); alone it is the nearest whole
+        # percent of its own share, a half down, and the others share the rest by largest remainder
+        agent = visits.WHO.index("agent")
+        self.assertEqual(visits.whole_percents([3, 1, 4], alone=agent), [38, 12, 50])
+        self.assertEqual(visits.whole_percents([4, 1, 3], alone=agent), [50, 12, 38])
+        self.assertEqual(visits.whole_percents([1, 2, 0], alone=agent), [33, 67, 0])
+        self.assertEqual(visits.whole_percents([0, 1, 0], alone=agent), [0, 100, 0])
+        self.assertEqual(visits.whole_percents([0, 0, 0], alone=agent), [0, 0, 0])
+        self.assertEqual(visits.whole_percents([1, 1, 1], alone=agent), [34, 33, 33])
+
+    def test_moving_counts_between_the_others_never_moves_the_one_alone(self):
+        agent = visits.WHO.index("agent")
+        for total in range(1, 41):
+            for agents in range(total + 1):
+                splits = [visits.whole_percents([human, agents, total - agents - human], alone=agent)
+                          for human in range(total - agents + 1)]
+                self.assertEqual({split[agent] for split in splits}, {splits[0][agent]}, (total, agents))
+                self.assertTrue(all(sum(split) == 100 and min(split) >= 0 for split in splits), (total, agents))
+                exact = agents * 100 / total
+                self.assertLessEqual(abs(splits[0][agent] - exact), 0.5, (total, agents))
+                if exact % 1 == 0.5:
+                    self.assertLess(splits[0][agent], exact, (total, agents))  # a half, down: never more of an agent
+                for human, split in enumerate(splits):  # the others share the points left by their counts
+                    self.assert_largest_remainder((human, total - agents - human), (split[0], split[2]),
+                                                  100 - split[agent], (total, agents, human))
+
+    def assert_largest_remainder(self, counts, got, points, case):
+        """got shares points by counts: each its due rounded down or up, those rounded up with no smaller a
+        remainder than those rounded down."""
+        self.assertEqual(sum(got), points, case)
+        due = [Fraction(count * points, sum(counts)) if sum(counts) else Fraction(0) for count in counts]
+        self.assertTrue(all(math.floor(d) <= g <= math.ceil(d) for g, d in zip(got, due)), case)
+        up = [d - math.floor(d) for g, d in zip(got, due) if g > d]
+        down = [d - math.floor(d) for g, d in zip(got, due) if g < d]
+        self.assertTrue(not up or not down or min(up) >= max(down), case)
+
+    def test_the_others_share_the_points_left_by_their_counts(self):
+        # Codex's review of item 6, #3: (1, 8, 4): the agent's 62, and the 38 left 1 to 4: 7.6 and 30.4
+        self.assertEqual(visits.whole_percents([1, 8, 4], alone=visits.WHO.index("agent")), [8, 62, 30])
+
+    def test_an_index_from_the_end_and_counts_that_are_not_whole(self):
+        # Codex's review of item 6, #6: alone as a list's index, from the end too; values that are not whole numbers
+        self.assertEqual(visits.whole_percents([4, 1, 3], alone=-2), [50, 12, 38])
+        self.assertEqual(visits.whole_percents([1.0, 1.0]), [50, 50])
+        self.assertEqual(visits.whole_percents([1.0, 3.0], alone=0), [25, 75])
+
+    def test_values_that_are_not_whole_are_summed_exactly(self):
+        # Codex's second review of item 6, #1: 0.1 + 0.7 summed as floats is just over 0.8 (exactly, the agent's 0.7
+        # is just under 87.5%); 0.1, 0.4 and 0.1 are 1:4:1 exactly, so the first of the equal remainders gets the point
+        self.assertEqual(visits.whole_percents([0.1, 0.7, 0], alone=1), [13, 87, 0])
+        self.assertEqual(visits.whole_percents([0.1, 0.4, 0.1]), [17, 67, 16])
+
+    def test_an_index_out_of_range_is_an_error(self):
+        # Codex's second review of item 6, #2: as a list's index, never wrapped round
+        for alone in (3, 4, -4):
+            with self.subTest(alone=alone), self.assertRaises(IndexError):
+                visits.whole_percents([4, 1, 3], alone=alone)
 
     def test_a_page_is_its_path_and_query(self):
         self.assertEqual(visits.page_path("http://127.0.0.1:7878/demo/product?id=classic-tee#reviews"),

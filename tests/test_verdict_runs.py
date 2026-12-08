@@ -18,7 +18,7 @@ import unittest
 TESTS = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [os.path.dirname(TESTS), TESTS]
 
-from verdict_cases import AGENT_RUN, S, T0, behavior, evidence, hit, run  # noqa: E402
+from verdict_cases import AGENT_RUN, S, T0, UPTIMEROBOT, behavior, evidence, hit, run, too_little  # noqa: E402
 from agentcake import datafiles  # noqa: E402
 from agentcake.detect import timeline, verdict, verdict_runs  # noqa: E402
 
@@ -148,6 +148,38 @@ class Segments(unittest.TestCase):
         runs = [run("human", 50, 50, 1, 0.1), run("agent", 40, 55, 6, 0.9), run("agent", 55, 55, 1, 0.9)]
         starts = [(s["start"] - T0, s["end"] - T0) for s in verdict_runs.segments(runs, "mixed")]
         self.assertEqual(starts, [(50 * S, 50 * S), (50 * S + 1, 55 * S), (55 * S, 55 * S)])
+
+
+class HumanRun(unittest.TestCase):
+    """The verdict's human_run: whether behaviour found a human's run long enough to count as one side of a Human +
+    agent session (long_runs), whatever the class. A visit's merge reads it for a tab on thin evidence beside an agent
+    tab (visit_verdict.py, owner list B5)."""
+
+    def test_a_human_on_thin_evidence_with_a_run_long_enough_has_one(self):
+        found = verdict.decide(evidence(behavior_result=behavior("unsure", ACTED, run("human", 61, 64, 3, 0.1))))
+        self.assertEqual((found["class"], found["human_run"]), ("not_sure", True))
+
+    def test_a_run_with_too_few_steps_or_too_little_time_is_none(self):
+        for short in (run("human", 61, 120, 2, 0.1), run("human", 61, 63.9, 3, 0.1)):
+            found = verdict.decide(evidence(behavior_result=behavior("unsure", ACTED, short)))
+            self.assertEqual((found["class"], found["human_run"]), ("not_sure", False), short)
+
+    def test_a_run_counts_by_its_own_start_where_its_segment_begins_later(self):
+        """A typing burst begun before the run ahead of it ended: its segment begins where that run ended, less than
+        3 s before its end, while the run itself lasts 4.5 s."""
+        runs = (run("unsure", 0, 26, 1, 0.5), run("human", 22, 26.5, 3, 0.1))
+        found = verdict.decide(evidence(behavior_result=behavior("unsure", *runs)))
+        segment = found["segments"][-1]
+        self.assertLess(segment["end"] - segment["start"], RULE["min_span_s"] * S)
+        self.assertEqual((found["class"], found["human_run"]), ("not_sure", True))
+
+    def test_without_a_behaviour_timeline_there_is_none(self):
+        self.assertFalse(verdict.decide(evidence(behavior_result=too_little()))["human_run"])
+        self.assertFalse(verdict.decide(evidence())["human_run"])
+        bot = verdict.decide(evidence(uas=UPTIMEROBOT, behavior_result=behavior("human", HUMAN)))
+        self.assertEqual((bot["class"], bot["human_run"]), ("bot", False))
+        never_shown = verdict.decide(evidence(pages=[{"t": T0, "prerendered": True, "shown": False}]))
+        self.assertEqual((never_shown["class"], never_shown["human_run"]), ("excluded", False))
 
 
 class SessionStart(unittest.TestCase):

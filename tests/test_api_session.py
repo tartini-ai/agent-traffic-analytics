@@ -29,7 +29,7 @@ from api_client import Client, contract_problems  # noqa: E402
 from test_judging import CHROME, SID, T0, JudgingCase, clicks, visit_batch  # noqa: E402
 from agentcake.api import (actions as actions_api, answers, periods, reasons as reasons_api,  # noqa: E402
                            session as session_api)
-from agentcake.detect import verdict, verdict_text  # noqa: E402
+from agentcake.detect import model, verdict, verdict_text  # noqa: E402
 from agentcake.wording import product  # noqa: E402
 
 LAYERS = ["name", "verify", "environment", "behavior"]
@@ -99,7 +99,7 @@ class Words(unittest.TestCase):
                                            [(0, 1, "human"), (2, 3, "agent"), (4, 5, "human"), (6, 7, "agent")]),
                          "A human, then an unnamed agent, then the human again, then the agent again")
         self.assertEqual(session_api.title("agent", "human_agent", "mixed", None, [(0, 1, "agent")]),
-                         "An unnamed agent")
+                         "An unnamed agent, with a human in the browser", "the human the verdict has took no turn")
 
     def test_other_titles(self):
         self.assertEqual(session_api.title("human", None, "human", None, []), "A human")
@@ -343,8 +343,8 @@ class PhoneOrTablet(OpenedCase):
                 body = self.opened(clicks(20, T0), env=env, ua=verdict_cases.IPHONE, sid=sid)
                 self.assertEqual((body["session"]["verdict"], body["session"]["evidence"]), ("human", evidence))
                 self.assertIsNone(body["percent"])
-                kept = json.loads(self.row("verdict_detail", sid=sid)[0])
-                self.assertIsInstance(kept["percent"], int, "the verdict keeps the percent it computed")
+                kept = json.loads(self.row("verdict_detail", sid=sid)[0])  # one on limited evidence has none
+                self.assertIsInstance(kept["percent"], type(None) if evidence else int)
 
     def test_the_lists_count_and_filter_only_the_phone_that_does_not_fit_under_limited_evidence(self):
         real, unconfirmed = "a" * 32, "b" * 32
@@ -357,10 +357,26 @@ class PhoneOrTablet(OpenedCase):
         self.assertEqual((listed["counts"]["human"], listed["counts"]["thin"]), (2, 1))
         self.assertEqual((counts["human"], counts["thin"]), (2, 1))
 
-    def test_a_computers_human_on_limited_evidence_keeps_its_percent(self):
+    def test_a_computers_human_on_limited_evidence_shows_no_percent(self):
         body = self.opened(clicks(1, T0))
         self.assertEqual(body["session"]["evidence"], "thin")
-        self.assertIsInstance(body["percent"], int)
+        self.assertIsNone(body["percent"])
+
+    def test_a_human_whose_own_chance_leans_agent_shows_no_percent_in_any_layer(self):
+        """Its behaviour's rules found a human while its scores lean to an agent (19% human): Human on limited
+        evidence, with no percent on the session or on any layer, as the words of limited evidence say; the behavior
+        layer is Unknown and says why (verdict.py rule 9)."""
+        found = dict(verdict_cases.behavior("human", verdict_cases.HUMAN_RUN),
+                     segments=[{"who": "human", "p": 0.45, "act_t": T0 + 1000 * k} for k in range(8)])
+        with mock.patch.object(model, "judge_session", return_value=found):
+            body = self.opened(clicks(8, T0))
+        self.assertEqual((body["session"]["verdict"], body["session"]["evidence"], body["percent"]),
+                         ("human", "thin", None))
+        self.assertEqual([layer["percent"] for layer in body["layers"]], [None] * 4)
+        behavior = next(layer for layer in body["layers"] if layer["layer"] == "behavior")
+        both = verdict_text.words(verdict_text.reason("behavior.both-ways"), None)[0]
+        self.assertEqual(behavior["state"], "unknown")
+        self.assertIn(both, [reason["text"] for reason in behavior["reasons"]])
 
     def test_an_agent_on_a_phone_keeps_its_percent(self):
         body = self.opened(clicks(20, T0), env=dict(REAL_PHONE, userAgent=HEADLESS_IPHONE), ua=HEADLESS_IPHONE)

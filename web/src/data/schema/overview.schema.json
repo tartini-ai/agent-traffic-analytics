@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "overview.schema.json",
   "title": "Overview",
-  "description": "GET /api/overview?range= : the dashboard.",
+  "description": "GET /api/overview?range=&intent= : the dashboard.",
   "type": "object",
   "additionalProperties": false,
   "required": ["counts", "agent_earlier", "agents_seen", "page_views", "pages_per_session", "latest_agent", "storage", "coverage", "address_check", "visit_upgrade"],

@@ -293,10 +293,12 @@ class VerdictTest(unittest.TestCase):
 
     def test_the_result_holds_what_s3_4_reads(self):
         result = model.judge_session(jump_clicks(3, t0=1000) + hand_clicks(3, t0=40000))
+        # no "loose": its first click comes right after the session's first move, a teleport only as read before
+        # 0.6.5, but that reading decides the session the same way (verdict, basis, runs, hand-offs)
         self.assertEqual(set(result), {"verdict", "confidence", "basis", "evidence", "n_actions", "raw_input",
                                        "segments", "timeline"})
         self.assertEqual(set(result["timeline"]),
-                         {"actions", "evidence", "runs", "shares", "handoffs", "marks", "checks"})
+                         {"actions", "evidence", "runs", "shares", "handoffs", "marks", "checks", "bounds"})
         self.assertEqual([(h["from"], h["to"]) for h in result["timeline"]["handoffs"]], [("agent", "human")])
         for seg in result["segments"]:
             self.assertEqual(set(seg), {"start", "end", "act_t", "kind", "p_rules", "p", "who", "rules"})

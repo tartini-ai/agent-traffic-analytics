@@ -3,10 +3,12 @@ pyproject.toml, and the package is every file of agentcake/ except what is never
 
     python3 -I -m unittest discover -s tests -v      (from the repository root)
 """
+import os
 import re
 import string
 import unittest
 
+import release_platforms  # noqa: F401  (on Windows it skips this module: no release is built there)
 from release_trees import ROOT, VERSION, edit_pyproject, make_tree, settings, write
 from test_install_docs import README_MD, release_tag, repositories
 
@@ -78,9 +80,32 @@ class Metadata(unittest.TestCase):
 
     def test_a_project_key_the_release_does_not_write_stops_it(self):
         tree = make_tree(self)
-        edit_pyproject(tree, NO_DEPENDENCIES, NO_DEPENDENCIES + '\nkeywords = ["agents"]')
-        with self.assertRaisesRegex(ReleaseError, "keywords"):
+        edit_pyproject(tree, NO_DEPENDENCIES,
+                       NO_DEPENDENCIES + '\ngui-scripts = {agentcake-gui = "agentcake.cli:main"}')
+        with self.assertRaisesRegex(ReleaseError, "gui-scripts"):
             Project(tree, settings())
+
+    def test_keywords_and_classifiers_become_metadata_fields_in_their_order(self):
+        # core metadata: Keywords is one field, its words separated by commas; Classifier, one field each
+        tree = make_tree(self)
+        edit_pyproject(tree, NO_DEPENDENCIES, NO_DEPENDENCIES + '\nkeywords = ["AI agents", "session replay"]\n'
+                       'classifiers = ["Development Status :: 4 - Beta", "Topic :: System :: Monitoring"]')
+        lines = Project(tree, settings()).metadata().splitlines()
+        self.assertIn("Keywords: AI agents,session replay", lines)
+        self.assertEqual([line for line in lines if line.startswith("Classifier: ")],
+                         ["Classifier: Development Status :: 4 - Beta", "Classifier: Topic :: System :: Monitoring"])
+
+    def test_keywords_or_classifiers_the_metadata_cannot_hold_stop_the_release(self):
+        """A keyword with a comma would read as two; a License classifier can't stand beside a license expression
+        (PEP 639); a classifier is a trove classifier's 'A :: B' text."""
+        for added, said in (('keywords = ["AI agents, bots"]', "keywords"),
+                            ('license = "MIT"\nclassifiers = ["License :: OSI Approved :: MIT License"]', "PEP 639"),
+                            ('classifiers = ["Monitoring"]', "classifiers")):
+            with self.subTest(added=added):
+                tree = make_tree(self)
+                edit_pyproject(tree, NO_DEPENDENCIES, NO_DEPENDENCIES + "\n" + added)
+                with self.assertRaisesRegex(ReleaseError, said):
+                    Project(tree, settings()).metadata()
 
     def test_entry_points_name_the_command(self):
         self.assertEqual(Project(make_tree(self), settings()).entry_points(),
@@ -128,6 +153,25 @@ class Links(unittest.TestCase):
                 at = re.search(r"/(?:blob|tree)/([^/]+)/", url)
                 if at:
                     self.assertEqual(at.group(1), tag)
+
+
+class Classifiers(unittest.TestCase):
+    """The repository's own classifiers and links, which PyPI shows and searches."""
+
+    def test_the_python_versions_named_are_those_the_tests_run_on(self):
+        with open(os.path.join(ROOT, ".github", "workflows", "tests.yml"), encoding="utf-8") as f:
+            tested = set(re.findall(r'python: "(\d+\.\d+)"', f.read()))
+        project = Project(ROOT, settings())
+        found = project.classifiers(project.table.get("license"))
+        named = {item.rsplit(" :: ", 1)[1] for item in found
+                 if re.fullmatch(r"Programming Language :: Python :: \d+\.\d+", item)}
+        self.assertEqual(named, tested)  # only what a run of the tests shows, no more
+        for item in ("Programming Language :: Python :: 3 :: Only", "Development Status :: 4 - Beta"):
+            self.assertIn(item, found)
+        self.assertFalse([item for item in found if item.startswith("License :: ")])
+
+    def test_the_project_links_to_its_documentation(self):
+        self.assertIn("Documentation", dict(Project(ROOT, settings()).project_urls()))
 
 
 class Files(unittest.TestCase):

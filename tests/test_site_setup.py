@@ -9,26 +9,32 @@ check it all with doctor. A Node site copies edge/node into its own code as agen
 relative path, never from this installation's folder, so the site builds on any computer. With public_url (the
 subdomain route) the page script is public_url + path_prefix + /cake.js, an absolute address, on a server and on a
 computer that names its server alike, and the steps say which DNS record the site owner adds; in server mode without
-it (the same-site path) the page script is /cake/cake.js on the site's own domain; never 127.0.0.1 in either. Every
-run uses a scratch CAKE_HOME and a free port.
+it (the same-site path) the page script is /cake/cake.js on the site's own domain; never 127.0.0.1 in either. On
+Windows (stood in) the commands are Windows PowerShell 5.1's: this Python zips the plugin, as Windows has no zip, and a
+dev server stops with taskkill /T, which stops the node its npm.cmd started too. Every run uses a scratch CAKE_HOME
+and a free port.
 """
 import contextlib
 import io
 import json
 import os
+import shlex
 import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
+import zipfile
 from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 sys.path.insert(0, ROOT)
 sys.path.insert(0, HERE)
+import windows_stand_in  # noqa: E402
 from agentcake import config, site_setup, wording  # noqa: E402
 from cake_server import free_port  # noqa: E402
-from site_fixtures import NODE_COPY, NODE_KINDS, WORDPRESS_PARTS, copy_node_middleware, make_site  # noqa: E402
+from site_fixtures import NODE_COPY, NODE_KINDS, NPM, WORDPRESS_PARTS, copy_node_middleware, make_site  # noqa: E402
 
 SITE_KEY = "ck_setuptest"
 EDGE = os.path.join(ROOT, "edge")
@@ -77,7 +83,7 @@ class Frameworks(SetupSite):
         out = self.printed("express")
         self.assertIn("Detected:     express", out)
         self.assertIn(os.path.join("views", "layout.ejs"), out)
-        self.assertIn(f"npm install ./{NODE_COPY}", out)
+        self.assertIn(f"{NPM} install ./{NODE_COPY}", out)
         self.assertIn("In server.js, right after the app is made", out)
         self.assertIn("app.use(cakeExpress({ clientIp: (req) => req.ip }))", out)
         self.assertIn(SECRET_ENV, out)
@@ -96,9 +102,9 @@ class Frameworks(SetupSite):
                 shutil.rmtree(self.folder)
                 os.makedirs(self.folder)
                 out = self.printed(kind)
-                installs = [line for line in out.splitlines() if "npm install" in line]
+                installs = [line for line in out.splitlines() if f"{NPM} install" in line]
                 self.assertEqual(len(installs), 1, out)
-                self.assertIn(f"npm install ./{NODE_COPY}", installs[0])
+                self.assertIn(f"{NPM} install ./{NODE_COPY}", installs[0])
                 self.assertNotIn(EDGE, installs[0])
                 self.assertIn(f"{os.path.join(EDGE, 'node')} folder", out)  # what to copy
                 self.assertIn(f"Make sure that the {NODE_COPY} folder is part of the site's Git repository.", out)
@@ -164,7 +170,9 @@ class Frameworks(SetupSite):
                 self.assertIn("Detected:     wordpress", out)
                 self.assertIn("config set framework wordpress", out)
                 self.assertIn(self.uploaded_plugin(), out)
-                self.assertIn(f"cd {os.path.join(EDGE, 'wordpress')} && zip -r ~/agentcake.zip agentcake", out)
+                if os.name != "nt":  # on Windows: test_on_windows_this_python_zips_the_plugin
+                    self.assertIn(f"cd {shlex.quote(os.path.join(EDGE, 'wordpress'))} && zip -r ~/agentcake.zip "
+                                  "agentcake", out)
                 self.assertIn(f"{wording.product()['name']} address: {config.base_url()}", out)
                 self.assertIn(f"Site key:           {SITE_KEY}", out)
                 self.assertIn(wording.text("setup_site_mw_wordpress"), out)
@@ -179,8 +187,28 @@ class Frameworks(SetupSite):
 
     def uploaded_plugin(self):
         """Step 2 for a theme's or a plugin's own folder: the plugin zipped and uploaded to the WordPress site."""
-        return wording.text("setup_site_plugin_elsewhere", folder=os.path.join(EDGE, "wordpress"), zip_name="agentcake",
-                            address=config.base_url(), site_key=SITE_KEY)
+        return wording.text("setup_site_plugin_elsewhere", address=config.base_url(), site_key=SITE_KEY,
+                            **site_setup.plugin_zip(os.path.join(EDGE, "wordpress", "agentcake")))
+
+    def test_on_windows_this_python_zips_the_plugin(self):
+        with windows_stand_in.windows():
+            out = self.printed("wordpress-theme")
+            self.assertIn(self.uploaded_plugin(), out)
+            zipped = os.path.join(os.path.expanduser("~"), "agentcake.zip")
+        self.assertIn(f"  Create a .zip file of the plugin with this command:  & '{windows_stand_in.PYTHON}' -I -m "
+                      f"zipfile -c '{zipped}' '{os.path.join(EDGE, 'wordpress', 'agentcake')}'", out.splitlines())
+        self.assertNotIn("&&", out)
+
+    def test_that_command_makes_the_zip_wordpress_installs(self):
+        """Run here: the plugin's folder at the top of the zip, every name with / between folders (the zip format's
+        rule; Windows PowerShell 5.1's Compress-Archive writes \\, which WordPress on Linux takes for part of a
+        name)."""
+        zipped, plugin = os.path.join(self.folder, "agentcake.zip"), os.path.join(EDGE, "wordpress", "agentcake")
+        subprocess.run([sys.executable, "-I", "-m", "zipfile", "-c", zipped, plugin], check=True)
+        with zipfile.ZipFile(zipped) as made:
+            names = made.namelist()
+        self.assertIn("agentcake/agentcake.php", names)
+        self.assertEqual([name for name in names if not name.startswith("agentcake/") or "\\" in name], [])
 
     def test_every_site_with_server_code_is_checked_on_a_running_page(self):
         for kind in ("express", "next-app", "flask", "php"):
@@ -200,6 +228,14 @@ class Frameworks(SetupSite):
         for words in ("note its process ID", "stop only that process", "never by port or name",
                       "Use the site owner's language"):
             self.assertIn(words, flat)
+
+    def test_on_windows_the_check_stops_that_process_and_the_programs_it_started(self):
+        with windows_stand_in.windows():
+            flat = " ".join(self.printed("static").split())
+        for words in ("note its process ID", "stop only that process and the programs it started",
+                      "(taskkill /PID <PID> /T /F)", "never by port or name"):
+            self.assertIn(words, flat)
+        self.assertNotIn("(kill <PID>)", flat)
 
     def test_an_unknown_folder_gets_the_line_for_the_shared_head(self):
         with open(os.path.join(self.folder, "notes.txt"), "w", encoding="utf-8") as f:
@@ -303,8 +339,10 @@ class SameSitePath(SetupSite):
         out = self.printed("static")
         self.assertIn(f'<script src="/cake/cake.js" data-site="{SITE_KEY}" defer></script>', out)
         self.assertNotIn(self.local_script, out)
-        self.assertIn(wording.text("setup_site_tell_server_path", prefix="/cake").splitlines()[0], out)
-        self.assertIn(wording.text("setup_site_server_mode_path", listen="0.0.0.0:8080", prefix="/cake"), out)
+        self.assertIn(wording.text("setup_site_tell_server_path", prefix="/cake", script="/cake/cake.js",
+                                   collect="/cake/collect", legacy="/cake/c.js", secret_tell="").splitlines()[0], out)
+        route = wording.text("setup_site_server_mode_path", listen="0.0.0.0:8080", path="/cake", prefix="/cake")
+        self.assertIn(route, out)
 
     def test_snippet_gives_the_same_address(self):
         self.assertEqual(site_setup.snippet(), f'<script src="/cake/cake.js" data-site="{SITE_KEY}" defer></script>')
@@ -344,13 +382,13 @@ class EdgeFolder(SetupSite):
         with mock.patch.dict(os.environ, {"CAKE_EDGE_DIR": elsewhere}):
             with mock.patch.object(site_setup.paths, "PACKAGE_DIR", package):
                 self.assertEqual(site_setup.edge_dir(), elsewhere)
-            self.assertIn(f"{elsewhere}/node folder", self.printed("express"))
+            self.assertIn(f"{os.path.join(elsewhere, 'node')} folder", self.printed("express"))
 
     def test_without_one_it_says_this_installation_has_no_middleware_files(self):
         with mock.patch.object(site_setup, "edge_dir", return_value=None):
             out = self.printed("express")
         self.assertIn(wording.text("setup_site_no_edge"), out)
-        self.assertNotIn("npm install", out)
+        self.assertNotIn(f"{NPM} install", out)
 
 
 if __name__ == "__main__":

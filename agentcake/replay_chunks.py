@@ -18,13 +18,15 @@ write_chunk(meta, lines, codec, level, now_ms) compresses lines into a chunk at 
 a ChunkRef (build_chunk() and append_chunk() are its two halves, so the slow compression can run unlocked);
 read_chunk(file, offset, length) checks the magic and header at once and gives back the header and an
 iterator over the lines, decompressed in blocks of read_block_bytes and checked against the header's size and crc32.
-copy_chunk() moves a chunk's bytes unchanged into the current file (reclaim in recompress.py).
+copy_chunk() moves a chunk's bytes unchanged into the current file (reclaim in recompress.py). READERS keeps the
+chunks' byte ranges that the reads of this process hold, for chunk_erase.py not to zero them while they are read.
 """
 import json
 import os
 import struct
+import threading
 import zlib
-from collections import namedtuple
+from collections import Counter, deque, namedtuple
 
 from agentcake import codecs, paths
 from agentcake.storage_config import SETTINGS, when
@@ -43,6 +45,49 @@ Line = namedtuple("Line", "t text css page")  # one payload line, decoded
 
 class ChunkError(ValueError):
     """The bytes at (file, offset, length) are not an intact chunk."""
+
+
+class Readers:
+    """The byte ranges of chunk files that reads hold, as (path, offset, length) with path replay_dir()'s file. A read
+    takes its chunks' rows and holds their ranges at once, under lock, and lets them go when it ends (streams.py);
+    chunk_erase.erase() takes a file's live rows and its held ranges under the same lock, and does not zero a range a
+    read holds when no row points to it any more (the night's recompression replaced its chunk, or a deletion, a
+    retention or freeing space dropped it): the read goes on to its end, and those bytes are zeroed after it. Only the
+    process that owns the data folder zeroes them (delete.py, maintenance.py), so its own reads are the ones to keep."""
+
+    def __init__(self):
+        self.lock = threading.Lock()
+        self._files = {}  # path -> Counter: (offset, length) -> how many reads hold that range
+        self._ended = deque()  # the ranges of reads that have ended, let go by the next hold() or held()
+
+    def hold(self, ranges):
+        """One more read holds these (path, offset, length) ranges. The caller holds self.lock."""
+        self._let_go()
+        for path, offset, length in ranges:
+            self._files.setdefault(path, Counter())[offset, length] += 1
+
+    def release(self, ranges):
+        """A read that held these ranges has ended. It takes no lock: a read the garbage collector closes ends in
+        whichever thread it runs in, which may be one that holds self.lock."""
+        self._ended.append(ranges)
+
+    def held(self, path):
+        """The (offset, length) ranges of the file at path that reads hold. The caller holds self.lock."""
+        self._let_go()
+        return set(self._files.get(path, ()))
+
+    def _let_go(self):
+        while self._ended:
+            for path, offset, length in self._ended.popleft():
+                counts = self._files[path]
+                counts[offset, length] -= 1
+                if not counts[offset, length]:
+                    del counts[offset, length]
+                if not counts:
+                    del self._files[path]
+
+
+READERS = Readers()
 
 
 def replay_dir(cfg=SETTINGS):

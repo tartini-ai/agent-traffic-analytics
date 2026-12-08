@@ -36,6 +36,11 @@
    "directory": "https://muse.ai/.well-known/http-message-signatures-directory",
    "source": "cake"
   },
+  "shap-user.parallel.ai": {
+   "name": "shap-user",
+   "directory": "https://shap-user.parallel.ai/.well-known/http-message-signatures-directory",
+   "source": "cake"
+  },
   "web-bot-auth.cloudflare-browser-rendering-085.workers.dev": {
    "name": "cloudflare-browser-run",
    "directory": "https://web-bot-auth.cloudflare-browser-rendering-085.workers.dev/.well-known/http-message-signatures-directory",

@@ -8,13 +8,20 @@ opens the database). Changing schema.sql or ADDED_COLUMNS changes the version by
 database not set up take turns within this process (SETTING_UP), and each looks at the version again when its turn
 comes: the first page of a new install sends several requests at once, and only one of them sets the database up. A
 set-up that meets another process's (a command run while the server answers) waits for it and tries again, for
-db_timeout_s at most. Replays live next to it in chunk files (streams.py).
+db_timeout_s at most. A set-up writes the database, so the process doing it owns the data folder meanwhile
+(locks.owner): the server, which owns it from start to end, goes on at once; another process waits for the owner up
+to owner_wait_s, then gets locks.Owned, nothing set up. A database already set up is opened without owning the
+folder, so a command that only reads it (delete --dry-run) goes on while the server runs. Replays live next to it in
+chunk files (streams.py).
 prune(con, days) deletes whole visits (the sessions the dashboard counts: every tab session of one) older than the
 retention the user chose (by default nothing is deleted by age), chunks included. parts(values) splits a list of
 values to bind into lists one statement can take. setting(), set_setting() and delete_setting() read and write the database's own state
 (the settings table: what `agentcake migrate` did, whether dropped chunks wait for a reclaim, the address salt). LOCK
 lets one writer at a time into the database and the chunk files within this process (collect, the judging before a
-page, the maintenance thread).
+page, the maintenance thread). Something deleted for good (a deletion's record, a replaced salt) leaves cake.db once a
+checkpoint copies the new pages in: mark_checkpoint_due(con, now_ms) in the transaction that deletes it, then
+empty_log(con) after the commit checkpoints the write-ahead log into cake.db and empties it. A reader that stops that
+checkpoint, or a process that dies before it, leaves it due, and the maintenance round makes it (checkpoint_if_due).
 """
 import json
 import os
@@ -24,7 +31,7 @@ import threading
 import time
 import zlib
 
-from agentcake import paths
+from agentcake import locks, paths
 from agentcake.config import load_cfg
 from agentcake.storage_config import ms_from_days, now_ms as clock_ms
 
@@ -48,11 +55,17 @@ ADDED_COLUMNS = {"sessions": (("origin", "TEXT DEFAULT 'site'"),  # 0.3.2: site 
                                  ("vis_t", "REAL"),  # the latest change of visibility followed (web_time.py)
                                  ("vis_pv", "TEXT"),  # the page view that is the tab's after it
                                  ("visit_id", "TEXT"), ("window_id", "TEXT"),  # 0.6.2: its visit, its tab (w)
-                                 ("browser_session", "TEXT"))}  # 0.6.2: the browser session id (bs) it carried
+                                 ("browser_session", "TEXT")),  # 0.6.2: the browser session id (bs) it carried
+                 "visits": (("intent", "TEXT"), ("intent_detail", "TEXT"), ("intent_basis", "TEXT"),  # 0.6.5
+                            ("intent_rev", "INT DEFAULT 0"))}
 # The tables whose rows belong to a session: every table with a session_id column, as the database has them now.
 SESSION_TABLES = ("SELECT m.name FROM sqlite_master m JOIN pragma_table_info(m.name) p "
                   "WHERE m.type = 'table' AND p.name = 'session_id' ORDER BY m.name")
 RECLAIM_DUE = "reclaim_due_ms"  # settings key: chunks were dropped and their file space is not back yet
+CHECKPOINT_DUE = "checkpoint_due_ms"  # settings key: a reader stopped the checkpoint that was to empty the log
+# settings key of what `agentcake migrate` did (migrate.py), the one setting that names sessions: its "failed" entries
+# are "<session id>" MIGRATION_SEPARATOR "<why>", which a deletion takes out (delete_rows.scrub_settings)
+MIGRATION, MIGRATION_SEPARATOR = "migration", ": "
 SQL_VARIABLES = 999  # protocol: SQLITE_MAX_VARIABLE_NUMBER's default before SQLite 3.32, the most ? of one statement
 # The tab sessions retention deletes: those of every visit whose last tab session ended before :cut, and each tab
 # session in no visit yet (recorded before the upgrade to visits placed it, visit_upgrade.py) that did, by itself.
@@ -72,12 +85,13 @@ SCHEMA_VERSION = schema_version(SCHEMA, ADDED_COLUMNS)  # nothing to raise by ha
 
 
 def db():
-    os.makedirs(paths.home(), exist_ok=True)
+    paths.make_home()
     timeout_s = load_cfg()["db_timeout_s"]
     con = sqlite3.connect(paths.db_file(), timeout=timeout_s)
     try:
         if not _is_set_up(con):
-            _set_up_once(con, timeout_s)
+            with locks.owner():  # a set-up writes: this process owns the data folder until it is done
+                _set_up_once(con, timeout_s)
     except BaseException:  # the caller gets no connection to close, so this one is closed here before the error goes on
         con.close()
         raise
@@ -173,6 +187,32 @@ def locked(work):
 def parts(values):
     """values (a list) in consecutive lists of at most SQL_VARIABLES: what one statement can bind."""
     return [values[start:start + SQL_VARIABLES] for start in range(0, len(values), SQL_VARIABLES)]
+
+
+def mark_checkpoint_due(con, now_ms):
+    """This transaction deletes something for good: from its commit on, the checkpoint that takes the old pages out
+    of cake.db is due (empty_log, or the maintenance round's checkpoint_if_due). In the same transaction, so a process
+    that dies before the checkpoint leaves it due."""
+    set_setting(con, CHECKPOINT_DUE, now_ms, now_ms)
+
+
+def empty_log(con):
+    """Copy the write-ahead log into cake.db and empty it (wal_checkpoint TRUNCATE), after deleting with secure_delete
+    on and mark_checkpoint_due: until then cake.db keeps the old pages. Once the log is emptied no checkpoint is due; a
+    reader still at an older snapshot stops it (after db_timeout_s), and it stays due for the next maintenance round.
+    Returns whether the log was emptied. Commit first."""
+    busy, _, _ = con.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()
+    if not busy:
+        delete_setting(con, CHECKPOINT_DUE)
+        con.commit()
+    return busy == 0
+
+
+def checkpoint_if_due(con):
+    """The checkpoint a reader stopped, or a process that died before it, if one is due: the maintenance round runs
+    it. Commit first."""
+    if setting(con, CHECKPOINT_DUE) is not None:
+        empty_log(con)
 
 
 def mark_reclaim_due(con, now_ms):

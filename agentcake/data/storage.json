@@ -24,6 +24,7 @@
   "recompress_require_ac_power": true,
   "power_probe_timeout_ms": 5000,
   "compact_min_dead_share": 0.5,
+  "erase_bytes_per_round": 33554432,
   "maintenance_tick_ms": 30000,
   "maintenance_recompress_every_ms": 600000,
   "backup_free_space_factor": 1.1,

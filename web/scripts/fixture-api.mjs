@@ -60,6 +60,7 @@ export function fixtureApi({ set } = {}) {
         case "GET overview": return send(200, answer("overview"))
         case "GET web": return send(200, answer("web"))
         case "GET funnel": return send(200, funnelReport(answer("funnel"), url.searchParams.getAll("step")))
+        case "GET orders": return send(200, answer("orders"))
         case "GET sessions": return send(200, sessionsPage(answer("sessions"), url.searchParams))
         case "GET session/:id": {
           const detail = sessionSample(id)

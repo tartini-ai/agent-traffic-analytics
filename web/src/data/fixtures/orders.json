@@ -1,0 +1,38 @@
+{
+  "set_up": true,
+  "steps": ["product", "cart", "checkout", "order"],
+  "unread": 0,
+  "totals": {
+    "agent": { "sessions": 18, "ordered": 11, "orders": 78, "conversion": 0.6111111111111112 },
+    "human": { "sessions": 16, "ordered": 1, "orders": 5, "conversion": 0.0625 }
+  },
+  "agents": [
+    { "name": "Muse", "label": "Muse · Cloud browser", "category": null, "operator": null, "form": "cloud_browser", "sessions": 9, "ordered": 6, "orders": 52, "conversion": 0.6666666666666666 },
+    { "name": "Claude in Chrome", "label": "Claude in Chrome", "category": null, "operator": null, "form": null, "sessions": 6, "ordered": 4, "orders": 21, "conversion": 0.6666666666666666 },
+    { "name": null, "label": "Unnamed · Automated browser", "category": "automated", "operator": null, "form": "automated", "sessions": 3, "ordered": 1, "orders": 5, "conversion": 0.3333333333333333 }
+  ],
+  "funnel": [
+    { "step": "product",
+      "agent": { "reached": 14, "median_ms": 37574, "stopped": 2, "stopped_at": [{ "path": "/product/blushing-rose-bundle", "sessions": 1 }, { "path": "/shop", "sessions": 1 }] },
+      "human": { "reached": 5, "median_ms": 5947, "stopped": 2, "stopped_at": [{ "path": "/product/peony-bouquet", "sessions": 2 }] } },
+    { "step": "cart",
+      "agent": { "reached": 12, "median_ms": 142596, "stopped": 0, "stopped_at": [] },
+      "human": { "reached": 3, "median_ms": 12823, "stopped": 0, "stopped_at": [] } },
+    { "step": "checkout",
+      "agent": { "reached": 12, "median_ms": 142596, "stopped": 1, "stopped_at": [{ "path": "/login", "sessions": 1 }] },
+      "human": { "reached": 3, "median_ms": 12823, "stopped": 2, "stopped_at": [{ "path": "/checkout", "sessions": 2 }] } },
+    { "step": "order",
+      "agent": { "reached": 11, "median_ms": 259621, "stopped": 0, "stopped_at": [] },
+      "human": { "reached": 1, "median_ms": 58934, "stopped": 0, "stopped_at": [] } }
+  ],
+  "blockers": [
+    { "kind": "login_wall", "agent": 1, "human": 1, "moments": [
+      { "session": "s-muse-cloud", "tab": 2, "at_ms": 203721, "verdict": "agent", "agent": "Muse", "agent_label": "Muse · Cloud browser", "agent_category": null, "agent_operator": null, "agent_form": "cloud_browser" },
+      { "session": "s-human-checkout", "tab": 1, "at_ms": 12948, "verdict": "human", "agent": null, "agent_label": null, "agent_category": null, "agent_operator": null, "agent_form": null }
+    ] },
+    { "kind": "captcha", "agent": 0, "human": 0, "moments": [] },
+    { "kind": "price_changed", "agent": 1, "human": 0, "moments": [
+      { "session": "s-claude-chrome", "tab": 1, "at_ms": 85670, "verdict": "agent", "agent": "Claude in Chrome", "agent_label": "Claude in Chrome", "agent_category": null, "agent_operator": null, "agent_form": null }
+    ] }
+  ]
+}

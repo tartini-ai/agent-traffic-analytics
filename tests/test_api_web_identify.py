@@ -19,10 +19,12 @@ from unittest import mock
 import visit_rows
 from api_client import Client
 from web_uploads import KEY, MINUTE_MS, T0, WebCase, upload
+from agentcake import collect, config, timezone
 from agentcake.api import periods
 
 BROWSERS = ["1" * 32, "2" * 32, "3" * 32]  # visitor ids: one per browser (or per reset)
 DAY_MS = 24 * 60 * MINUTE_MS
+LATE = 1794527951000  # 2026-11-12 23:59:11 UTC: a minute before midnight in AgentCake's timezone (settings)
 
 
 def person(user_id):
@@ -31,6 +33,7 @@ def person(user_id):
 
 
 class IdentifiedVisitors(WebCase):
+    settings = {"timezone": "UTC"}  # midnight where GitHub's machines have it, whatever this computer's zone
     tabs = iter(())
 
     def setUp(self):
@@ -57,6 +60,13 @@ class IdentifiedVisitors(WebCase):
             answer = Client().get("/api/web", **({"range": range_key} if range_key else {}))
         self.assertEqual(answer.status, 200)
         return answer.body
+
+    def todays_point(self, body):
+        """The Trends point of the day the last session started on, in AgentCake's timezone: the API's now, a minute
+        later (get()), may be in the next day."""
+        day = periods.interval_key("day", self.one("SELECT MAX(start_ms) FROM sessions")[0],
+                                   timezone.chosen(config.load_cfg()))
+        return next(point for point in body["trends"]["points"] if point["key"] == day)
 
     def test_one_visitor_signed_in_on_two_browsers_counts_once(self):
         self.visit("human", BROWSERS[0], person("user-1"))
@@ -99,11 +109,14 @@ class IdentifiedVisitors(WebCase):
         self.assertEqual(self.get()["visitors"], {"all": 2, "agent": 1, "human": 1, "bot": 1, "without": 0})
 
     def test_every_count_of_visitors_counts_the_signed_in_visitor_once(self):
+        # the uploads at 23:59:11, as GitHub's Windows x64 3.11 ran this test on 12/7: the API's now (get()) is in
+        # the next day, and today is still the uploads' day
+        self.enterContext(mock.patch.object(collect, "clock_ms", return_value=LATE))
         for verdict in ("human", "agent"):
             self.visit(verdict, BROWSERS[0], person("user-1"), agent="Comet")
             self.visit(verdict, BROWSERS[1], person("user-1"), agent="Comet")
         body = self.get("7d")
-        today = body["trends"]["points"][-1]
+        today = self.todays_point(body)
         self.assertEqual((today["human"]["visitors"], today["agent"]["visitors"]), (1, 1))
         self.assertEqual([(agent["name"], agent["sessions"], agent["visitors"]) for agent in body["agents"]],
                          [("Comet", 2, 1)])

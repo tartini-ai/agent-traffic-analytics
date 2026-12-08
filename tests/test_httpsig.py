@@ -64,6 +64,26 @@ class DerivedComponents(unittest.TestCase):
         self.assertEqual(self.value('"@authority"', request(authority="example.com:80", scheme="http")), "example.com")
         self.assertEqual(self.value('"@authority"', request(authority="[2001:DB8::1]:443")), "[2001:db8::1]")
 
+    def test_a_port_is_ascii_digits_read_as_text(self):
+        """A Host anyone can send: a port of thousands of digits, or of digits int() refuses (\u00b2, which a header
+        read as Latin-1 can hold), used to raise ValueError, which no caller of a component expects; it is no default
+        port now, and stays as it came (a base cannot hold one that is not ASCII: ComponentError). Another script's
+        digits used to be read as a port (\u0664\u0664\u0663 as 443, then dropped); they make no port now."""
+        long_port = "www.example.com:" + "9" * 5000
+        self.assertEqual(self.value('"@authority"', request(authority=long_port)), long_port)
+        self.assertEqual(self.value('"@authority"', request(authority="example.com:0443")), "example.com")
+        for authority in ("example.com:\u00b2", "example.com:\u0664\u0664\u0663"):
+            with self.subTest(authority=authority), self.assertRaises(httpsig.ComponentError):
+                self.value('"@authority"', request(authority=authority))
+
+    def test_a_host_without_a_name_before_the_port_keeps_it(self):
+        """A Host of digits alone is a name, not a port, and one with nothing before its colon has no name: neither
+        loses what it holds (both used to give an empty @authority, which a base can hold)."""
+        for authority in ("443", "0443", ":443"):
+            with self.subTest(authority=authority):
+                self.assertEqual(self.value('"@authority"', request(authority=authority)), authority)
+        self.assertEqual(self.value('"@authority"', request(authority="80", scheme="http")), "80")
+
     def test_query_parameters_are_decoded_then_re_encoded(self):
         req = request("/parameters?var=this%20is%20a%20big%0Amultiline%20value&bar=with+plus+whitespace"
                       "&fa%C3%A7ade%22%3A%20=something")

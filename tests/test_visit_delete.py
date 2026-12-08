@@ -134,11 +134,11 @@ class Delete(DeleteCase):
         self.assertEqual(self.left(), [tab(1), tab(2), tab(3), tab(4), tab(5)])
 
     def test_the_log_loses_the_lines_naming_the_visit(self):
-        with open(paths.log_file(), "w") as log:
+        with open(paths.log_file(), "w", encoding="utf-8") as log:
             log.write(f"error in {BS}\nanother line\nerror in {tab(4)}\n")
         result = self.deleted([tab(3)])
         self.assertEqual(result["log_lines"], 2)
-        with open(paths.log_file()) as log:
+        with open(paths.log_file(), encoding="utf-8") as log:
             self.assertEqual(log.read(), "another line\n")
 
 

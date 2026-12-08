@@ -53,12 +53,16 @@ from agentcake.storage_config import now_ms as clock_ms
 from agentcake.units import MS_PER_S, PERCENT
 
 OLD_VERDICTS = {"not_sure": "unsure", "too_little_data": "unsure"}  # 0.3.4's verdict column knew human/agent/unsure
-# what a verdict keeps beside its class; handoffs: the session page marks and tells them (api/session.py)
+# what a verdict keeps beside its class; handoffs: the session page marks and tells them (api/session.py); human_run:
+# the visit's merge reads it (visit_verdict.py)
 DETAIL = ("judging", "display_name", "operator", "kind", "name_certainty", "name_method", "category", "form",
-          "verification", "impersonating", "percent", "handoffs")
-MODEL_CODE = ("detect", "judging.py", "evidence.py", "web_device.py", "address_check.py", "visit_batches.py",
-              "log_formats.py")  # in the package folder
-MODEL_DATA = "data"  # the data files shipped with it: all of them (the judge reads most, and words some columns)
+          "verification", "impersonating", "percent", "handoffs", "human_run")
+# in the package folder; digits.py reads a signed request's port; evidence_lines.py and log_times.py are parts of
+# evidence.py and log_formats.py of their own
+MODEL_CODE = ("detect", "judging.py", "evidence.py", "evidence_lines.py", "web_device.py", "address_check.py",
+              "visit_batches.py", "log_formats.py", "log_times.py", "digits.py")
+MODEL_DATA = "data"  # the data files shipped with it: all of them (the judge reads most, and words some columns),
+NOT_JUDGE = ("data/intent.json",)  # but the likely intent's rules (intent.py): no verdict depends on them
 FAILED = "failed:"  # model_version after a judgement that failed: FAILED, the session's end_ms, ":", the judge
 # the model_version of a session this judge failed on as its data stands: such a session is not tried again (see above)
 FAILED_HERE = f"('{FAILED}' || end_ms || ':' || ?)"
@@ -72,7 +76,8 @@ def load_numbers():
 
 def model_files(root):
     """The files a verdict is made from, as paths under root ("/" between folders), sorted: the judge's code and every
-    data file shipped with it. Python's caches and hidden files (a Finder's .DS_Store) are not part of the judge."""
+    data file shipped with it but NOT_JUDGE. Python's caches and hidden files (a Finder's .DS_Store) are not part of the
+    judge."""
     found = []
     for part in MODEL_CODE + (MODEL_DATA,):
         top = os.path.join(root, part)
@@ -82,7 +87,7 @@ def model_files(root):
             folders[:] = [name for name in folders if not name.startswith((".", "__"))]
             found += [os.path.relpath(os.path.join(folder, name), root).replace(os.sep, "/")
                       for name in files if not name.startswith(".") and not name.endswith(".pyc")]
-    return sorted(found)
+    return sorted(name for name in found if name not in NOT_JUDGE)
 
 
 def fingerprint(root):

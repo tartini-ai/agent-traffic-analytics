@@ -4,7 +4,7 @@
 import { useEffect, useState, type DependencyList } from "react"
 import { PRODUCT_NAME } from "@/lib/product"
 import type { SessionDeletion } from "./session-types"
-import type { DateRange, FunnelReport, Overview, OverviewQuery, Registration, ReplayChunk, SessionDetail, SessionsPage, SessionsQuery, Settings, SettingsUpdate, Setup, Timezones, WebAnalytics, WebQuery } from "./types"
+import type { DateRange, FunnelReport, OrdersQuery, OrdersReport, Overview, OverviewQuery, Registration, ReplayChunk, SessionDetail, SessionsPage, SessionsQuery, Settings, SettingsUpdate, Setup, Timezones, WebAnalytics, WebQuery } from "./types"
 
 /** Relative to the page, like the built assets (vite base "./"), so the pages work under any path. */
 const BASE = "api/"
@@ -60,6 +60,8 @@ export const api = {
     for (const path of steps) params.append("step", path)
     return request<FunnelReport>("funnel?" + params.toString(), { signal })
   },
+  /** The shop's orders by agent, its funnel and where agents get stuck, for the dashboard's range (GET /api/orders). */
+  orders: (q: OrdersQuery, signal?: AbortSignal) => request<OrdersReport>("orders" + query(q), { signal }),
   sessions: (q: SessionsQuery, signal?: AbortSignal) => request<SessionsPage>("sessions" + query(q), { signal }),
   session: (id: string, signal?: AbortSignal) => request<SessionDetail>(`session/${encodeURIComponent(id)}`, { signal }),
   /** tab: one of the session's tabs (SessionTab.id) in a session of more than one; left out for a session of one. */

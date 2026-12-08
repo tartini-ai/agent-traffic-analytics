@@ -75,6 +75,17 @@ class ActionsTest(unittest.TestCase):
         segs = segment.actions([ev(0, "wheel"), ev(300, "mousemove"), ev(400, "click")], PARAMS)
         self.assertEqual(shape(segs), [("scroll", 0.0, 0.0, 1), ("click", 300.0, 400.0, 2)])
 
+    def test_a_pointer_moving_on_through_the_pages_own_scrolls_keeps_them_with_the_wheel(self):
+        """A wheel and the page's scrolls after it, a pointer that goes on moving, and the page scrolling again 392 ms
+        after its last scroll (a scroll snap, an image loading above): one scroll segment, with its wheel. A known
+        limitation since 11/16 is the other side of this: moves that go on after a scroll carry its burst along, as in
+        the lab's code. A burst that ended where the moves leave the wheel's window (tried for 0.6.5) put the later
+        scrolls into a segment of their own without a wheel, which scroll_without_wheel calls an agent's."""
+        events = sorted([ev(0, "wheel")] + [ev(t, "scroll") for t in range(16, 209, 16)]
+                        + [ev(t, "mousemove", cx=t // 10) for t in range(10, 997, 17)]
+                        + [ev(t, "scroll") for t in range(600, 889, 16)], key=lambda e: e["t"])
+        self.assertEqual(shape(segment.actions(events, PARAMS)), [("scroll", 0.0, 996.0, len(events))])
+
     def test_moves_after_the_last_action_are_a_move_segment(self):
         segs = segment.actions([ev(0, "click"), ev(100, "mousemove"), ev(200, "pointermove")], PARAMS)
         self.assertEqual(shape(segs), [("click", 0.0, 0.0, 1), ("move", 100.0, 200.0, 2)])

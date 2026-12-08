@@ -20,7 +20,7 @@ let app
 before(async () => { app = await startApp() })
 after(() => app?.close())
 
-const overview = sample("overview"), web = sample("web"), setup = sample("setup"), sessions = sample("sessions")
+const overview = sample("overview"), web = sample("web"), setup = sample("setup"), sessions = sample("sessions"), orders = sample("orders")
 const judging = JSON.parse(readFileSync(new URL("../../agentcake/data/judging.en.json", import.meta.url), "utf8"))
 const UNNAMED = judging.names.unnamed.label
 /** What the pages call the samples' agent no name fits: an automated browser. */
@@ -35,12 +35,13 @@ const DEMO_ONLY = { ...setup, recorded: { sessions: 1, site: 0, agent: 0 } }
 const NO_AGENTS = { ...overview, counts: { ...overview.counts, agent: 0, agent_only: 0, human_agent: 0 }, latest_agent: [], agents_seen: [] }
 
 /** setupAnswer: /api/setup's answer, by default one with the website's sessions recorded (with nothing recorded the
- *  dashboard is the onboarding); webAnswer: /api/web's, by default the sample; query: the dashboard's address after
- *  its path ("?range=24h"). */
-async function open({ answer, webAnswer, setupAnswer = RECORDED, width, query = "", style } = {}) {
+ *  dashboard is the onboarding); webAnswer: /api/web's, by default the sample; ordersAnswer: /api/orders', by default
+ *  the sample; query: the dashboard's address after its path ("?range=24h"). */
+async function open({ answer, webAnswer, ordersAnswer, setupAnswer = RECORDED, width, query = "", style } = {}) {
   const tab = await openTab(app, { width, style })
   if (answer) await tab.page.route("**/api/overview**", (route) => route.fulfill({ json: answer }))
   if (webAnswer) await tab.page.route("**/api/web**", (route) => route.fulfill({ json: webAnswer }))
+  if (ordersAnswer) await tab.page.route("**/api/orders**", (route) => route.fulfill({ json: ordersAnswer }))
   await tab.page.route("**/api/setup", (route) => route.fulfill({ json: setupAnswer }))
   await tab.page.goto(app.url(`#/dashboard${query}`))
   if (setupAnswer.recorded.sessions > 0) await tab.page.getByRole("region", { name: WORDS.totals }).waitFor({ timeout: WAIT_MS })
@@ -147,9 +148,19 @@ const THOUSANDS_WEB = {
   trends: { ...web.trends, points: web.trends.points.map((p) => ({ ...p, human: { ...p.human, sessions: p.human.sessions * TIMES },
     agent: { ...p.agent, sessions: p.agent.sessions * TIMES } })) },
 }
+/** The shop's sample report with every count a thousand times the sample's. */
+const times = (counts, keys) => ({ ...counts, ...Object.fromEntries(keys.map((key) => [key, counts[key] * TIMES])) })
+const THOUSANDS_ORDERS = {
+  ...orders,
+  totals: Object.fromEntries(Object.entries(orders.totals).map(([verdict, t]) => [verdict, times(t, ["sessions", "ordered", "orders"])])),
+  agents: orders.agents.map((a) => times(a, ["sessions", "ordered", "orders"])),
+  funnel: orders.funnel.map((step) => ({ ...step, ...Object.fromEntries(["agent", "human"].map((verdict) => [verdict, {
+    ...times(step[verdict], ["reached", "stopped"]), stopped_at: step[verdict].stopped_at.map((p) => times(p, ["sessions"])) }])) })),
+  blockers: orders.blockers.map((b) => times(b, ["agent", "human"])),
+}
 
 test("a count of a thousand or more has a comma between thousands on the cards, in the Agent block, on Top agents and on Trends' axis", async () => {
-  const tab = await open({ answer: THOUSANDS, webAnswer: THOUSANDS_WEB })
+  const tab = await open({ answer: THOUSANDS, webAnswer: THOUSANDS_WEB, ordersAnswer: THOUSANDS_ORDERS })
   try {
     const of = (v, unit) => `${judging.verdicts[v].label} ${unit}`
     const texts = await totals(tab.page)
@@ -169,18 +180,24 @@ test("a count of a thousand or more has a comma between thousands on the cards, 
     const axis = await ticks.allTextContents()
     assert.ok(axis.some((tick) => /^\d{1,3}(,\d{3})+$/.test(tick)), `Trends' axis passes a thousand: ${axis}`)
     assert.deepEqual(axis.filter((tick) => /\d{4}/.test(tick)), [], "no tick of a thousand or more without its comma")
+    // the shop's cards load on their own: read the page once they are in, with their thousands
+    const shop = tab.page.getByRole("region", { name: WORDS.orders.blockersTitle })
+    await shop.getByRole("table").waitFor({ timeout: WAIT_MS })
+    assert.ok((await tab.page.getByRole("region", { name: WORDS.orders.title }).innerText()).includes(integer(THOUSANDS_ORDERS.totals.agent.orders)))
     assert.deepEqual((await tab.page.locator("main").innerText()).match(/(?<![\d,.])\d{4,}(?![\d,])/g), null,
       "no count of a thousand or more without its comma anywhere on the dashboard")
   } finally { await tab.close() }
 })
 
-test("Deep dive's cards come straight under its heading, in order: Top agents, Trends, Paths, Path funnel, Sources, Devices, Geography", async () => {
+test("Deep dive's cards come straight under its heading, in order: Top agents, Trends, Paths, Path funnel, the shop's three, Sources, Devices, Geography", async () => {
   const tab = await open()
   try {
+    await tab.page.getByRole("region", { name: WORDS.orders.blockersTitle }).waitFor({ timeout: WAIT_MS }) // the shop's report is in
     const order = await tab.page.locator("main").evaluate((main) =>
       [...main.querySelectorAll('h2, h3, [data-slot="card-title"]')].map((el) => el.textContent.trim()))
     const deepDive = order.slice(order.indexOf(WORDS.deepDive) + 1, order.indexOf(REFERENCE))
-    assert.deepEqual(deepDive, [TOP_AGENTS, WORDS.trends, WORDS.paths, WORDS.funnel.title, ...["sources", "devices", "geography"].map((t) => WORDS.web.titles[t])],
+    assert.deepEqual(deepDive, [TOP_AGENTS, WORDS.trends, WORDS.paths, WORDS.funnel.title, WORDS.orders.title, WORDS.orders.funnelTitle,
+      WORDS.orders.blockersTitle, ...["sources", "devices", "geography"].map((t) => WORDS.web.titles[t])],
       `no heading between Deep dive and its cards: ${JSON.stringify(order)}`)
   } finally { await tab.close() }
 })
@@ -395,15 +412,16 @@ test("each chart takes a whole row, wide and at 485, and says when it has nothin
 test("Top agents names every agent, ten too, each in a row of its own; a long name ends with … and shows whole on hover", async () => {
   const names = ["Claude in Chrome", "ChatGPT", "ChatGPT for Chrome", "Cursor in-app browser", "Grok Bot", "Muse", "Manus",
     "Playwright", "Codex in-app browser", "An agent whose name is far too long for two lines on the axis of this chart"]
-  const agents = names.map((name, i) => ({ name, label: name, category: null, sessions: 30 - i, visitors: 30 - i, page_views: 60 - i, active_ms: 60000, pages_per_session: 2 }))
+  const labels = names.map((name) => ({ ChatGPT: "ChatGPT · Cloud browser", Muse: "Muse · Cloud browser" })[name] ?? name)  // as the API labels them
+  const agents = names.map((name, i) => ({ name, label: labels[i], category: null, sessions: 30 - i, visitors: 30 - i, page_views: 60 - i, active_ms: 60000, pages_per_session: 2 }))
   for (const width of [1280, 485]) {
     const tab = await open({ webAnswer: { ...web, agents }, width })
     try {
       const card = tab.page.locator('[data-slot="card"]').filter({ has: tab.page.locator('[data-slot="card-title"]', { hasText: new RegExp(`^${WORDS.agentsChart}$`) }) })
       const ticks = card.locator("foreignObject > div")
       await ticks.first().waitFor({ timeout: WAIT_MS })
-      assert.deepEqual(await ticks.evaluateAll((els) => els.map((el) => el.textContent)), names, `every name, in order, at ${width}`)
-      for (const name of names) assert.ok(await card.locator("foreignObject").getByText(name, { exact: true }).isVisible(), `${name} at ${width}`)
+      assert.deepEqual(await ticks.evaluateAll((els) => els.map((el) => el.textContent)), labels, `every label, in order, at ${width}`)
+      for (const label of labels) assert.ok(await card.locator("foreignObject").getByText(label, { exact: true }).isVisible(), `${label} at ${width}`)
       const rows = await ticks.evaluateAll((els) => els.map((el) => { const b = el.getBoundingClientRect(); return { top: b.top, bottom: b.bottom } }))
       for (let i = 1; i < rows.length; i++) assert.ok(rows[i].top >= rows[i - 1].bottom, `name ${i + 1} under name ${i}, not over it, at ${width}`)
       const long = card.locator("foreignObject").getByText(names.at(-1), { exact: true })
@@ -574,7 +592,10 @@ test("the dashboard has no list of sessions: the session list is Session replay'
   const tab = await open()
   try {
     assert.equal(await tab.page.locator("main").getByText(/Recent session|Latest sessions|See all/).count(), 0)
-    assert.equal(await tab.page.locator('main a[href^="#/sessions/"]').count(), 3, "only the top block's latest three Agent sessions")
+    // a moment of Where agents get stuck opens one session's replay there: no list of sessions either
+    const outside = await tab.page.locator('main a[href^="#/sessions/"]').evaluateAll((links, stuck) =>
+      links.filter((a) => !a.closest(`section[aria-label="${stuck}"]`)).length, WORDS.orders.blockersTitle)
+    assert.equal(outside, 3, "only the top block's latest three Agent sessions")
   } finally { await tab.close() }
 })
 

@@ -151,12 +151,12 @@ Choose one of three setup options.
 
 | Setup option | Best for | Location |
 |---|---|---|
-| This computer | A trial or a local website | This computer |
+| This computer | Visits that you make yourself, or a website that runs only on this computer | This computer |
 | Subdomain (default) | A public website | A subdomain such as `cake.example.com` on a Linux server |
 | Path of the website (advanced) | A public website behind its own load balancer or reverse proxy | Paths such as `/cake/cake.js` on a server behind that load balancer |
 
-- Visitors of a public website cannot reach 127.0.0.1 on this computer. To record their visits, run AgentCake on a
-  server.
+- AgentCake on this computer records only the visits made on this computer. A public website's visitors can't reach
+  it, so it receives none of their visits. To record them, run AgentCake on a server.
 - For the subdomain option, you need a Linux server with SSH access and a DNS record for the subdomain.
 - Use the path option only if the site owner prefers it.
 - For a site without its own domain, such as `you.github.io`, see
@@ -203,8 +203,10 @@ Write the questions in the site owner's language. Send them all in a single mess
 Skip any question that step 1 already answered. For other choices, use the defaults in step 4, and include them in
 your plan.
 
-For a live website, ask the site owner whether to start with a trial on this computer or with public visitors. If the
-site owner already answered a question, skip it.
+For a live website, ask the site owner where AgentCake runs: on a server (recommended), which receives the visits of
+all the website's visitors, or only on this computer, which records only the visits made on this computer and receives
+none of the website's visits. Leave costs out of this question: your plan in step 4 lists them. If the site owner
+already answered a question, skip it.
 
 Ask only about the details in this table. How you'll do each task, such as adding a DNS record with your browser tool or
 with step-by-step guidance, is part of your plan in step 4, not a question.
@@ -212,8 +214,9 @@ with step-by-step guidance, is part of your plan in step 4, not a question.
 | Detail | Ask about |
 |---|---|
 | Website address | The address of its home page |
-| Visitors | Local or public visitors |
+| Visitors | On a server (recommended), for the visits of all the website's visitors, or only the visits made on this computer |
 | Server | The SSH name of an existing server, or the cloud provider for a new one |
+| Dashboard address | For the subdomain option: whether to open the dashboard at a web address, such as `agentcake.example.com`, with a password. By default, the dashboard opens only on the server, through an SSH tunnel. |
 | DNS provider | The company that manages the domain's DNS |
 | Builder sign-in | Whether the site owner is signed in to the builder in the browser that your tool opens. You can also check this read-only with your browser tool. |
 | Builder account and site | The account name and the site's admin address |
@@ -222,7 +225,7 @@ with step-by-step guidance, is part of your plan in step 4, not a question.
 ## Step 4. Propose a plan
 
 Send the site owner your plan in a single message. Wait for their explicit approval before you make any changes.
-This step applies to every setup option, including a trial on this computer.
+This step applies to every setup option, including this computer.
 
 Write your plan in the site owner's language.
 
@@ -242,6 +245,7 @@ Your plan covers these topics:
 | Commands on this computer | `curl`, `shasum`, `agentcake setup --print --site` |
 | Commands on the server | `ssh <server> docker compose version` |
 | Server name | `<server>` |
+| Dashboard address | Only on the server, through an SSH tunnel (default), or `agentcake.example.com` with a password |
 | Repository and platform project | `OWNER/REPO` and the Vercel project in `.vercel/project.json` |
 | Builder account and site | The account name and the store's admin address, such as `admin.shopify.com/store/STORE` |
 | Environment | `production` |
@@ -262,6 +266,8 @@ If the server doesn't have Docker, include its installation in your plan. For th
 [Docker's installation guide](https://docs.docker.com/engine/install/).
 
 #### Costs
+
+For this computer, leave the Costs row out of your plan: nothing is created and nothing is paid.
 
 List the monthly costs in a table like this one:
 
@@ -298,6 +304,9 @@ the full month for both the server and its disk.
 
 For server and site builder prices, see [Server costs](docs/hosting.md#server-costs) and
 [Platform plans](docs/hosting.md#platform-plans).
+
+The dashboard at a web address adds one DNS record and costs nothing more. For its row, cite
+[What AgentCake costs](docs/hosting.md#what-agentcake-costs).
 
 Prices can differ a lot between regions. Plan the default region, and if another region costs much less, add its price
 to your cost table. The site owner can change the region when they review your plan. Don't ask a separate question
@@ -352,8 +361,6 @@ lists each remaining step and who does it, as step 7 says, without pointing back
 
 Write your updates in the site owner's language.
 
-If AgentCake is already installed on this computer, skip its installation.
-
 For each setup option, this table shows what to do on this computer.
 
 | Setup option | Install on this computer | Start on this computer |
@@ -363,6 +370,15 @@ For each setup option, this table shows what to do on this computer.
 | Subdomain or path, on a site builder | No | No |
 
 By default, the tunnel to the server uses port 7878 on this computer.
+
+If your setup option installs AgentCake on this computer, first look there for an earlier install. If AgentCake is
+already installed, run `agentcake --version`, with `agentcake` written as its full command: the full path of the
+`agentcake` command, or `python3` followed by the full path of `agentcake.pyz`. From here on, `agentcake` in a command
+stands for that full command. If it prints `agentcake 0.6.4`, the version of this guide, skip its installation. If it
+prints an older version, upgrade it instead, as [Upgrade AgentCake](docs/manual-install.md#upgrade-agentcake) says.
+If it prints a newer version, follow the guide of that version instead. If AgentCake isn't installed but its data
+folder is, `~/.cake` or the folder that `CAKE_HOME` names, an earlier install kept it: **ASK** the user, and then copy
+it before AgentCake starts, as step 4 of [Upgrade AgentCake](docs/manual-install.md#upgrade-agentcake) says.
 
 ### Choose how to install on this computer
 
@@ -479,9 +495,13 @@ agentcake start
 ```
 
 It runs AgentCake in the background on 127.0.0.1 (port 7878) and prints the local page's address. If it says that
-AgentCake is already running, run `agentcake status`. Make sure that its `"version"` is `0.6.4`. An older version is an
-earlier install using the same data folder: **ASK** the user before you stop it with `agentcake stop`, then start
-again. Its visits stay, and this version reads them.
+AgentCake is already running, run `agentcake status`. AgentCake's data folder is `~/.cake`, or the folder that
+`CAKE_HOME` names if it is set. If `agentcake status` shows another folder as its `"home"`, another AgentCake answers
+on port 7878, such as a server's through an SSH tunnel: **ASK** the user to close it, and then start AgentCake again.
+If its `"home"` is this data folder, make sure that its `"version"` is `0.6.4`. An older version is an earlier install
+using this data folder: **ASK** the user, and then stop it, copy its data folder, and start AgentCake again, as steps 3, 4
+and 6 of [Upgrade AgentCake](docs/manual-install.md#upgrade-agentcake) say. Its visits stay, and this version reads
+them. If the version is newer, follow the guide of that version instead.
 
 ### Check AgentCake on this computer
 
@@ -697,8 +717,10 @@ On an existing server, check these first:
 
 #### Add the DNS record
 
-Add only the record for the new subdomain. For the record's values, see [SERVER.md, step 2](SERVER.md#2-add-a-dns-record).
-On Cloudflare, set the record's proxy status to **DNS only** (gray cloud).
+Add only the records for the new subdomains: the subdomain that receives visits and, if the site owner chose the
+dashboard at a web address, the dashboard's name, such as `agentcake.example.com`. Both records have the same type and
+value. For the values, see [SERVER.md, step 2](SERVER.md#2-add-a-dns-record). On Cloudflare, set each record's proxy
+status to **DNS only** (gray cloud). A proxy in front of the dashboard's name would see its password and its pages.
 
 List all record types in the provider's zone and check for the exact name before adding a record. If you cannot read
 the zone, stop and ask the site owner.
@@ -750,6 +772,8 @@ To add the record:
 gcloud dns record-sets create cake.example.com. --account=ACCOUNT --project=DNS_PROJECT_ID --zone=ZONE_NAME --type=A --ttl=300 --rrdatas=203.0.113.10
 ```
 
+For the dashboard's name, run the same two commands with that name, such as `agentcake.example.com.`.
+
 For other DNS providers, see [Provider guides](#provider-guides).
 
 A new record can take from a few minutes to a few hours to take effect. Tell the site owner, and continue with the next
@@ -775,6 +799,9 @@ gcloud compute scp agentcake-0.6.4.tar.gz SHA256SUMS agentcake: --account=ACCOUN
 - To unpack the archive, run `ssh <server> tar -xzf agentcake-0.6.4.tar.gz`.
 - To add the subdomain, run
   `ssh <server> "sed -i 's/cake\.example\.com/HOSTNAME/' agentcake-0.6.4/deploy/Caddyfile"` with the approved hostname.
+- For the dashboard at a web address, also add its name and turn on its block. Run
+  `ssh <server> "sed -i -e 's/^#dashboard [^ ]* {/#dashboard DASHBOARD_HOSTNAME {/' -e 's/^#dashboard //' agentcake-0.6.4/deploy/Caddyfile"`
+  with the approved name of the dashboard.
 
 An SSH command starts in the user's home folder on the server. Instead of `cd`, use `-f` with the release folder's
 `docker-compose.yml`.
@@ -792,18 +819,35 @@ commands, see [SERVER.md, step 5](SERVER.md#5-configure-agentcake). Run each of 
 
 - If the website's pages already use a site key, set the same key on the server. For the command, see SERVER.md,
   step 5.
+- For the dashboard at a web address, also run `agentcake config set dashboard_listen 127.0.0.1:7879` and
+  `agentcake config set dashboard_url https://DASHBOARD_HOSTNAME`. Run both before the restart at the end of
+  [SERVER.md, step 5](SERVER.md#5-configure-agentcake).
+- **The site owner types the dashboard password.** They do it after that restart. Never type it, and never ask for it.
+  Give the site owner this command, to run in a terminal app, such as Terminal on a Mac:
+  `ssh -t <server> docker compose -f agentcake-0.6.4/docker-compose.yml exec agentcake python3 -I -m agentcake dashboard password`.
+  On a new server, add `sudo` before `docker`. On a Google Cloud server that you created, the command is
+  `gcloud compute ssh agentcake --account=ACCOUNT --project=PROJECT_ID --zone=ZONE --tunnel-through-iap --command="sudo docker compose -f agentcake-0.6.4/docker-compose.yml exec agentcake python3 -I -m agentcake dashboard password" -- -t`.
+  The command reads the password only from a terminal. It doesn't work in a coding tool's prompt, such as a line that
+  starts with `!` in Claude Code. It asks for the password twice and shows nothing.
+- Tell the site owner the password's rules. The password needs at least 15 characters. It can't contain `agentcake`,
+  the site's domain or the dashboard's name, and it can't be one character repeated. Use a password that isn't used
+  anywhere else.
 - On an existing server, ask the site owner before using `sudo` if the SSH user can't run `docker`.
 
-To check the DNS record, run `dig +short A HOSTNAME` with the approved hostname. Wait until the command
-prints the server's IPv4 address.
+To check the DNS records, run `dig +short A HOSTNAME` with the approved hostname. Wait until the command
+prints the server's IPv4 address. With the dashboard at a web address, also run `dig +short A DASHBOARD_HOSTNAME`.
+Wait until it prints the same address.
 
 To send a test visit, run `agentcake ping` on the server. AgentCake never counts a test visit as a real visit.
 
 Run `agentcake doctor` on the server. For details, see [SERVER.md, step 6](SERVER.md#6-run-doctor).
 
+With the dashboard at a web address, run doctor after the site owner sets the password. Until then, doctor's Password
+line says FAIL.
+
 **Check:** no line says FAIL.
 
-The DNS and certificate checks pass only after the record points to the server.
+The DNS and certificate checks pass only after the records point to the server.
 
 ### Connect the website
 
@@ -811,6 +855,10 @@ The DNS and certificate checks pass only after the record points to the server.
 make any changes.**
 
 Use the site owner's language in your updates.
+
+On WordPress, the plugin adds a script tag of its own, without `data-consent`. This applies to both ways below. If
+the website asks visitors for consent, turn off the plugin's **cake.js line** before its settings are first saved,
+and add the tag that `agentcake snippet` prints, with `data-consent="required"`, to the theme's header.
 
 #### On a site builder
 
@@ -827,7 +875,8 @@ On sites with a consent banner, add `data-consent="required"` to the script tag.
 nothing. For details, see [Consent](PRIVACY.md#consent). If the builder can't run code when the visitor agrees, ask the
 site owner how to continue.
 
-If the code field already has code, add the script tag on a new line at the end. The existing code stays as it is.
+If the code field already has an AgentCake script tag, change that tag instead of adding another. Otherwise, if it
+has other code, add the script tag on a new line at the end. The existing code stays as it is.
 
 Before saving or publishing, ask whether other unpublished changes would go live too. If any would go live, stop and
 ask the site owner.
@@ -839,24 +888,23 @@ If you have no browser tool, send the script tag to the site owner, with the ste
 
 #### With the website's code
 
-For the subdomain option, copy these settings from the server to this computer. To see the server's values, run
-`agentcake config get` on the server. For example:
-
-- Run `agentcake config set site_key` with the server's key.
-
-```sh
-agentcake config set public_url https://cake.example.com
-```
+If AgentCake runs on a server, first copy the server's settings to AgentCake on this computer. This way, the steps
+below connect your website to the server. The visits that AgentCake recorded on this computer before stay on it. To
+see the server's settings, run `agentcake config get` on the server. Then, on this computer, run
+`agentcake config set site_key` followed by the server's site key. Set the server's `path_prefix` the same way, and
+for the subdomain option its `public_url` too. With the path option, leave `public_url` empty. If this computer has
+one from before, run `agentcake config set public_url ""`. Copy only these settings: the server's other settings,
+such as `public_listen`, are for the server. If this computer runs macOS or Linux and has a `public_listen` from
+before, run `agentcake stop`, and then `agentcake config set public_listen ""`. These commands show example values.
+The second one is for the subdomain option only:
 
 ```sh
 agentcake config set path_prefix /cake
 ```
 
 ```sh
-agentcake config set site_domain example.com
+agentcake config set public_url https://cake.example.com
 ```
-
-For the path option, copy `site_key`, `public_listen`, and `path_prefix` from the server. Leave `public_url` empty.
 
 In the website's code folder, run this command:
 
@@ -870,18 +918,25 @@ If a file already has changes, ask the site owner before editing it. Other code,
 unchanged. The only packages to install are the ones that setup prints. To commit and push, see
 [Deploy the website](#deploy-the-website).
 
-- **site_domain**: Use the website's domain from step 1 or step 3.
+- **site_domain**: Use the website's domain from step 1 or step 3. If setup printed another domain or a placeholder,
+  save the website's, and run setup again: on WordPress, the plugin's address is made from it.
 - **Secret file**: The site owner adds the secret to a file that `git check-ignore` reports as ignored. Keep this file
   outside all published folders, including `public/`.
 - **Consent**: If the website asks visitors for consent, add `data-consent="required"` to the script tag. Call
   `window.cake.start()` when the visitor agrees and `window.cake.stop()` when they refuse. Until then the script does
   nothing, and `agentcake doctor --url` still finds the script tag. To learn how, see [Consent](PRIVACY.md#consent).
+  On WordPress, first turn off the plugin's **cake.js line**, as the start of this section says.
 - **Signed-in visitors**, only if the user asks: where the site's sign-in succeeds, add
   `window.cake.identify(<the site's own ID for the visitor>)`, and where it signs out, `window.cake.reset()`. Use an ID
   that is hard to guess, never an e-mail address or a number that counts up: the browser sends only a hash of it
   ([`PRIVACY.md`](PRIVACY.md), "Counting a signed-in visitor once").
 
-If AgentCake runs on this computer, check the website with `agentcake doctor`:
+If AgentCake runs on a server, the middleware needs the server's secret: the value that `agentcake secret print`
+prints on the server. On WordPress, put it in the `define` line that setup prints for `wp-config.php`, or in the
+environment variable `CAKE_SERVER_TIMING_SECRET` with no such line left: the plugin reads the `define` first. Other
+frameworks read it from that environment variable. Never commit the secret.
+
+Check the website with `agentcake doctor`, as step 4 of the output says:
 
 - **site_url**: start the site the way it runs on this computer (its dev server, for example) and save the address of
   one of its pages, with the dev server's own port, so that doctor opens it as a browser does and checks the page
@@ -891,15 +946,20 @@ If AgentCake runs on this computer, check the website with `agentcake doctor`:
   agentcake config set site_url http://localhost:3000/
   ```
 
-  If the site cannot run here, skip this and say so: doctor then checks the site's files only. If you start the site
+  If the site cannot run here, skip this, say so, and empty any `site_url` saved before with
+  `agentcake config set site_url ""`: doctor then checks the site's files only. If you start the site
   yourself, note its process ID; when you are done, stop only that process (`kill <PID>`), never by port or name:
   other programs on this computer may be the user's. Start it with `&` and print its process ID in the same command,
   such as `npm run dev & echo $!`. If you didn't save the process ID, leave the program running and tell the site
   owner. Don't look for it by port or name, such as with `pgrep` or `lsof`.
 - Run `agentcake doctor` again. A FAIL line names what is missing (the page script, the middleware); fix only that.
 
-If AgentCake runs on a server, skip step 4 of the output. Review your changes to the website's files. Each page must
-load the script tag that `agentcake snippet` prints on the server.
+If AgentCake runs on a server, the first five lines of step 4's `agentcake doctor`, down to "Replay storage", and its
+"Free disk space" line say SKIP: the server runs those checks. The lines under "Your own website" check the website.
+If the page's response has a token made with the server's secret, the token line there says SKIP too, because only
+the server can check that token. After the change is published, check a page of the website with
+`agentcake doctor --url https://www.example.com/` on this computer and on the server. On this computer, the token
+line says FAIL when the middleware's token is missing. The server checks the token itself.
 
 #### Set the variables
 
@@ -974,7 +1034,7 @@ or run the platform's deploy command.
   you push.
 - If any outgoing commit is outside this installation, ask the site owner before pushing.
 - To push, run `git push origin HEAD:<branch>`.
-- For a trial on this computer, deploy the website's changes only after AgentCake runs on a server.
+- If AgentCake runs only on this computer, deploy the website's changes only after it runs on a server.
 
 Open the live website after the deployment. If the live site breaks, use the rollback in your approved plan. Check the
 restored site and report the result to the site owner.
@@ -1082,6 +1142,9 @@ Tell the user, in their language:
 
    On this computer, `agentcake setup --print` shows the local page's address. For a server, the local page opens
    through an SSH tunnel. For details, see [SERVER.md, step 8](SERVER.md#8-open-the-dashboard).
+
+   With the dashboard at a web address, give its address, such as `https://agentcake.example.com`. The site owner logs
+   in there with their password. The tunnel still opens the dashboard too.
 6. To open the tunnel, run a command such as `ssh -N -L 127.0.0.1:7878:127.0.0.1:7878 <server>`. On an existing server,
    `<server>` is the SSH name that the site owner gave you. With the tunnel open, the local page is at
    `http://127.0.0.1:7878/`. For a Google Cloud server that you created, the command is:
@@ -1091,18 +1154,18 @@ Tell the user, in their language:
    ```
 
    If another program uses port 7878 on this computer, the tunnel needs another local port. For the steps, see
-   [The dashboard](SERVER.md#the-dashboard-127001-only-through-a-tunnel).
-7. **Registering is theirs to do.** The first time they open the local page, AgentCake asks them to register: e-mail
-   address required, company optional, sent to Tartini AI only when they press "Register and continue"
-   ([`PRIVACY.md`](PRIVACY.md)). Give them the page's address and nothing more: never fill in their e-mail address,
-   never press "Register and continue" for them, and do not open the page in a browser yourself to do it. The page
-   script, collecting visits and the command line work without registering. After they register, the local page shows
-   how to connect their website until the website sends its first visit.
+   [On the server only](SERVER.md#on-the-server-only-default).
+7. **Registering is theirs to do.** The first time they open the dashboard, on the local page or at its web address,
+   AgentCake asks them to register: e-mail address required, company optional, sent to Tartini AI only when they press
+   "Register and continue" ([`PRIVACY.md`](PRIVACY.md)). Give them the page's address and nothing more: never fill in
+   their e-mail address, never press "Register and continue" for them, and do not open the page in a browser yourself to
+   do it. The page script, collecting visits and the command line work without registering. After they register, the
+   local page shows how to connect their website until the website sends its first visit.
 8. A list of the files that you changed
 9. The folder with the release files
 10. Remaining steps
 
-    For a trial on this computer, deploy the website's changes only after AgentCake runs on a server.
+    If AgentCake runs only on this computer, deploy the website's changes only after it runs on a server.
 11. Session recording in the privacy notice
 
     For a template, see [`docs/privacy-notice-template.md`](docs/privacy-notice-template.md).

@@ -143,6 +143,17 @@ class CommunityDocuments(unittest.TestCase):
             self.assertTrue(url.endswith(".md"), url)
             self.assertTrue(os.path.isfile(os.path.join(ROOT, url[len(raw):])), url)
 
+    def test_llms_txt_lists_the_agents_page_and_the_comparison(self):
+        """A coding agent reading llms.txt finds every agent and bot AgentCake names (docs/agents.md) and how AgentCake
+        compares with other tools (docs/compare.md) among the docs, at this release's tag."""
+        raw = f"https://raw.githubusercontent.com/{self.repository}/{self.tag}/"
+        lines = read(LLMS_TXT).splitlines()
+        docs = lines[lines.index("## Docs") + 1:]
+        docs = docs[:next(number for number, line in enumerate(docs) if line.startswith("## "))]
+        docs = [match.group(1) for match in map(LLMS_LINK.match, docs) if match]
+        for page in ("docs/agents.md", "docs/compare.md"):
+            self.assertIn(raw + page, docs, page)
+
     def test_contributing_and_the_pr_template_ask_for_eval_results_as_readme_does(self):
         """README's rule for a change to the rules or the model, before and after `agentcake eval` and no more humans
         classified as agents, is the contribution guide's and the pull request template's too."""

@@ -15,7 +15,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if ROOT not in sys.path:
     sys.path.insert(0, ROOT)  # run as a script under python3 -I, the repository root is not on sys.path
 
-from tools.code_checks import folder_argument, limits  # noqa: E402
+from tools.code_checks import folder_argument, limits, repository_path  # noqa: E402
 
 
 def settings():
@@ -23,13 +23,12 @@ def settings():
 
 
 def source_files(root, rules):
-    """Paths relative to root of the files the limit applies to."""
+    """Paths relative to root, with / (repository_path), of the files the limit applies to."""
     for folder, dirs, files in os.walk(root):
-        rel_folder = os.path.relpath(folder, root)
         dirs[:] = sorted(d for d in dirs if d not in rules["skip_dir_names"]
-                         and os.path.normpath(os.path.join(rel_folder, d)) not in rules["exempt"])
+                         and repository_path(os.path.join(folder, d), root) not in rules["exempt"])
         for name in sorted(files):
-            rel = os.path.normpath(os.path.join(rel_folder, name))
+            rel = repository_path(os.path.join(folder, name), root)
             if name.endswith(tuple(rules["suffixes"])) and rel not in rules["exempt"]:
                 yield rel
 
@@ -39,7 +38,7 @@ def oversized(root, rules=None):
     rules = rules or settings()
     found = []
     for rel in source_files(root, rules):
-        with open(os.path.join(root, rel), encoding="utf-8", errors="replace") as f:
+        with open(os.path.join(root, *rel.split("/")), encoding="utf-8", errors="replace") as f:
             lines = sum(1 for _ in f)
         if lines > rules["max_lines"]:
             found.append((rel, lines))

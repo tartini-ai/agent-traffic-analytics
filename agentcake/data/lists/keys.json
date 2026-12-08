@@ -91,6 +91,20 @@
     "kid": "Y2E07SuRpO3N584OvGCKax2BcpSkOppoolCXwPGEG3Q"
    }
   ],
+  "shap-user.parallel.ai": [
+   {
+    "kty": "OKP",
+    "crv": "Ed25519",
+    "x": "x_gQl0oFhGHOy7yMocVHBGPYm5SW0ZOfpV6_QNOrrFw",
+    "kid": "9kBKG6CAwGclu7-NuEWz99RHbeGBntAxP_M_XXzGHcA"
+   },
+   {
+    "kty": "OKP",
+    "crv": "Ed25519",
+    "x": "nAVXgP7w9zKGPK6SDsf1bGxRgESEFKsESf_J16SUBFg",
+    "kid": "FWZGVYQijQwFWV_SbrP8ln24S_KTNmqnmhZA6Na6hr0"
+   }
+  ],
   "web-bot-auth.cloudflare-browser-rendering-085.workers.dev": [
    {
     "kty": "OKP",
@@ -166,6 +180,18 @@
     "signature-input": "sig1=(\"@authority\";req);alg=\"ed25519\";keyid=\"lY6gMMQSDCJr0sogJPKZiBjW7oy0wA7OEjYboFIcN4U\";nonce=\"hgJV-zOVWKPjSAmZNv9AUDt2kY9KR7YCPqUIjuxfhYd_T8GbiYPv_WEAOnetquMBPCutqzru1CQQljMrLVceQg\";tag=\"http-message-signatures-directory\";created=1796175981;expires=1796179881, sig2=(\"@authority\";req);alg=\"ed25519\";keyid=\"Y2E07SuRpO3N584OvGCKax2BcpSkOppoolCXwPGEG3Q\";nonce=\"WRt5yhem46y91qoferOPDoAZt6Ug3r_LBF9ZmsbEdyZhqG7lCDgZjTQ1utpSKg7CPQQe_x-mzCGqvbNOpKYsLA\";tag=\"http-message-signatures-directory\";created=1796175981;expires=1796179881"
    },
    "body": "{\"keys\":[{\"kty\":\"OKP\",\"crv\":\"Ed25519\",\"kid\":\"lY6gMMQSDCJr0sogJPKZiBjW7oy0wA7OEjYboFIcN4U\",\"x\":\"hjDCRKBv0c66upsJafvAwNBCAU7v6ht0PKCo13OSQu0\"},{\"kty\":\"OKP\",\"crv\":\"Ed25519\",\"kid\":\"Y2E07SuRpO3N584OvGCKax2BcpSkOppoolCXwPGEG3Q\",\"x\":\"90qoc3QWZ29qp9UFIMRIfRW9_g9GZ1UuIa3c4hAH8Js\"}]}"
+  },
+  "shap-user.parallel.ai": {
+   "url": "https://shap-user.parallel.ai/.well-known/http-message-signatures-directory",
+   "fetched_at": "2026-12-06T03:58:34+00:00",
+   "status": 200,
+   "headers": {
+    "content-type": "application/http-message-signatures-directory+json",
+    "content-digest": "sha-256=:BhkLRytL69SiiJbHXdG9wtwNVhdIKq0Txxu7ss4LTlA=:",
+    "signature": "binding0=:7KReDYxHqN5Kw2A38X846m+fB4NFLkIpThcZpYTeIUL2XUw7QEW//KJz5F1R5Pl5GgOGnpA9cxMUNoAVyI/vBw==:, binding1=:SNwBWmnHUKoBcJ/v+uE6WW0xTmZVKzUAsJhK5Avj582Z/ur6t+WR7q05HCp4QjZoCNGEq17B/b7BQIHT6jbyCQ==:",
+    "signature-input": "binding0=(\"@authority\";req \"content-digest\");alg=\"ed25519\";keyid=\"9kBKG6CAwGclu7-NuEWz99RHbeGBntAxP_M_XXzGHcA\";nonce=\"4HVMQ+lUHTNDngM1l6CXR/gKnUlcVUsLl5UkTxOGQOoaBAWkcenR+EuXWpwmmBDXeaJc23Snjqw4ekpP/977KA==\";tag=\"http-message-signatures-directory\";created=1796529514;expires=1796530114, binding1=(\"@authority\";req \"content-digest\");alg=\"ed25519\";keyid=\"FWZGVYQijQwFWV_SbrP8ln24S_KTNmqnmhZA6Na6hr0\";nonce=\"nkzYBkLTpgI0uhjceUwEmaOABi7pnG/aUU7k1+BbrS0WjwAPsmV07HPA3P5KwkcxxbMyhO0qgpZ774AGrHwW2A==\";tag=\"http-message-signatures-directory\";created=1796529514;expires=1796530114"
+   },
+   "body": "{\"keys\":[{\"kty\":\"OKP\",\"crv\":\"Ed25519\",\"x\":\"x_gQl0oFhGHOy7yMocVHBGPYm5SW0ZOfpV6_QNOrrFw\",\"kid\":\"9kBKG6CAwGclu7-NuEWz99RHbeGBntAxP_M_XXzGHcA\"},{\"kty\":\"OKP\",\"crv\":\"Ed25519\",\"x\":\"nAVXgP7w9zKGPK6SDsf1bGxRgESEFKsESf_J16SUBFg\",\"kid\":\"FWZGVYQijQwFWV_SbrP8ln24S_KTNmqnmhZA6Na6hr0\"}]}"
   },
   "web-bot-auth.cloudflare-browser-rendering-085.workers.dev": {
    "url": "https://web-bot-auth.cloudflare-browser-rendering-085.workers.dev/.well-known/http-message-signatures-directory",

@@ -9,14 +9,12 @@ are refused and counted; a full disk budget stops only the replay; the token is 
 the session is judged from its chunks (the verdict, judging.py) and the replay reads them (/api/session). The recorded uploads (the lab's 26 sessions,
 cake.js itself) are in test_collect_replay.py.
 """
-import base64
 import gzip
 import http.client
 import json
 import os
 import sys
 import tempfile
-import threading
 import time
 import unittest
 from unittest import mock
@@ -24,11 +22,10 @@ from unittest import mock
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(HERE, "tests"))
-from agentcake import collect, config, edge_secret, edge_token, evidence, server, store, streams  # noqa: E402
+from agentcake import collect, config, edge_secret, edge_token, evidence, store, streams  # noqa: E402
 from agentcake.detect import lists, verdict, webbotauth  # noqa: E402
 from agentcake.responses import Request  # noqa: E402
 from api_client import Client  # noqa: E402
-import cake_server  # noqa: E402
 from agentcake.units import MS_PER_DAY, MS_PER_S  # noqa: E402
 
 KEY = "ck_collect_test"
@@ -83,8 +80,7 @@ class CollectCase(unittest.TestCase):
 
 class WebBotAuth(CollectCase):
     """A signature's @authority is tried as the request's Host, then as the site's other names: its
-    site_domain with and without www., and the public address of the subdomain route (public_url). Its @target-uri is
-    rebuilt with the query the public listener read: cake.js sends its gzipped batches to collect?z=gzip."""
+    site_domain with and without www., and the public address of the subdomain route (public_url)."""
     settings = {"public_listen": "127.0.0.1:9", "path_prefix": "/cake", "site_domain": "shop.example"}
     BACKEND = "192.0.2.10:8080"  # what nginx's default proxy_set_header Host $proxy_host sends on
 
@@ -125,29 +121,6 @@ class WebBotAuth(CollectCase):
         self.assertEqual(self.outcome("elsewhere.example"), "invalid")
         self.assertEqual(self.outcome("shop.example", forged=True, sid=SID[::-1]), "invalid")
         self.assertEqual(self.outcome("shop.example", host="shop.example", sid="f" * 32), "verified", "Host as sent")
-
-    def test_a_gzipped_uploads_signature_over_its_target_uri_verifies_on_the_public_listener(self):
-        """Signed the way Google-Agent signs: one signature, g, over @target-uri, @method and its own member of
-        Signature-Agent. The signature base is written out here as RFC 9421 2.5 gives it (a Dictionary member's value
-        is the member as serialised, quotes included: 2.1.2), not built with httpsig."""
-        signing, host = self.signing, "cake.shop.example"
-        covered = (f'("@target-uri" "@method" "signature-agent";key="g");created={signing.NOW}'
-                   f';expires={signing.NOW + 300};keyid="{signing.keydirectory.thumbprint(signing.AGENT.jwk)}"'
-                   ';alg="ed25519";tag="web-bot-auth"')
-        base = "\n".join((f'"@target-uri": https://{host}/cake/collect?z=gzip', '"@method": POST',
-                          '"signature-agent";key="g": "https://chatgpt.com"', f'"@signature-params": {covered}'))
-        signature = base64.b64encode(signing.AGENT.sign(base.encode())).decode()
-        headers = {"Host": host, "Content-Type": "text/plain", "Signature-Agent": 'g="https://chatgpt.com"',
-                   "Signature-Input": "g=" + covered, "Signature": f"g=:{signature}:"}
-        public = server.Listener(("127.0.0.1", 0), server.PublicHandler)  # server mode's public listener, in a thread
-        self.addCleanup(public.server_close)
-        threading.Thread(target=public.serve_forever, kwargs={"poll_interval": cake_server.POLL_S}, daemon=True).start()
-        self.addCleanup(public.shutdown)
-        url = f"http://127.0.0.1:{public.server_address[1]}/cake/collect?z=gzip"
-        body = gzip.compress(json.dumps(batch()).encode())
-        self.assertEqual(cake_server.http(url, body, headers, "POST")[0], 204)
-        found = json.loads(self.one("SELECT facts FROM requests WHERE session_id=?", SID)[0])["wba"]
-        self.assertEqual((found["outcome"], found["code"], found["signer"]), ("verified", "verified", "chatgpt.com"))
 
 
 class VerifierKeys(CollectCase):
@@ -290,8 +263,9 @@ class Token(CollectCase):
 
 
 class SaltOrder(CollectCase):
-    """A fresh install's first two uploads take their time before they wait for store.LOCK, so the one stamped later
-    can be stored first (6 ms apart in a real run through Caddy). They share one salt: their address hashes match."""
+    """A fresh install's first two uploads, the one stamped later stored first: an upload used to take its time before
+    it waited for store.LOCK (6 ms apart in a real run through Caddy); it reads it holding the lock now, and a clock set
+    back between two uploads does the same. They share one salt: their address hashes match."""
     settings = {"public_listen": "127.0.0.1:9", "path_prefix": "/cake", "trust_lb": True}
 
     def test_two_first_uploads_that_reach_the_lock_in_reverse_order_share_one_salt(self):

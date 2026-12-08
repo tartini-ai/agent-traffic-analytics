@@ -18,16 +18,16 @@ import sqlite3
 import sys
 import tempfile
 import unittest
-import zoneinfo
 from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from test_visit_join import BS, MINUTE_MS, OTHER_VISITOR, T0, VISITOR, JoinCase, tab  # noqa: E402
 from cake_server import free_port  # noqa: E402
 from web_uploads import KEY  # noqa: E402
-from agentcake import cli, config, paths, store, streams, visit_stats, visit_upgrade, visit_verdict  # noqa: E402
+from agentcake import (cli, config, paths, store, streams, timezone, visit_stats, visit_upgrade,  # noqa: E402
+                       visit_verdict)
 
-UTC = zoneinfo.ZoneInfo("UTC")
+UTC = timezone.chosen({"timezone": timezone.UTC})  # as the settings make it: datetime's own UTC, no database needed
 NOW = T0 + 60 * MINUTE_MS  # an hour after the visits began: all of them in the last 7 days
 GROUPS = visit_stats.GROUPS
 
@@ -75,6 +75,15 @@ class Counts(JoinCase):
             self.assertEqual(found["one_per_tab"][key]["all"], found["across_tabs"][key]["all"], key)
         self.assertEqual(found["across_tabs"]["pages_per_session"]["all"], found["across_tabs"]["page_views"]["all"] / 5)
         self.assertEqual(self.counted()["all"], self.counted()["7d"])
+
+    def test_a_thin_tab_with_a_humans_run_beside_an_agent_tab_counts_as_human_plus_agent(self):
+        """Tabs 0 and 1 are one session (20 minutes apart): merged as visit_verdict.merge reads its tabs."""
+        self.con.execute("UPDATE sessions SET verdict_class='not_sure', verdict_detail=? WHERE id=?",
+                         ('{"human_run": true}', tab(0)))
+        self.con.execute("UPDATE sessions SET verdict_class='agent', verdict_detail=NULL WHERE id=?", (tab(1),))
+        self.con.commit()
+        across = self.counted()["all"]["across_tabs"]["sessions"]
+        self.assertEqual((across["agent"], across["agent_only"], across["human_agent"]), (1, 0, 1))
 
     def test_an_older_database_counts_as_its_upgrade_makes_it(self):
         expected = self.counted()

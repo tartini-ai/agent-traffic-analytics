@@ -42,6 +42,7 @@ README_ZH = os.path.join(ROOT, "docs", "locales", "zh-CN", "README.md")
 AGENTS_MD = os.path.join(ROOT, "AGENTS.md")
 CLAUDE_MD = os.path.join(ROOT, "CLAUDE.md")
 SHOWN_TO_AGENTS = (INSTALL_MD, README_MD, README_ZH, AGENTS_MD)
+DASHBOARD_PORT = "7879"  # dashboard_listen's port in SERVER.md and deploy/Caddyfile (option A)
 # Each README, the heading of its Install section, and whether its sentences are Chinese.
 READMES = ((README_MD, "Install", False), (README_ZH, "安装", True))
 
@@ -61,7 +62,8 @@ LINK_ADDRESS = re.compile(r"\]\((https?://[^)\s]+)\)")  # a Markdown link's or p
 WRITTEN_URL = re.compile(r"https?://[^\s`<>\"]+")
 INLINE_COMMAND = re.compile(r"`(agentcake (?:--)?[a-z][^`]*)`")
 # A release file or folder: agentcake- and a version, or agentcake. and an extension (agentcake-web names a resource)
-RELEASE_NAME = re.compile(r"\bagentcake(?:-\d[\w.+-]*|\.[a-z][\w.]*)")
+# A release file's name, such as agentcake.pyz, but not the dashboard's example host name, agentcake.example.com.
+RELEASE_NAME = re.compile(r"\bagentcake(?:-\d[\w.+-]*|\.(?!example\.)[a-z][\w.]*)")
 
 
 def code_blocks(markdown):
@@ -283,7 +285,8 @@ class InstallDocuments(unittest.TestCase):
             home = tempfile.mkdtemp(prefix="agentcake-install-md-")
             self.addCleanup(shutil.rmtree, home, True)
             env = dict(os.environ, CAKE_HOME=home, CAKE_PORT=str(free_port()))
-            done = subprocess.run(AGENTCAKE + words[1:], env=env, cwd=home, capture_output=True, text=True)
+            done = subprocess.run(AGENTCAKE + words[1:], env=env, cwd=home, capture_output=True, text=True,
+                                  encoding="utf-8")
             self.assertNotEqual(done.returncode, EXIT_USAGE, f"{block[0]}: {done.stdout}{done.stderr}")
             self.assertNotIn("Traceback", done.stderr, block[0])
 
@@ -311,7 +314,8 @@ class InstallDocuments(unittest.TestCase):
 
     def test_the_local_page_is_on_the_default_port(self):
         for path in SHOWN_TO_AGENTS:
-            ports = set(re.findall(r"127\.0\.0\.1:(\d+)", read(path)))
+            # The dashboard listener's port is not the local page's, wherever a document names it.
+            ports = set(re.findall(r"127\.0\.0\.1:(\d+)", read(path))) - {DASHBOARD_PORT}
             self.assertEqual(ports, {str(config.DEFAULTS["port"])}, path)
 
     # ---------------------------------------------------------------------------------------- what the agent says

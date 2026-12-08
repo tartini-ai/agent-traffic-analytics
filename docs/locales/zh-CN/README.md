@@ -141,9 +141,10 @@ HUMAN Security 发现，[来自 AI agent 和 agentic 浏览器的流量同比增
 
 - 智能体将推荐部署方式，并列出[各项月费和总费用](../../hosting.md)。AgentCake 是免费的，但公开网站需要服务器来记录访问。
 - 批准后，智能体会安装、连接网站并运行 `agentcake doctor`。也可创建服务器、加 DNS 记录。你负责登录、注册、付款和接受条款。
-- 若要仅在电脑上试用，请在编程智能体询问运行位置时选择你的电脑。此时，AgentCake 只记录这台电脑上的访问。
+- 编程智能体询问运行位置时，会推荐服务器：装在服务器上，可以收到你网站所有访客的信息。如果选择你的电脑，AgentCake 只记录这台电脑上的访问，收不到你网站访客的任何数据。
 - 需要 macOS 或 Linux，并安装 Python 3.11 或更高版本，或者安装 uv。
-  安装后，打开 http://127.0.0.1:7878/ 即可注册并查看仪表板。如果 AgentCake 安装在服务器上，请先通过 SSH 隧道连接到服务器。
+  安装后，打开 http://127.0.0.1:7878/ 即可注册并查看仪表板。如果 AgentCake 安装在服务器上，请先通过 SSH 隧道连接到服务器。也可以用你自己的网址打开服务器上的仪表板，需要输入密码。
+- 想不借助编程智能体、自己安装 AgentCake，请参阅[手动安装说明](manual-install.md)。在服务器上安装，请参阅 [AgentCake on a server](../../../SERVER.md)（英文）。
 
 ## 分类方式
 
@@ -230,6 +231,15 @@ AgentCake 在你的电脑或服务器上根据四类线索判断谁在操作。
 <summary>页面浏览怎么算？</summary>
 
 如果会话中有 agent 活动（包括 Human + agent 会话），其中所有的页面浏览都算作 Agent 页面浏览。如果会话是 Human 会话，其中所有的页面浏览都算作 Human 页面浏览。
+
+</details>
+
+<details>
+<summary>订单怎么算？</summary>
+
+先在 Settings 的 Your shop 中填写订单确认页的路径，例如 `/checkout/success`。会话每打开一个新地址的订单确认页（例如 `/checkout/success?order=1042`），AgentCake 就算一笔订单。刷新页面不会重复计算。如果每笔订单的确认页地址都一样，每个会话最多算一笔订单。
+
+如果会话中有 agent 活动（包括 Human + agent 会话），其中的订单都算作 Agent 订单。Script bot 会话不计入。AgentCake 不显示订单金额。
 
 </details>
 

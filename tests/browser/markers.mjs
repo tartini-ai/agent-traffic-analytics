@@ -8,11 +8,13 @@
 //             "working" tag (top, moved to the bottom, hidden), its "needs your input" tag, its Stop button, and a
 //             style sheet left behind; each change's moment on the page's clock (what cake.js must have noted)
 //   none      a plain page with no mark, for a few seconds: cake.js must note nothing
-//   refused   the consent page: accepted, a mark shown, then refused; changes after the refusal must not be sent
+//   refused   the consent page: accepted, a mark shown, refused once the mark's record has reached the collector;
+//             changes after the refusal must not be sent
 //   cost      what cake.js's looks cost, a few seconds on each of: the test site's shop; a page of COST_ELEMENTS elements;
 //             the same page changing every CHURN_MS (the selectors are matched at every look); the same page with
 //             Claude in Chrome's working tag shown (its spots are hit-tested at every look)
 // playwright-core and Chromium are found as drive.mjs finds them.
+import { existsSync, readFileSync } from 'node:fs'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import path from 'node:path'
@@ -35,6 +37,7 @@ const SETTLE_MS = 1500 // after leaving: let the exit uploads land before the co
 const COST_ELEMENTS = 20000
 const COST_STAY_MS = 6000
 const CHURN_MS = 100
+const ARRIVAL_MS = 30000 // the longest wait for a record to reach the collector
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
@@ -56,6 +59,26 @@ async function leave(context, page) {
 }
 
 const clock = (page) => page.evaluate(() => performance.timeOrigin + performance.now())
+
+// Waits until a record for which wanted(record) holds has reached the collector (<out>/collect.ndjson) in a batch of
+// the page at `at`, or ARRIVAL_MS passes; true if it arrived.
+async function arrived(at, wanted) {
+  const file = path.join(out, 'collect.ndjson')
+  const deadline = Date.now() + ARRIVAL_MS
+  while (Date.now() < deadline) {
+    const lines = existsSync(file) ? readFileSync(file, 'utf8').split('\n') : []
+    for (const line of lines) {
+      let batch, where
+      try { // a line being written, or one that holds no upload
+        batch = JSON.parse(line).batch
+        where = new URL(batch.u).pathname
+      } catch { continue }
+      if (where === at && (batch.x || []).some(wanted)) return true
+    }
+    await sleep(100)
+  }
+  return false
+}
 
 // One change on the page, noted as [marker id, 1 shown or 0 gone, its moment]; marker null: no record expected.
 async function change(page, log, marker, on, fn, ...fnArgs) {
@@ -105,7 +128,13 @@ async function refused(browser) {
     document.body.appendChild(Object.assign(document.createElement('button'), { id }))
     return performance.timeOrigin + performance.now()
   }
-  await change(page, log, 'comet.overlay', 1, add, 'pplx-agent-overlay-stop-button')
+  // The refusal comes once the change's record has reached the collector: when it goes (the next look, then cake.js's
+  // next upload, every 2 s) is no fixed time, and a fixed pause is what a slow machine outruns. Its record is a look
+  // after the change (0.1 ms rounding, as the check allows), not one a run before this left in a kept out folder.
+  const changed = await page.evaluate(add, ['pplx-agent-overlay-stop-button'])
+  log.changes.push({ marker: 'comet.overlay', on: 1, t: changed })
+  await arrived('/pages/consent.html',
+    (r) => r.ty === 'marker' && r.m === 'comet.overlay' && r.on === 1 && r.t >= changed - 1)
   log.refused = await page.evaluate(() => {
     document.getElementById('reject').click()
     return performance.timeOrigin + performance.now()

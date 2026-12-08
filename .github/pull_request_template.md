@@ -8,7 +8,7 @@ the local pages, the server middleware or the documents. -->
 - [ ] A test that fails without this change
 - [ ] For rule or model changes, include `agentcake eval` results from before and after the change. Your change must
       not misclassify more humans as agents.
-- [ ] `python3 -I -m unittest discover -s tests -v` passes
+- [ ] `CAKE_HOME="$(mktemp -d)" python3 -I -X warn_default_encoding -W default -W error::EncodingWarning -m unittest discover -s tests -v` passes
 - [ ] `python3 tools/check_hardcode.py`, `python3 tools/check_imports.py` and `python3 tools/check_size.py` report 0
 - [ ] A change to the local pages follows `DESIGN.md` and passes `npm run check:ui`, `npm run build`
       and `npm run visual` (with the new baseline when the change is intended)

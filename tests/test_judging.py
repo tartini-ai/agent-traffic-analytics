@@ -319,6 +319,8 @@ JUDGE_SUPPORT = {
     "datafiles": "the loader of the data files, which the fingerprint holds themselves (data/)",
     "downloads": "the lists' downloads for `agentcake lists update` (detect/lists_build.py); judging downloads nothing",
     "edge_token": "a log line's request path, read as the middleware reads it, for log import; judging reads none",
+    "files": "the lists' folders, moved and removed for `agentcake lists update` (detect/lists_build.py); judging "
+             "moves none",
     "geoip": "address_check.current() only, the dashboard's and doctor's warning; judging calls check()",
     "paths": "where the package and its data folder are",
     "session_replay": "the session's stored rrweb events, read",

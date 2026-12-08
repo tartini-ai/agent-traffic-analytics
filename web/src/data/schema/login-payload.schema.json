@@ -1,0 +1,12 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "login-payload.schema.json",
+  "title": "LoginPayload",
+  "description": "The body of POST /api/login (Content-Type: application/json), sent from the dashboard's own page: the dashboard password as typed. AgentCake compares it after Unicode NFKC normalization.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["password"],
+  "properties": {
+    "password": { "type": "string", "minLength": 1 }
+  }
+}

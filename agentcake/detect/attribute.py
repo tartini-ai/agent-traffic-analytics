@@ -54,8 +54,9 @@ automation in that browser.
     unexplained(hits, identity) -> the hits without the rules the declared browser matches by design
     class_evidence(identity) -> the kinds of evidence the name and verification layers give the class
     row_of(named, identity, browsers, lists_) -> the Agent row of the name the class rests on, else the browser's
-    env_reasons(hits, browsers, naming=None) -> the environment layer's reasons, a browser's own product rule in no
-                       side's tone, a tool's defaults only when they gave the name
+    env_reasons(hits, neutral, naming=None) -> the environment layer's reasons, those of neutral (a browser's own
+                       product rule, a soft trace only seen) in no side's tone, a tool's defaults only when they gave
+                       the name
 
 identity: verdict_identity.Identity; traces: the environment hits the class rests on (hard product and extension hits,
 soft hits that counted) and the name-only hits (level 6, which the class does not rest on); automation: the hard
@@ -156,11 +157,13 @@ def row_of(named, identity, browsers, lists_):
     return (shown or {}).get("row")
 
 
-def env_reasons(hits, browsers, naming=None):
-    """The environment layer's reasons: a browser's own product rule says where the page is open, for neither side; a
-    tool's defaults (a weak hit that names a tool) say something only when they gave the verdict its name (naming)."""
+def env_reasons(hits, neutral, naming=None):
+    """The environment layer's reasons. A hit in neutral says something for neither side: a browser's own product rule
+    says where the page is open, and a soft trace that does not count beside evidence that does was only seen
+    (verdict.py). A tool's defaults (a weak hit that names a tool) say something only when they gave the verdict its
+    name (naming)."""
     named_by_default = naming is not None and naming.method == TOOL_DEFAULT
-    return [dict(env_reason(hit), tone=NO_TONE) if hit in browsers else env_reason(hit) for hit in hits
+    return [dict(env_reason(hit), tone=NO_TONE) if hit in neutral else env_reason(hit) for hit in hits
             if not (hit.strength == WEAK and hit.names) or (named_by_default and hit.names == naming.entry["id"])]
 
 

@@ -60,7 +60,7 @@ test("all four layers are shown, and the layer that is off shows the reason cake
   } finally { await tab.close() }
 })
 
-test("the verdict and each layer that judged say how sure cake is, bold on the highlighter; thin evidence is marked", async () => {
+test("the verdict and each layer that judged say how sure cake is, bold on the highlighter; thin evidence is marked, with no percent", async () => {
   const d = sessionSample(MIXED), tab = await open(MIXED)
   try {
     const verdict = tab.page.locator("h1").locator("xpath=..").locator('[data-slot="badge"]').first()
@@ -72,10 +72,10 @@ test("the verdict and each layer that judged say how sure cake is, bold on the h
       else assert.ok(badge.endsWith(`· ${layer.percent}%`), `${layer.layer}: ${badge}`)
     }
   } finally { await tab.close() }
-  const thin = await open(MIXED, { ...d, session: { ...d.session, verdict: "human", evidence: "thin", agent_turns: null, agent: null, certainty: null }, percent: 55 })
+  const thin = await open(MIXED, { ...d, session: { ...d.session, verdict: "human", evidence: "thin", agent_turns: null, agent: null, certainty: null }, percent: null })
   try {
     const badges = thin.page.locator("h1").locator("xpath=..").locator('[data-slot="badge"]')
-    assert.equal((await badges.first().innerText()).replace(/\s+/g, " "), "Human · 55%")
+    assert.equal((await badges.first().innerText()).replace(/\s+/g, " ").trim(), "Human")
     assert.equal((await badges.nth(1).innerText()).trim(), "Limited evidence")
   } finally { await thin.close() }
 })

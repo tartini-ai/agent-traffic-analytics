@@ -1,18 +1,18 @@
-// Dashboard (DESIGN.md §1.1), in three parts with one heading level. Key metrics: the Agent block first, then the counts
-// by importance, each card named by what it counts: sessions, visitors, page views, active time spent and pages per
-// session, in total and by verdict. Deep dive, its cards straight under its heading and named by their content as
-// PostHog's and Clarity's dashboards: Top agents, Trends, Paths, Path funnel, Sources, Devices and Geography, each
-// as wide as the cards above. Reference last (the session list is Session replay's). What a number or a chart means is
-// behind its information icon (Clarity's own words where Clarity defines it). The disk shows only as a warning, from the
-// budget's warning share on or while new replays stop. One AgentCake is one project, its website: no source filter.
-// Until the first session it shows how to connect the website, the home page's onboarding (as PostHog 1.0's dashboard
-// showed its setup over the page until the first event); while the only sessions are an earlier AgentCake's demo shop's,
-// it says the website isn't connected and links to the four steps. On a server whose latest sessions came from a CDN's
-// IP addresses (address_check), a warning says the address read is the CDN's. After an upgrade from a version before
-// 0.6.2, a note above them says how far the tabs that version recorded are joined into sessions (visit_upgrade). Data:
-// /api/setup (is anything recorded, by the website, and was there ever an Agent session), then /api/overview and
-// /api/web (visitors, active time spent, the Paths, Sources, Devices and Geography tables) filtered by date range
-// (kept in the URL, like PostHog 1.0's filters).
+// Dashboard (DESIGN.md §1.1), in three parts with one heading level. Key metrics: the Agent block first, then the
+// counts by importance, each card named by what it counts: sessions, visitors, page views, active time spent and pages
+// per session, in total and by verdict. Deep dive, its cards straight under its heading and named by their content as
+// PostHog's and Clarity's dashboards: Top agents, Trends, Paths, Path funnel, the shop's Orders, Shop funnel and Where
+// agents get stuck (/api/orders), Sources, Devices and Geography, each as wide as the cards above. Reference last (the
+// session list is Session replay's). What a number or a chart means is behind its information icon (Clarity's own words
+// where Clarity defines it). The disk shows only as a warning, from the budget's warning share on or while new replays
+// stop. One AgentCake is one project, its website: no source filter. Until the first session it shows how to connect
+// the website, the home page's onboarding (as PostHog 1.0's dashboard showed its setup over the page until the first
+// event); while the only sessions are an earlier AgentCake's demo shop's, it says the website isn't connected and links
+// to the four steps. On a server whose latest sessions came from a CDN's IP addresses (address_check), a warning says
+// the address read is the CDN's. After an upgrade from a version before 0.6.2, a note above them says how far the tabs
+// that version recorded are joined into sessions (visit_upgrade). Data: /api/setup (is anything recorded, by the
+// website, and was there ever an Agent session), then /api/overview and /api/web (visitors, active time spent, the
+// Paths, Sources, Devices and Geography tables) filtered by date range (kept in the URL, like PostHog 1.0's filters).
 import { useState } from "react"
 import { Activity, FileText, Files, Network, Plug, Timer, UsersRound } from "lucide-react"
 import { Link, useSearchParams } from "react-router"
@@ -39,6 +39,7 @@ import { cn } from "@/lib/utils"
 import { CLARITY, RANGES, WORDS, metricName } from "@/lib/words"
 import { Onboarding } from "@/pages/home"
 import { DashboardFunnel } from "@/pages/dashboard-funnel"
+import { DashboardOrders } from "@/pages/dashboard-orders"
 
 /** The text colour of each verdict's icon on the number cards: the colour its badge's word has. */
 const VERDICT_TONE: Record<Verdict, string> = { human: "text-human-foreground", agent: "text-agent-foreground", bot: "text-unsure-foreground" }
@@ -121,6 +122,7 @@ function DashboardBody({ o, web, range, agentEver, demoOnly }: {
         <TrendsChart trends={web.trends} timeZone={web.time_zone} />
         <PathsTable paths={web.paths} shown={web.shown} range={range} />
         <DashboardFunnel range={range} />
+        <DashboardOrders range={range} />
         <WebStatsTable title={WORDS.web.titles.sources} icon={TABLE_ICONS.sources} help={WORDS.about.sources} table={web.tables.sources} shown={web.shown} place={web.place} range={range} initial="channel" />
         <WebStatsTable title={WORDS.web.titles.devices} icon={TABLE_ICONS.devices} help={WORDS.about.devices} table={web.tables.devices} shown={web.shown} place={web.place} range={range} initial="device_type" />
         <WebStatsTable title={WORDS.web.titles.geography} icon={TABLE_ICONS.geography} help={WORDS.about.geography} table={web.tables.geography} shown={web.shown} place={web.place} range={range} initial="country" />

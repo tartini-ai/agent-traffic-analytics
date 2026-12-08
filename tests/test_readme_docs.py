@@ -13,7 +13,8 @@ page shows the pictures main has between releases; a release names them at its o
 (tools/releasing/readme.py, test_release_readme.py), so its page on PyPI keeps them. For that page README.md also
 names the files it links to by their pages on GitHub at this release's tag; the Chinese README, which only GitHub and
 the release's folder show, links to them by their paths. The Chinese README shows the same pictures, links, commands
-and version as the English one, and each links to the other at the top.
+and version as the English one, a document's Chinese translation where the English one links to the document (the
+manual install guide), and each links to the other at the top.
 test_install_docs.py checks what both READMEs share with INSTALL.md (commands, links, addresses).
 """
 import os
@@ -39,6 +40,8 @@ TWO_WAYS = ("curl", "GitHub CLI")  # the sentence's two ways to read INSTALL.md
 # fails (Codex in a sandbox without network asked only for the guide's text, and the release's files fail alike)
 ASK_FOR_NETWORK = {False: "If the download fails, ask for network access.",
                    True: "如果下载失败，请申请网络访问权限。"}
+# The documents with a Chinese translation that the Chinese README links to where the English README links to them.
+TRANSLATIONS = {"docs/locales/zh-CN/manual-install.md": "docs/manual-install.md"}
 PASTE_INSTRUCTIONS = {
     False: "Copy and paste these instructions into Claude Code or Codex to complete the installation.",
     True: "要完成安装，请将下面的说明复制并粘贴到 Claude Code 或 Codex 的对话框中。",
@@ -64,9 +67,10 @@ def pictures(path, repository):
 
 
 def repository_targets(path, repository):
-    """The files of the repository a document links to, as paths from the repository's root."""
+    """The files of the repository a document links to, as paths from the repository's root ("/" between folders,
+    as the links write them, on Windows too)."""
     found = (local_file(target, path, repository) for target in LINK.findall(read(path)))
-    return {os.path.relpath(local, ROOT) for local in found if local}
+    return {os.path.relpath(local, ROOT).replace(os.sep, "/") for local in found if local}
 
 
 class ReadmeDocuments(unittest.TestCase):
@@ -207,8 +211,9 @@ class ReadmeDocuments(unittest.TestCase):
     def test_the_chinese_readme_shows_what_the_english_one_does(self):
         self.assertEqual({file for _, file in pictures(README_MD, self.repository)},
                          {file for _, file in pictures(README_ZH, self.repository)})
+        in_english = {TRANSLATIONS.get(target, target) for target in repository_targets(README_ZH, self.repository)}
         self.assertEqual(repository_targets(README_MD, self.repository) - {"docs/locales/zh-CN/README.md"},
-                         repository_targets(README_ZH, self.repository) - {"README.md"})
+                         in_english - {"README.md"})
         self.assertEqual(set(documented_commands(self.readme)), set(documented_commands(self.readme_zh)))
         self.assertEqual(set(VERSION.findall(self.readme)), set(VERSION.findall(self.readme_zh)))
         self.assertIn(f"[简体中文](https://github.com/{self.repository}/blob/{self.tag}/docs/locales/zh-CN/README.md)",

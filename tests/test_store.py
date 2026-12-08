@@ -14,6 +14,7 @@ process) is set up by one connection of each process at most, and every connecti
 "database is locked".
 """
 import os
+import re
 import shutil
 import sqlite3
 import subprocess
@@ -49,8 +50,9 @@ con.execute("BEGIN IMMEDIATE")  # the write lock, as a set-up holds it while it 
 print("holding", flush=True)
 then = sys.stdin.readline().strip()
 con.rollback()
-if then == "set up":
-    store.db().close()
+if then == "set up":  # without owning the data folder, as a cake from before owner.lock: this one's set-up owns it
+    store._set_up(con)
+    con.close()
 print("done", flush=True)
 """
 OPENS_THE_DATABASE = """\
@@ -97,7 +99,7 @@ class OtherProcess:
 
     def __init__(self, test, code):
         self.process = subprocess.Popen([sys.executable, "-I", "-c", code, ROOT], stdin=subprocess.PIPE,
-                                        stdout=subprocess.PIPE, text=True)
+                                        stdout=subprocess.PIPE, text=True, encoding="utf-8")
         test.addCleanup(self.end)
 
     def say(self, line):
@@ -181,15 +183,24 @@ class Upgrade(unittest.TestCase):
                 con.close()
 
     def older_database(self, columns, tables=(), version=None, indexes=()):
-        """Today's database without these indexes, columns ({table: names}) and tables, marked with `version`; by
-        default the version a cake without those columns wrote (asserted to be another one)."""
+        """Today's database without these indexes, columns ({table: names}) and tables, and without the triggers that
+        read any of them (a cake without those had none; SQLite drops no column a trigger reads), marked with
+        `version`; by default the version a cake without those columns wrote (asserted to be another one)."""
         if version is None:
             before = {table: tuple(column for column in added if column[0] not in columns.get(table, ()))
                       for table, added in store.ADDED_COLUMNS.items()}
             version = store.schema_version(store.SCHEMA, before)
             self.assertNotEqual(version, store.SCHEMA_VERSION)
         store.db().close()
-        change_file(*[f"DROP INDEX {name}" for name in indexes],
+        names = [*tables, *(name for listed in columns.values() for name in listed)]
+        gone = re.compile(r"\b(?:%s)\b" % "|".join(map(re.escape, names)))
+        con = sqlite3.connect(paths.db_file())
+        try:
+            triggers = [name for name, sql in con.execute("SELECT name, sql FROM sqlite_master WHERE type='trigger'")
+                        if gone.search(sql)]
+        finally:
+            con.close()
+        change_file(*[f"DROP TRIGGER {name}" for name in triggers], *[f"DROP INDEX {name}" for name in indexes],
                     *[f"ALTER TABLE {table} DROP COLUMN {name}" for table, names in columns.items() for name in names],
                     *[f"DROP TABLE {table}" for table in tables], f"PRAGMA user_version = {version}")
 

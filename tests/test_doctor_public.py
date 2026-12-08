@@ -13,25 +13,31 @@ setup fails its own line and says what to change: no DNS record; a record that l
 certificate; an AgentCake without CORS (0.5); Cloudflare's proxy in front of the subdomain (its address in DNS and the
 address AgentCake sees); a Caddyfile that lets a visitor's X-Cake-JA4 through.
 The same-site path (public_url empty): the self-check goes through https://example.com/cake/collect, and
-what sits in front is named by the headers it adds: CloudFront removing Accept-Language (change: AllViewer), CloudFront
-refusing the upload with 403 (change: Allowed HTTP methods; another front's 403 keeps the path rule change), nginx
-replacing Host (change: proxy_set_header Host $host), a Google load balancer passing everything on (all pass).
+what sits in front is named by the headers it adds: CloudFront removing Accept-Language (change: a policy with all
+viewer headers but the X-Cake- ones), CloudFront refusing the upload with 403 (change: Allowed HTTP methods; another
+front's 403 keeps the path rule change), nginx replacing Host (change: proxy_set_header Host $http_host), a Google load
+balancer passing everything on (all pass), the website's own code behind nginx sending each upload on with Go's HTTP
+library (change: that code, not nginx), a relay that answers before it sends the upload on (doctor waits for the
+upload: all pass), one that sends it on with Go's User-Agent and then fails to answer (the changed header, and the
+answer that failed, each on a line of its own), and one whose answer comes with its body cut short (all pass).
 Every self-check is registered on the local listener first, so it never counts as a visit.
 The lines that need no server (the certificate line, the answer after an arrival, the recent visitors) are in
 test_doctor_public_lines.py.
 """
 import os
+import re
 import sys
+import threading
 import unittest
 from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
 sys.path.insert(0, HERE)
-from agentcake import config, doctor, doctor_lines, doctor_public, wording  # noqa: E402
+from agentcake import config, doctor, doctor_lines, doctor_public, doctor_selfcheck, wording  # noqa: E402
 from cake_server import PREFIX, CakeServer, free_port  # noqa: E402
-from doctor_public_fixtures import (CORS_NONE, CORS_PASS, Certificates, Elsewhere, FakeNet, Former,  # noqa: E402
-                                    Front, Platform, cdn_addresses)
+from doctor_public_fixtures import (AFTER_ANSWER, CORS_NONE, CORS_PASS, CUT_BODY, NO_ANSWER,  # noqa: E402
+                                    Certificates, Elsewhere, FakeNet, Former, Front, Platform, cdn_addresses)
 
 SITE_DOMAIN, PUBLIC_HOST = "example.com", "cake.example.com"
 PUBLIC_URL = "https://" + PUBLIC_HOST
@@ -45,7 +51,7 @@ KEYS = ("doctor_public_dns", "doctor_public_cert", "doctor_public_this", "doctor
         "doctor_public_address", "doctor_public_visitors")
 PATH_KEYS = ("doctor_public_upload", "doctor_public_address", "doctor_public_visitors")
 NO_CDN = {"sessions": 0, "cdn": 0, "misconfigured": False}  # the protection net's state in /api/health
-BETWEEN_TWO_SENTENCES = r"[.!?];|;\s+[A-Z]"  # a semicolon between two sentences (not a command's own: "$host;")
+BETWEEN_TWO_SENTENCES = r"[.!?];|;\s+[A-Z]"  # a semicolon between two sentences (not a command's own: "$http_host;")
 CERTIFICATES = None
 
 
@@ -93,13 +99,19 @@ class ServerMode(unittest.TestCase):
         return server.port
 
     def doctor(self, names, servers, **health):
-        """{copy key: (verdict, info)} of doctor's server-mode lines; health: fields added to /api/health's answer."""
+        """{copy key: (verdict, info)} of doctor's server-mode lines, or the list of them when a check found several
+        problems (a line each); health: fields added to /api/health's answer."""
         c = config.load_cfg()
         answer = dict(doctor.reach(c).health or {}, **health)
         lines = doctor_public.public_checks(c, answer, FakeNet(CERTIFICATES.ca, names, servers))
-        by_name = {name: (verdict, info) for name, verdict, info in lines}
-        self.assertEqual(len(by_name), len(lines), lines)
-        return {key: by_name[text(key)] for key in KEYS if text(key) in by_name}
+        by_name, out = {}, {}
+        for name, verdict, info in lines:
+            by_name.setdefault(name, []).append((verdict, info))
+        for key in KEYS:
+            found = by_name.get(text(key), [])
+            if found:
+                out[key] = found[0] if len(found) == 1 else found
+        return out
 
     def assert_passes(self, lines, keys):
         self.assertEqual(sorted(lines), sorted(keys))
@@ -173,14 +185,19 @@ class SubdomainRoute(ServerMode):
         self.assertIn(text("doctor_public_cert_hint", host=PUBLIC_HOST), info)
         self.assertEqual(lines["doctor_public_this"][0], doctor_lines.SKIP)
 
-    def test_an_agentcake_without_cors_fails_the_cors_line(self):
+    def test_an_agentcake_without_cors_warns_of_the_preflight_and_fails_the_upload_answer(self):
+        """An AgentCake older than 0.6 answers no CORS: its upload answer, which browsers then cannot read, fails a
+        line; the preflight, which cake.js does not send, is a WARN of its own."""
         lines = self.through_caddy(caddy(cors=CORS_NONE))
-        verdict, info = lines["doctor_public_cors"]
-        self.assertIs(verdict, False)
-        self.assertIn(text("doctor_public_cors_options", status=404, allow=text("doctor_public_cors_none")), info)
-        self.assertIn(text("doctor_public_cors_upload", allow=text("doctor_public_cors_none")), info)
-        self.assertNotRegex(info, BETWEEN_TWO_SENTENCES)
-        self.assertIn("sends CORS headers from version 0.6.0", info)
+        none = text("doctor_public_cors_none")
+        options, upload = lines["doctor_public_cors"]
+        for (verdict, info), problem, expected in (
+                (options, text("doctor_public_cors_options", status=404, allow=none), doctor_lines.WARN),
+                (upload, text("doctor_public_cors_upload", allow=none), False)):
+            self.assertIs(verdict, expected)
+            self.assertTrue(info.startswith(problem + " "), info)
+            self.assertNotRegex(info, BETWEEN_TWO_SENTENCES)
+        self.assertIn("older than 0.6.0", upload[1])
         self.assertIs(lines["doctor_public_upload"][0], True)
 
     def cloudflare(self, seen):
@@ -231,7 +248,7 @@ class SubdomainRoute(ServerMode):
         self.assertIs(lines["doctor_public_this"][0], True)  # the same site key: only the upload tells
         self.assertEqual(lines["doctor_public_upload"], (False, text(
             "doctor_public_upload_lost", url=f"{PUBLIC_URL}{PREFIX}/collect", status=204, through="",
-            host=PUBLIC_HOST, prefix=PREFIX)))
+            seconds=doctor_public.load("data/doctor.json")["arrival_wait_s"], host=PUBLIC_HOST, prefix=PREFIX)))
 
     def test_trust_lb_off_on_the_subdomain_route_is_a_warning(self):
         self.addCleanup(config.save_user, trust_lb=True)
@@ -307,6 +324,62 @@ class SameSitePath(ServerMode):
                                                  value=f"127.0.0.1:{self.cake.public_port}"),
                                     through=text("doctor_public_through", platforms="nginx"),
                                     fix=text("doctor_public_fix_nginx", prefix=PREFIX, host=SITE_DOMAIN)))
+
+    def test_the_websites_own_code_sending_the_uploads_on_is_what_to_change(self):
+        """Go code of the website's own, behind nginx, makes a request of its own for each upload: Go's User-Agent, the
+        upstream's address as Host, no Accept-Language. nginx passes the User-Agent on, so the line names each change
+        and says to change the code that forwards the uploads; printed, at most 5 sentences and 54 words."""
+        go = Platform(drop=("Accept-Language",), replace={"User-Agent": "Go-http-client/1.1"}, keep_host=False,
+                      client_ip=SERVER_ADDRESS, answer={"Server": "nginx/1.27.3"})
+        verdict, info = self.through(go)["doctor_public_upload"]
+        self.assertIs(verdict, False)
+        changes = [text("doctor_public_removed", header="Accept-Language"),
+                   text("doctor_public_replaced", header="User-Agent", value="Go-http-client/1.1"),
+                   text("doctor_public_replaced", header="Host", value=f"127.0.0.1:{self.cake.public_port}")]
+        self.assertEqual(info, text("doctor_public_upload_changed", changes=" ".join(changes),
+                                    through=text("doctor_public_through", platforms="nginx"),
+                                    fix=text("doctor_public_fix_own_code", prefix=PREFIX, host=SITE_DOMAIN)))
+        printed = text("doctor_line", verdict=text("doctor_fail"), check=text("doctor_public_upload"), info=info)
+        self.assertLessEqual(len(re.findall(r"\.(?:\s|$)", printed)), 5, printed)
+        self.assertLessEqual(len(printed.split()), 54, printed)
+
+    def test_a_relay_that_answers_before_it_sends_the_upload_on_is_waited_for_and_passes(self):
+        """A relay that answers 204 at once and sends the upload on after its response: doctor looks for the upload
+        until data/doctor.json's arrival_wait_s, finds it, and both lines pass. The relay sends it on only once doctor
+        has read cake.db and found the registration alone, so one read could not pass."""
+        release, read = threading.Event(), doctor_selfcheck.arrivals
+
+        def reading(session_id):
+            rows = read(session_id)
+            if len(rows) <= 1:  # the registration alone: now the relay sends the upload on
+                release.set()
+            return rows
+        with mock.patch.object(doctor_selfcheck, "arrivals", reading):
+            lines = self.through(Platform(client_ip=SERVER_ADDRESS, deliver=AFTER_ANSWER, release=release))
+        self.assertIs(lines["doctor_public_upload"][0], True, lines["doctor_public_upload"])
+        self.assertIs(lines["doctor_public_address"][0], True, lines["doctor_public_address"])
+
+    def test_a_relay_that_sends_the_upload_on_and_fails_to_answer_names_the_header_and_the_answer(self):
+        """The upload arrives with Go's User-Agent, and the relay closes the connection without an answer: the
+        arrival's changed header (and the code to change) and the failed answer are each a line of their own."""
+        go = Platform(replace={"User-Agent": "Go-http-client/1.1"}, client_ip=SERVER_ADDRESS, deliver=NO_ANSWER)
+        lines = self.through(go)
+        changed, unanswered = lines["doctor_public_upload"]
+        self.assertEqual(changed, (False, text(
+            "doctor_public_upload_changed", through="", fix=text("doctor_public_fix_own_code", prefix=PREFIX,
+                                                                 host=SITE_DOMAIN),
+            changes=text("doctor_public_replaced", header="User-Agent", value="Go-http-client/1.1"))))
+        before_error = text("doctor_public_upload_unanswered", url=f"{ORIGIN}{PREFIX}/collect", through="",
+                            error="\0").split("\0")[0]
+        self.assertIs(unanswered[0], False)
+        self.assertTrue(unanswered[1].startswith(before_error), unanswered[1])
+        self.assertIs(lines["doctor_public_address"][0], True, lines["doctor_public_address"])
+
+    def test_an_answer_whose_body_is_cut_short_still_has_its_status(self):
+        """The upload arrives, and the relay's answer, 200 with its headers, says ten bytes and sends two: cake.js
+        takes the batch by the status alone, and doctor reads the answer the same way, no failed answer."""
+        lines = self.through(Platform(client_ip=SERVER_ADDRESS, deliver=CUT_BODY))
+        self.assertIs(lines["doctor_public_upload"][0], True, lines["doctor_public_upload"])
 
     def test_a_load_balancer_passing_everything_on_passes_and_is_named(self):
         google = Platform(client_ip=SERVER_ADDRESS, ja4=REAL_JA4, add={"Via": "1.1 google"},

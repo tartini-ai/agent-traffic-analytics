@@ -158,10 +158,14 @@ If the download fails, ask for network access.
 - Tell the agent about your site. It recommends a setup and lists [each monthly cost and the total](https://github.com/tartini-ai/agent-traffic-analytics/blob/v0.6.4/docs/hosting.md).
   AgentCake is free, but a public website needs a server to record its visits.
 - Once you approve, the agent installs AgentCake, connects your site and checks it with `agentcake doctor`. It can also create a server and add a DNS record. You handle sign-in, new accounts, payment, and terms.
-- To try AgentCake without a server, choose your computer when the agent asks where to run it. On your computer,
-  AgentCake records only visits from that computer, such as visits to your local site.
+- When the agent asks where to run AgentCake, it recommends a server, which receives the visits of all your website's
+  visitors. If you choose your computer instead, AgentCake records only the visits made on that computer and receives
+  none of your website's visits.
 - AgentCake runs on macOS and Linux and requires uv or Python 3.11 or later. To register and view your dashboard, open
-  http://127.0.0.1:7878/ in your browser. If AgentCake runs on a server, first open an SSH tunnel to it.
+  http://127.0.0.1:7878/ in your browser. If AgentCake runs on a server, first open an SSH tunnel to it. You can also
+  open a server's dashboard at a web address of your own, with a password.
+- To install AgentCake yourself, without a coding agent, follow the [manual install guide](https://github.com/tartini-ai/agent-traffic-analytics/blob/v0.6.4/docs/manual-install.md).
+  For a server, see [AgentCake on a server](https://github.com/tartini-ai/agent-traffic-analytics/blob/v0.6.4/SERVER.md).
 
 ## How it decides
 
@@ -252,6 +256,15 @@ Visitors are counted once per category within the selected date range.
 <summary>How are page views counted?</summary>
 
 If a session involves agent activity, including Human + agent sessions, all page views count as Agent page views. If the session is a Human session, all page views count as Human page views.
+
+</details>
+
+<details>
+<summary>How are orders counted?</summary>
+
+Enter the path of your order confirmation page in Settings, under Your shop, such as `/checkout/success`. Each time a session opens this page at a new address, such as `/checkout/success?order=1042`, AgentCake counts one order. Reloading the page doesn't count again. If the page's address is the same for every order, each session counts one order at most.
+
+If a session involves agent activity, including Human + agent sessions, its orders count as Agent orders. Script bot sessions aren't counted. AgentCake doesn't show order amounts.
 
 </details>
 

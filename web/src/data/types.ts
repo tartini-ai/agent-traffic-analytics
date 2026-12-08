@@ -82,11 +82,18 @@ export type SessionSummary = {
   /** Set only when its tabs name more than one agent: every agent that acted, one per label, named ones first in the
    *  order of their tabs (agent, agent_label, agent_category and certainty are the first's). */
   agents?: AgentName[]
+  /** Its kept likely intent and what the pages call it (agentcake/visit_intent.py), null while it is not computed yet;
+   *  the samples written before intents were kept have none. */
+  intent?: IntentName | null
 }
 
 /** One tab session of a session on its list row: its tab, when its recording runs and who acted when, on the session's
  *  clock. */
 export type TabTrack = { tab: number; start_ms: number; end_ms: number; segments: Segment[] }
+/** A session's likely intent (agentcake/data/intent.json): the first of these whose rule holds. */
+export type IntentKey = "shopping" | "quick_visit" | "collecting" | "comparing" | "login" | "browsing"
+/** A kept likely intent and what the pages call it. */
+export type IntentName = { key: IntentKey; label: string }
 /** An agent: its name (null: no name fits), what the pages call it, its kind without a name, the label's other parts
  *  (operator, form) and how sure the name is. */
 export type AgentName = {
@@ -112,7 +119,8 @@ export type SessionCounts = Record<SessionGroup, number>
 
 // ---------------------------------------------------------------- GET /api/overview?range=
 
-export type OverviewQuery = { range?: DateRange }
+/** intent: count only the sessions of one kept likely intent in Top agents (agents_seen). */
+export type OverviewQuery = { range?: DateRange; intent?: IntentKey }
 /** Sessions per agent as the pages call it (label), Human + agent sessions included; name null and its category for
  *  the agents no product name fits; bots never appear here. */
 export type AgentCount = {
@@ -185,7 +193,7 @@ export type Storage = {
  *  path: an exact stored pathname from Paths, over Agent and Human sessions; cursor: `next` of the page before. */
 export type SessionsQuery = {
   verdict?: Verdict; turns?: AgentTurns; evidence?: Evidence; agent?: string; range?: DateRange; dimension?: WebDimension; key?: string
-  path?: string; cursor?: string
+  path?: string; cursor?: string; intent?: IntentKey
 }
 export type SessionsPage = {
   /** Counts under agent, range, dimension and path, whatever the verdict and turns filters. */
@@ -203,11 +211,13 @@ export type SessionsPage = {
   page_size: number
   /** The overview's visit_upgrade: while it is under way, each tab session not joined yet is a row of its own. */
   visit_upgrade: VisitUpgrade | null
+  /** How many sessions have each kept likely intent, under every filter but intent (the samples have none). */
+  intent_counts?: Record<IntentKey, number>
 }
 
 // ---------------------------------------------------------------- GET /api/session/<id> and its replay (./session-types.ts)
 
-export type { Action, FollowStretch, LayerId, LayerReasons, LayerState, Network, Reason, ReasonKind, ReplayChunk, ReplayEvent, ReplayInfo, ReplayMissing, ServerHalf, ServerPage, SessionDetail, SessionPage, SessionTab, TabReplay } from "./session-types"
+export type { Action, FollowStretch, Intent, LayerId, LayerReasons, LayerState, Network, Reason, ReasonKind, ReplayChunk, ReplayEvent, ReplayInfo, ReplayMissing, ServerHalf, ServerPage, SessionDetail, SessionPage, SessionTab, TabReplay } from "./session-types"
 
 // ---------------------------------------------------------------- GET and POST /api/settings
 
@@ -263,6 +273,12 @@ export type Settings = {
   hide_selectors: string
   /** The IANA time zone days and times are written in ("America/Los_Angeles"); "" follows this computer's. */
   timezone: string
+  /** The shop's pages by parts of their path, comma-separated ("/product/", "/checkout/success"): a page whose path
+   *  contains one is that page; "" names none. The order page is the goal: without it no orders are counted. */
+  shop_product_paths: string
+  shop_cart_paths: string
+  shop_checkout_paths: string
+  shop_order_paths: string
   /** This computer's time zone: its IANA name (null when nothing names one) and what the pages call it now ("PST"). */
   timezone_machine: { name: string | null; short: string }
   database: { path: string; sessions: number }
@@ -278,6 +294,10 @@ export type SettingsUpdate = {
   hide_selectors?: string
   timezone?: string
   lists_auto_update?: boolean
+  shop_product_paths?: string
+  shop_cart_paths?: string
+  shop_checkout_paths?: string
+  shop_order_paths?: string
 }
 
 // ---------------------------------------------------------------- GET /api/timezones
@@ -337,9 +357,28 @@ export type ReplaysStopped = "disk" | "budget" | null
 export type { Attribution, PlaceSource, Places } from "./place-types"
 export type { AddressCheck, Health } from "./health-types"
 
+// ---------------------------------------------------------------- GET and POST /api/login, POST /api/logout
+
+/** Whether this browser has a login to the dashboard at a web address, the answer of GET /api/login, POST /api/login
+ *  (true) and POST /api/logout (false). GET /api/login: {"logged_in": true} with a login, even while logging in is
+ *  closed, else {"logged_in": false}; 503 while no dashboard password is set; 403 while logging in is closed and
+ *  this browser has no login; 404 on the local page (127.0.0.1), which has no login. POST /api/login: {"logged_in":
+ *  true} and the login's cookie; 400 no password sent; 401 incorrect password; 429 this address waits (Retry-After,
+ *  in seconds); 403 logging in is closed; 503 no dashboard password is set. POST /api/logout (body {}):
+ *  {"logged_in": false}, and this browser's login ends and its cookie is emptied, whether it had a live login, an
+ *  ended one or none. Any other /api request: 503 while no dashboard password is set, else 401 without a login.
+ *  Every request: 421 for another host name; 403 for a POST that the dashboard's own page did not send, or an /api
+ *  GET that another site or the website's pages sent; 415 for a POST that is not JSON. Each non-2xx answer is an
+ *  ApiErrorBody: show its sentence. */
+export type LoginState = { logged_in: boolean }
+
+/** POST /api/login body (Content-Type: application/json), from the dashboard's own page: the password as typed. */
+export type LoginPayload = { password: string }
+
 // ---------------------------------------------------------------- GET /api/web?range= (./web-types.ts)
 
 export type { ActiveTime, AgentNumbers, PathRow, TrendEvery, TrendInterval, TrendNumbers, WebAnalytics, WebDimension, WebQuery, WebRow, WebTable } from "./web-types"
+export type { AgentOrders, Blocker, BlockerKind, BlockerMoment, Orders, OrdersFunnelStep, OrdersQuery, OrdersReport, ShopStep, StepCounts } from "./order-types"
 
 // ---------------------------------------------------------------- GET /api/funnel?range=&step=&step=
 

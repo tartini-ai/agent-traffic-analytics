@@ -88,6 +88,11 @@ The dashboard also groups sessions by the country, region, and city of each visi
 is available only on a server with `trust_lb` turned on. AgentCake finds the location in the server's city database, as
 described below.
 
+Under **Why this classification**, the session page shows only the reasons that help tell a human from an agent.
+AgentCake also keeps other reasons with each classification. These reasons never change a classification. For example,
+a browser's time zone or languages might not match the country of its IP address. Many sessions might also come from
+one IP address. The dashboard doesn't show these reasons.
+
 For each upload request, AgentCake keeps the following data:
 
 - The values of the `User-Agent`, `Accept-Language`, `Origin`, and `Host` headers.
@@ -154,8 +159,9 @@ access log, reads the log where it lies and sends its page requests to your own 
 server you name with `--to`), signed with the secret they share. A request that matches no visit is dropped whole.
 When a request matches a visit, AgentCake keeps the following data:
 
-- The values of the `User-Agent`, `Accept-Language`, and `Sec-CH-UA` headers.
-- The values of the `Sec-Fetch-*` headers and the Web Bot Auth headers.
+- The values of the `User-Agent` and `Accept-Language` headers.
+- The values of the low-entropy client hints `Sec-CH-UA`, `Sec-CH-UA-Mobile`, and `Sec-CH-UA-Platform`.
+- The values of the `Sec-Fetch-*` and `Sec-Purpose` headers and the Web Bot Auth headers.
 - The request method and response status.
 - The request path, without the query string.
 - The published IP range that contains the address.
@@ -173,6 +179,9 @@ reads none, sets none and sends its uploads without credentials, and the collect
 authorization headers, the visitor's IP address, the address of the page the visitor came from (only its domain), the
 id your site gives `window.cake.identify()` (only its hash), and anything the site stores in the visitor's browser.
 
+With the dashboard at a web address, AgentCake doesn't keep the dashboard's password or the values of its login cookies
+either. It keeps only their hashes ("Opening the dashboard at a web address", below).
+
 ## Where it goes, and what goes online
 
 AgentCake does not collect usage data or telemetry.
@@ -188,6 +197,12 @@ update. `agentcake lists update` and `agentcake doctor` connect to the internet 
 below. The registration is sent once, when you press "Register and continue".
 
 The local page loads nothing from the internet (its fonts and icons are bundled).
+
+With the dashboard at a web address, the dashboard, sessions, replays and settings also open at `dashboard_url`, with a
+password ("Opening the dashboard at a web address", below). The data is stored only on your server. It travels over
+HTTPS to your browser, through your own Caddy. A proxy in front of the dashboard's name, such as Cloudflare's, could
+read it. On Cloudflare, set the dashboard's DNS record to **DNS only**. The dashboard's certificate makes its name
+public. Expect strangers to find its login page.
 
 The lists AgentCake names agents and published networks from come with each release. Once a month, AgentCake downloads
 newer copies from the public sources in `agentcake/data/lists/sources.json`. These sources are GitHub files and the
@@ -220,7 +235,7 @@ above).
 ### Registration: once, when you first open the dashboard
 
 AgentCake is an open-source project. We're looking for early users to help shape what we build next. That is why the
-first time you open the local dashboard, AgentCake asks you to register: with your e-mail address we can ask you for
+first time you open the dashboard, AgentCake asks you to register: with your e-mail address we can ask you for
 feedback and tell you about product updates. You give your e-mail address (required) and your company (optional),
 and there is a separate box for product updates: you get product update e-mails only if you tick it, and every one of
 them lets you unsubscribe. The page says: "Only your registration details are sent to Tartini AI. AgentCake doesn't
@@ -238,8 +253,8 @@ shows exactly what will be sent.
   that day's new registrations to admin@tartini.ai in one e-mail; it is not stored in a database. The address it is
   sent to is the `register_url` setting; the request carries the text "View registration data" shows, exactly, and a
   User-Agent of only the product's name.
-- **What waits for it**: only the local dashboard. The collecting of visits by `cake.js`, the command line and
-  `agentcake doctor` all work without registering.
+- **What waits for it**: only the dashboard, on the local page or at its web address. The collecting of visits by
+  `cake.js`, the command line and `agentcake doctor` all work without registering.
 - **When it cannot be sent** (no internet connection, the address does not answer or does not accept it, or
   `register_url` is empty): the page says so and lets you in, and asks again the next time you open the dashboard.
   AgentCake never retries in the background and keeps nothing of it.
@@ -250,6 +265,40 @@ shows exactly what will be sent.
 
 The bundled BotD library would send a usage request of its own; that request is removed from AgentCake's copy
 ([`THIRD_PARTY.md`](THIRD_PARTY.md)).
+
+## Opening the dashboard at a web address (optional)
+
+By default, the dashboard opens only on your server, through an SSH tunnel. You can also open it at a web address of
+your own, such as `https://agentcake.example.com`, with a password ([`SERVER.md`](SERVER.md#at-a-web-address)). This
+section says what that adds. For your visitors, the page script, what it sends, and what it keeps in their browsers
+stay the same, and they get no cookie. What changes is where their recorded visits can be opened. Anyone with the
+password, or with a login that hasn't ended, can open them from the internet. They can also delete them, and change
+the settings that decide what new recordings hold, such as **Mask elements**.
+
+- **What is stored**: `cake.db` keeps these in tables of their own. The password's scrypt hash, with its salt and
+  parameters, never the password. For each login, the SHA-256 of its cookie's value, never the value, with when it
+  began and when it ends. The number of wrong passwords in a row since the last login, without any address.
+- **The login cookie**: `__Host-agentcake_session`. Browsers send it only to the dashboard's own name, only over HTTPS.
+  The page's scripts can't read it. A login ends after 14 days, when you log out, or when the password is set again.
+- **Counting wrong passwords**: AgentCake counts them for each IP address by the address's salted hash. It uses the
+  salt of visitors' addresses, which it replaces every `ip_salt_days`. The count for each address stays in memory
+  only, and a restart forgets it. Only the number of wrong passwords in a row, without any address, is kept in
+  `cake.db`.
+- **What the log says**: one line for each login, with its time, its result, and the first 8 hexadecimal digits of the
+  address's salted hash. One line when the password is set, with its time and how many logins it ended. The log never
+  holds the password, a cookie or its hash, a full address, the browser, or the pages opened. It goes where AgentCake's
+  output goes: the system's journal, `docker logs`, or `cake.log` when AgentCake was started with `agentcake start`.
+- **Who can see what**: anyone with the password, or with a login that hasn't ended, sees all that the local page shows.
+  They can also change settings, such as **Mask elements**, and delete data. Replays show what your pages showed, such
+  as names and addresses on an order page. To hide those parts in new recordings, use **Mask elements** in Settings.
+  Page addresses keep their query strings. Use a password that you don't use anywhere else.
+- **Ending every login**: set the password again.
+- **Turning it off**: empty `dashboard_listen` and `dashboard_url`, and restart AgentCake. This deletes the password's
+  hash and every login. To stop Caddy answering the dashboard's name, also turn off its block in the Caddyfile
+  ([`SERVER.md`](SERVER.md#at-a-web-address)).
+
+The template for your visitors' privacy notice
+([`docs/privacy-notice-template.md`](docs/privacy-notice-template.md)) doesn't change.
 
 ## Consent
 
@@ -335,12 +384,13 @@ server set up as [`SERVER.md`](SERVER.md) says).
 
 | File | What it holds |
 |---|---|
-| `cake.db` (with `cake.db-wal`, `cake.db-shm`) | visits, uploads' headers, classifications, the server middleware's tokens, the index of the replay chunks, and, after you delete sessions, the ids of those sessions and their tab sessions until AgentCake has removed those sessions from `backups/` and the lines that name them from `cake.log` |
+| `cake.db` (with `cake.db-wal`, `cake.db-shm`) | visits, uploads' headers, classifications, the server middleware's tokens, the index of the replay chunks, with the dashboard at a web address the hash of its password, the hash, start time and end time of each login, and the number of wrong passwords in a row, and, after you delete sessions, the ids of those sessions and their tab sessions until AgentCake has removed those sessions from `backups/` and the lines that name them from `cake.log` |
 | `replays/` | replays, raw input and browser signals as compressed chunks |
 | `backups/` | copies of `cake.db`: the one `agentcake migrate` makes before it changes anything, and the one AgentCake makes after an upgrade from a version before 0.6.2, before it joins older sessions' tabs into sessions |
 | `srv_secret` | the secret shared with your site's server (only after `agentcake secret init`), readable by its owner only |
 | `cake.log`, `cake.pid` | only when started with `agentcake start`; a service logs to the system's journal instead |
-| `config.json` | Settings |
+| `config.json`, `config.lock` | `config.json` holds the settings. `config.lock` prevents two changes to the settings from overwriting each other. |
+| `owner.lock` | the process id of the AgentCake process that uses the data folder: the server, or a command that writes the folder itself. It keeps two processes from writing the data at the same time. |
 | `lists/` | This folder holds the lists that AgentCake downloads once a month or when you run `agentcake lists update`. |
 | `geo/` | On a server, this folder holds the IP to City Lite database from DB-IP and its notice file. AgentCake downloads these files once a month or when you run `agentcake lists update`. The database contains only IP address ranges and their locations. |
 | `updates.json`, `updates.lock` | `updates.json` records when the lists and the city database were last updated, whether the update succeeded, and any error. `updates.lock` prevents two updates from running at the same time. |
@@ -380,8 +430,10 @@ What goes:
 
 - every row of the session, all its tabs, in every table of `cake.db`, and the database file is rewritten so that no
   copy of a deleted row is left in its free space or its write-ahead log;
-- its replay, raw input and signal chunks: their bytes are overwritten with zeros at once, and the space comes back
-  the way it does for any removed replay (a chunk file with nothing left in it is deleted, a mostly empty one rewritten);
+- its replay, raw input and signal chunks: their bytes are overwritten with zeros at once, and so are the older copies
+  the chunk files still hold (a replay removed to make room, the 10-second pieces AgentCake recompresses into one at
+  night, an upload that failed or was cut off halfway). The space comes back the way it does for any removed replay (a
+  chunk file with nothing left in it is deleted, a mostly empty one rewritten);
 - its rows in the backups that `agentcake migrate` and the upgrade to 0.6.2 made in `backups/`;
 - the lines of `cake.log` that name it.
 
@@ -400,6 +452,13 @@ rarely, a session id in an error message. A session still going on when you dele
 site, in any tab) is recorded again from its next upload: delete once the visitor has left, or after your site called
 `window.cake.stop()`.
 
+On a copy-on-write file system (APFS on a Mac, Btrfs, ZFS) and on an SSD, zeros and rewritten files go to new blocks
+of the disk. They remove the bytes from AgentCake's files, and the disk's old blocks keep them until the system reuses
+those blocks.
+
+**Delete all data** doesn't delete the dashboard's password or its logins: they are yours, not a visitor's. To delete
+them, turn off the dashboard at a web address ("Opening the dashboard at a web address", above).
+
 Everything at once: stop AgentCake (`agentcake stop`, or stop the service) and delete its data folder.
 
 ## Checking
@@ -409,6 +468,9 @@ every table, every replay chunk (decompressed), every log and every JSON file in
 addresses, card numbers, e-mail addresses, cookies, authorization headers, key names, private keys, copies of
 `srv_secret` and copies of the text you typed into a test visit it found, and where. It prints only counts and places,
 never what it found.
+
+To check the dashboard's password, set a test password that you won't keep, and log in with it once. Then pass it as
+`--canary` too. The scan must find no copy of it in the data folder. Then set your real password.
 
 ## For site owners
 

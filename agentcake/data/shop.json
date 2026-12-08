@@ -1,0 +1,24 @@
+{
+  "_doc": "What AgentCake reads of a shop's pages for its orders (shop_dom.py; captcha: shop_captcha.py). total: how a page's order total is found: a text that is one of labels (any case, a colon after it allowed), and the price in it or in one of the next within_texts texts, a price being a number with one of currency_symbols or currency_codes before or after it; a page shows the total of its last such label, and only its amount is compared (as a digest), so one total written with two currency spellings is one. Only the page's own text is read: cake.js masks inputs and the text of editable elements, and records private elements empty (data/privacy.json). captcha: what shows a captcha that asks the shopper something, each by one attribute: a challenge's frame by its address (rr_src, rrweb's name for a cross-origin frame's src) or an element by its id (word: a whole word of it; contains and contains_too: parts of it; unless_contains: a part it must not have). The frame's address says whether the widget may never ask anything (size=invisible), and an attribute change holds the whole address, so each element and each change is read alone; a widget's container (class g-recaptcha or h-captcha) is not counted, since it says nothing until its frame shows. Captchas that may never ask anything (invisible reCAPTCHA or hCaptcha, Cloudflare Turnstile) are left out. lead_ms: what a tab shows from this long before a page view's start on is that view's when it is a new path of the same page, since a single-page app can show its next page a little before cake.js records the new path (measured on the test shop: up to 9 ms); a change before that is the earlier view's, and a page load's document is never another page's, nor another page's its (shop_dom.py). sign_in: what makes a page a sign-in page (shop_facts.py): one of words is a part of its path, an extension after it allowed; it is a login wall when its query names a page of the shop to come back to, by its path or by its address on the shop's own host, as a site that sends a visitor to sign in on the way does. fill_ms: how long /api/orders reads tab sessions it has not read yet before it answers; it says how many are left. stop_paths: how many of the pages where sessions stopped /api/orders lists for a step of the funnel. moments_shown: how many replay moments it lists for each blocker, the latest first. dom_work: how much work rebuilding one tab's pages may take (rrweb_dom.Dom: nodes placed and looked at, siblings looked through), and dom_nodes: how many nodes its document may hold, so that a replay uploaded to be slow or big to rebuild stops there; what was read before stands, and an order page not reached shows no change of price. digest_hex: how many hex digits of a SHA-256 are kept of a total's amount or an address, instead of the value.",
+  "total": {
+    "labels": ["total", "order total", "grand total", "total due", "estimated total"],
+    "within_texts": 3,
+    "currency_symbols": ["US$", "CA$", "AU$", "NZ$", "HK$", "NT$", "MX$", "A$", "C$", "S$", "R$", "$", "€", "£", "¥", "₹", "₩", "₽", "₺", "₪", "฿", "₫", "₱", "₦", "kr", "zł", "Kč", "CHF"],
+    "currency_codes": ["USD", "EUR", "GBP", "JPY", "CNY", "CAD", "AUD", "NZD", "INR", "KRW", "BRL", "MXN", "CHF", "SEK", "NOK", "DKK", "PLN", "CZK", "SGD", "HKD", "ZAR", "AED", "SAR", "TRY", "ILS", "THB", "PHP", "IDR", "MYR", "VND", "RUB"]
+  },
+  "captcha": [
+    {"vendor": "reCAPTCHA", "attribute": "rr_src", "contains": "/recaptcha/api2/anchor", "unless_contains": "size=invisible"},
+    {"vendor": "reCAPTCHA", "attribute": "rr_src", "contains": "/recaptcha/enterprise/anchor", "unless_contains": "size=invisible"},
+    {"vendor": "hCaptcha", "attribute": "rr_src", "contains": "frame=checkbox", "contains_too": "hcaptcha.com/", "unless_contains": "size=invisible"},
+    {"vendor": "DataDome", "attribute": "rr_src", "contains": "captcha-delivery.com/captcha"},
+    {"vendor": "HUMAN", "attribute": "id", "word": "px-captcha"}
+  ],
+  "sign_in": {"words": ["login", "log-in", "log_in", "signin", "sign-in", "sign_in", "logon", "log-on"]},
+  "lead_ms": 100,
+  "dom_work": 20000000,
+  "dom_nodes": 300000,
+  "fill_ms": 4000,
+  "stop_paths": 5,
+  "moments_shown": 20,
+  "digest_hex": 16
+}

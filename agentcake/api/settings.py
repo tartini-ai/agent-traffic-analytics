@@ -4,7 +4,7 @@ GET answers Settings (web/src/data/types.ts):
     site_domain, site_key   the website's domain (as PostHog 1.0's setup page asked for its app_url) and the key its
                    page script sends; script_tag is the line a site adds to its pages with that key, from where
                    visitors' browsers reach AgentCake (site_setup.script_src: public_url and path_prefix on the
-                   subdomain route, path_prefix on the site's own domain in server mode without it, else the local
+                   subdomain route, path_prefix on the site's own domain on the same-site path, else the local
                    page's address), as PostHog 1.0's snippet named the address of your own PostHog
     sources, last_seen, route, server_half    where visits come from and when each source last sent something, where
                    the website's visits arrive, which headers the site's server never got and the last log import
@@ -29,25 +29,29 @@ GET answers Settings (web/src/data/types.ts):
     timezone       the IANA time zone days and times are written in (timezone.py), "" to follow this computer's;
                    timezone_machine is this computer's: its IANA name (null when nothing names one) and what the pages
                    call it now ("PST"); the settings page lists the zones from /api/timezones
+    shop_product_paths, shop_cart_paths, shop_checkout_paths, shop_order_paths    the shop's pages by parts of their
+                   path, comma-separated (shop_pages.py), "" for none: the orders report's steps (api/orders.py)
     database       where the database is (~ for the home folder) and how many sessions count (visits.py)
 POST takes JSON from this computer's own pages (answers.json_object, answers.local_only) with only the fields to
-change (SettingsUpdate): retention_days, budget_mb, auto_free, site_domain, hook_dom, hide_selectors, timezone and
-lists_auto_update, each of its JSON type, checked as `agentcake config set` checks it (config.coerce: site_domain loses a scheme and
-slashes, a selector list is one line without braces, a time zone is a name the timezone database knows), budget_mb
+change (SettingsUpdate): retention_days, budget_mb, auto_free, site_domain, hook_dom, hide_selectors, timezone,
+lists_auto_update and the four shop settings, each of its JSON type, checked as `agentcake config set` checks it
+(config.coerce: site_domain loses a scheme and slashes, a selector list is one line without braces, a time zone is a
+name the timezone database knows, a shop setting's parts start with / and a pasted address keeps its path), budget_mb
 also one of the listed choices; they are saved to config.json.
 Anything else is a 400 naming the field, and nothing is saved. The answer is the whole Settings.
 """
 import datetime
 from http import HTTPStatus
 
-from agentcake import config, geoip, paths, site_setup, timezone, updates
+from agentcake import config, geoip, paths, shop_pages, site_setup, timezone, updates
 from agentcake.api import answers, periods, sources, visits
 from agentcake.detect import lists
 from agentcake.space import space_status
 from agentcake.units import MS_PER_S, PERCENT
 
 SAVED = {"retention_days": int, "budget_mb": int, "auto_free": bool, "site_domain": str, "hook_dom": bool,
-         "hide_selectors": str, "timezone": str, updates.SETTING: bool}
+         "hide_selectors": str, "timezone": str, updates.SETTING: bool,
+         **{setting: str for setting in shop_pages.SETTINGS.values()}}
 KIND_NAMES = {bool: "boolean", int: "integer", str: "string"}  # how api.en.json "kinds" names a JSON type
 
 
@@ -87,7 +91,8 @@ def current():
                                                       "free_to_pct")},
             "hook_dom": bool(c["hook_dom"]), "hide_selectors": c["hide_selectors"],
             "timezone": c["timezone"] if timezone.chosen(c) else "",
-            "timezone_machine": {"name": timezone.machine_name(), "short": timezone.short(None, now)},
+            **{setting: c.get(setting) or "" for setting in shop_pages.SETTINGS.values()},
+            "timezone_machine": {"name": timezone.machine_name(now), "short": timezone.short(None, now)},
             "database": {"path": paths.tilde(paths.db_file()), "sessions": sessions}}
 
 
@@ -98,7 +103,7 @@ def _lists(now_ms, c):
     ran = last and {"when": periods.when(datetime.datetime.fromisoformat(last["at"]).timestamp() * MS_PER_S, now_ms,
                                          timezone.chosen(c)), "ok": last["ok"], "error": last["error"]}
     return {key: status[key] for key in ("built", "age_days", "max_age_days", "stale")} | {
-        "update_command": answers.words()["lists_update"].format(launcher=paths.tilde(paths.launcher())),
+        "update_command": answers.words()["lists_update"].format(launcher=paths.page_launcher()),
         "last_update": ran, "failures": updated["failures"], "failing": updated["failing"],
         "city_database": geoip.sees_addresses(c)}
 

@@ -239,7 +239,7 @@ class CreatingAndChanging(unittest.TestCase):
         for record_type in ("A", "AAAA"):
             self.assertIn(f"dig @RESOLVER HOSTNAME {record_type} +noall +comments +answer", dns)
         self.assertIn("Count a lookup as empty only if its status is `NOERROR` or `NXDOMAIN` and it has zero answers.", dns)
-        self.assertIn("Add only the record for the new subdomain.", dns)
+        self.assertIn("Add only the records for the new subdomains:", dns)  # the dashboard's name can be a second
         self.assertIn("dig +short A HOSTNAME", self.server)
         listing, = gcloud_blocks(self.server, "dns", "record-sets", "list")
         added, = gcloud_blocks(self.server, "dns", "record-sets", "create")

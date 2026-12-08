@@ -104,7 +104,9 @@ def _burst(inputs, first, p):
     """The typing or scroll burst that starts at inputs[first].
 
     Later events of the same kind join while each is at most gap_ms after the previous one; a scroll burst also takes
-    pointer moves at most scroll_move_ms after it (the mouse moving while the wheel turns).
+    pointer moves at most scroll_move_ms after it (the mouse moving while the wheel turns). So a pointer that goes on
+    moving once the scroll has stopped carries the burst along (a known limitation): ending the burst there instead
+    puts the page's own later scrolls into a segment without a wheel, which reads as an agent's (tried for 0.6.5).
     """
     kind = BURST_KINDS[inputs[first]["ty"]]
     end = first + 1

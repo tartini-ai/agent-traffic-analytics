@@ -10,8 +10,10 @@
 #   3. AgentCake's settings (SERVER.md, "Settings"), then `docker compose restart agentcake`.
 #
 # Both run on the host's network. AgentCake's local page (dashboard, sessions, replay, settings) listens on 127.0.0.1,
-# which there is the server's own 127.0.0.1: it never goes on the internet, and you open it through an SSH tunnel. Its
-# public listener (public_listen 127.0.0.1:8080) is reached by Caddy on the same server only. Caddy takes 80 and 443.
+# which there is the server's own 127.0.0.1: you open it through an SSH tunnel. Its public listener (public_listen
+# 127.0.0.1:8080) is reached by Caddy on the same server only, and so is the dashboard listener (dashboard_listen
+# 127.0.0.1:7879) when you open the dashboard at a web address too (SERVER.md, "At a web address"). Caddy takes 80
+# and 443.
 #
 # Modelled on PostHog 1.0.0's docker-compose.yml (github.com/PostHog/posthog, tag 1.0.0, commit ab887730, MIT): the
 # service is built from the Dockerfile beside this file and started with `docker compose up -d`. PostHog 1.0 left
@@ -31,6 +33,15 @@ services:
       - no-new-privileges:true
     volumes:
       - agentcake-data:/var/lib/cake
+    # Docker's json-file driver keeps a container's log in one file with no limit (its max-size is -1 and its
+    # max-file 1 unless set, docs.docker.com/engine/logging/drivers/json-file): requests that each write a line, sent
+    # without end, could fill the disk. Each log is rolled at 10 MB and three files are kept, 30 MB at most, the values
+    # of Docker's own examples there. `docker compose logs` reads them as before.
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
   caddy:
     image: caddy:2.11.9
     network_mode: host
@@ -39,6 +50,11 @@ services:
       - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy-data:/data
       - caddy-config:/config
+    logging:  # capped as AgentCake's is, above
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
 
 # Every volume has a name of its own, so a later release folder, unpacked next to this one, finds the same data when
 # it runs `docker compose up -d`: Compose would otherwise name them after the folder. agentcake-data is the data

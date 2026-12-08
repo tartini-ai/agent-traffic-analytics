@@ -37,7 +37,8 @@ def report(con, scope, steps):
     counts = [{"path": path, **dict.fromkeys(web.COUNTED, 0)} for path in steps]
     candidates = web.visiting(scope, steps[0])
     for (_, verdict), tabs in groupby(_tabs(con, candidates), key=itemgetter(0, 1)):
-        histories = [web_time.page_history(con, tab, url, start) for _, _, tab, url, start in tabs]
+        histories = [web_time.page_history(con, tab, url, start, skip_missing=True)  # a copy of the database too
+                     for _, _, tab, url, start in tabs]
         step = 0
         for _, path in merge(*histories, key=itemgetter(0)):
             if path == steps[step]:

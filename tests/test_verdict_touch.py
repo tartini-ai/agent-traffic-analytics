@@ -7,8 +7,8 @@ tablet (so the model did not run), its environment records fit a real one (the e
 tests/test_touch_device.py), and the name, verification and environment layers found nothing but weak hits. One test
 per condition shows that a visit failing it stays as it was, a Human on limited evidence (Too little data, or Not sure
 with soft traces alone), and that an Agent or a Bot on a phone keeps its class. A computer's visit with too few actions
-keeps the mark whatever its records say. The percent the verdict keeps is computed as before (the session page shows
-none for these visits: tests/test_api_session.py).
+keeps the mark whatever its records say. A Human the verdict keeps a percent for, as before (the session page shows
+none for these visits: tests/test_api_session.py); one on limited evidence has none.
 
 A visit that stays a Human on limited evidence because its records do not fit a real phone or tablet says which check
 they failed (the evidence's touch_failed: touch_device.failed_checks()), one reason per check after the one that says
@@ -85,8 +85,8 @@ class RealPhoneOrTablet(unittest.TestCase):
         self.assertEqual((result["class"], result["layers"]["verify"]["state"]), ("human", "off"))
 
     def test_the_verdict_keeps_the_percent_it_computed_before(self):
-        self.assertEqual(verdict.decide(phone())["percent"], verdict.decide(phone(touch_fits=False))["percent"])
         self.assertEqual(verdict.decide(phone())["percent"], PERCENT // 2, "no layer leans either way")
+        self.assertIsNone(verdict.decide(phone(touch_fits=False))["percent"], "limited evidence: none")
 
 
 class EachConditionHasToHold(unittest.TestCase):

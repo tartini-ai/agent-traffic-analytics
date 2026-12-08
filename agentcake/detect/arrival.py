@@ -2,8 +2,9 @@
 curve at an even or rising pace arrives at full speed. The model's session-level check fast_arrivals (model.py)
 reads it, with raw input and a mouse only.
 
-    judge(events, params) -> {"movements", "fast", "share", "holds", "span"} or None
+    judge(events, params, own_part=True) -> {"movements", "fast", "share", "holds", "span"} or None
     end_shares(events, params) -> [(start_ms, press_ms, end_share)] for each aimed movement
+    own_end_shares(events, params) -> [end share or None] of each one's own part after the press before it
     aimed_paths(events, params) -> (press_ms, [(t, x, y), ...]) for each aimed movement, one at a time
     place(record) -> (x, y) of a pointer record, or None when it names no place in numbers
     mouse_click_times(events) -> the times of the mouse's clicks, in order
@@ -12,7 +13,12 @@ reads it, with raw input and a mouse only.
 
 An aimed movement is the pointer's path before a mouse button goes down: its moves back to the first pause of join_ms
 or more, the last move at most press_within_ms before the press, at least min_samples moves and min_px from where it
-starts to where it ends; a press with no new move since the last one adds nothing. Its end share: the path is put on
+starts to where it ends; a press with no new move since the last one adds nothing. A path can reach back across earlier
+presses, so a movement arrives fast only when its own part after the press before it is an aimed movement that arrives
+fast too: one fast approach followed by quick presses with tiny moves in between is one fast arrival, not several. The
+movements counted and the stretch the check covers stay those of the whole paths, so this can only take fast arrivals
+away (the owner's O2 (b), 0.6.5; judge(..., own_part=False) reads the whole paths alone, as before, for model.py's
+loose_reading()). Its end share: the path is put on
 a grid of grid_ms (the samples' positions interpolated, so a 15 ms sampler and a 25 ms one compare), and the mean
 step over its last end_part of steps is divided by its largest step; a path of fewer than min_steps steps has none.
 A hand that stops on a target slows down for its last part (the public human data sets' median movement ends at 7%
@@ -38,17 +44,35 @@ from agentcake.detect import clicks
 
 def end_shares(events, params):
     """(first move, press, end share) of each aimed movement that has an end share, in time order."""
+    return [(start, press, share) for start, press, share, _ in _arrivals(events, params)]
+
+
+def own_end_shares(events, params):
+    """For each movement end_shares() gives, in its order: the end share of its own part after the press before it, or
+    None when that part is no aimed movement (fewer than min_samples moves, or less than min_px from start to end) or
+    has no end share (fewer than min_steps steps on the grid, or no step that moved)."""
+    return [own for _, _, _, own in _arrivals(events, params)]
+
+
+def _arrivals(events, params):
+    """(first move, press, end share, own end share) of each aimed movement that has an end share, in time order."""
     out = []
-    for press, path in aimed_paths(events, params):
-        if len(path) < params["min_samples"]:
-            continue
-        path = _moments(path)  # its distance as the grid reads it: where the pointer was at each moment
-        if math.dist(path[0][1:], path[-1][1:]) < params["min_px"]:
-            continue
-        share = _end_share(path, params)
+    for press, path, own in _paths(events, params):
+        share = _aimed_share(path, params)
         if share is not None:
-            out.append((path[0][0], press, share))
+            out.append((_moments(path)[0][0], press, share, _aimed_share(own, params)))
     return out
+
+
+def _aimed_share(path, params):
+    """The end share of a path that is an aimed movement (min_samples moves, min_px from where it starts to where it
+    ends, min_steps steps on the grid), else None."""
+    if len(path) < params["min_samples"]:
+        return None
+    path = _moments(path)  # its distance as the grid reads it: where the pointer was at each moment
+    if math.dist(path[0][1:], path[-1][1:]) < params["min_px"]:
+        return None
+    return _end_share(path, params)
 
 
 def aimed_paths(events, params):
@@ -56,24 +80,32 @@ def aimed_paths(events, params):
     dispatched before a press back to the first pause of join_ms or more, the last one at most press_within_ms before
     it; a press with no new move since the last one has none, and the moves are the press's own page view's (another
     page's places are another document's). A path is [(t, x, y), ...]; a move without a place has none."""
+    for press, path, _ in _paths(events, params):
+        yield press, path
+
+
+def _paths(events, params):
+    """(press, path, own) for each aimed_paths() path: own, its moves dispatched after the press before it."""
     events = sorted(events, key=lambda e: e["t"])  # a moment's events stay in the order they came
     placed = [(index, (e["t"], *at)) for index, e in enumerate(events)
               if e.get("ty") == "mousemove" and (at := place(e)) is not None]
     came, moves = [index for index, _ in placed], [move for _, move in placed]
     pages = [events[index].get("pg") for index in came]
     presses = [(e["t"], index) for index, e in enumerate(events) if e.get("ty") == "mousedown"]
-    j, last_used = 0, None
+    j, last_used, previous = 0, None, -1
     for press, pressed in presses:
         while j < len(moves) and came[j] < pressed:  # the moves dispatched before the press
             j += 1
         end, page = j - 1, events[pressed].get("pg")
+        after, previous = previous, pressed  # the press before this one
         if end < 0 or end == last_used or press - moves[end][0] > params["press_within_ms"] or pages[end] != page:
             continue
         last_used = end
         start = end
         while start > 0 and moves[start][0] - moves[start - 1][0] < params["join_ms"] and pages[start - 1] == page:
             start -= 1
-        yield press, moves[start:end + 1]
+        yield press, moves[start:end + 1], [move for k, move in enumerate(moves[start:end + 1], start)
+                                             if came[k] > after]
 
 
 def place(record):
@@ -92,15 +124,18 @@ def _coordinate(value):
         return False
 
 
-def judge(events, params):
-    """The session's arrivals (see the module docstring): how many aimed movements, how many arrive fast, their share,
-    whether the check holds, and the stretch where the fast ones gather [from, to]; None with fewer than min_fast."""
-    found = end_shares(events, params)
+def judge(events, params, own_part=True):
+    """The session's arrivals (see the module docstring): how many aimed movements, how many arrive fast (the whole path
+    and, with own_part, its own part after the press before it), their share, whether the check holds, and the stretch
+    where the whole paths' fast arrivals gather [from, to]; None with fewer than min_fast."""
+    found = _arrivals(events, params)
     if len(found) < params["min_fast"]:
         return None
-    fast = [share >= params["fast_end_share"] for _, _, share in found]
+    least = params["fast_end_share"]
+    whole = [share >= least for _, _, share, _ in found]  # as the paths read back across earlier presses
+    fast = [was and (not own_part or own is not None and own >= least) for was, (_, _, _, own) in zip(whole, found)]
     share = sum(fast) / len(found)
-    first, last = _densest(fast, 1 - params["fast_share_at_least"], -params["fast_share_at_least"])
+    first, last = _densest(whole, 1 - params["fast_share_at_least"], -params["fast_share_at_least"])
     presses = sorted(e["t"] for e in events if e.get("ty") == "mousedown")
     return {"movements": len(found), "fast": sum(fast), "share": share,
             "holds": sum(fast) >= params["min_fast"] and share >= params["fast_share_at_least"],

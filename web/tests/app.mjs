@@ -33,7 +33,13 @@ export async function startApp() {
   const out = mkdtempSync(path.join(os.tmpdir(), "cake-web-test-"))
   await build({ root: web, configFile: path.join(web, "vite.config.ts"), logLevel: "silent", build: { outDir: out, emptyOutDir: true } })
   const server = await serve(out)
-  const browser = await launch()
+  // A browser that cannot start fails the tests with its error, once the server is closed and the build removed: a
+  // server left listening keeps the test file's process alive, and node --test waits for it with no time limit.
+  const browser = await launch().catch((error) => {
+    server.close()
+    rmSync(out, { recursive: true, force: true })
+    throw error
+  })
   const origin = `http://127.0.0.1:${server.address().port}`
   return {
     origin,

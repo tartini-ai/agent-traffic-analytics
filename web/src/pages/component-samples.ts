@@ -1,8 +1,8 @@
 // The fixed sample props of the component overview (./components.tsx) for the components it shows without cake's own
-// data: layers, a server half, pages, a path funnel, the replay stage and controls with no player behind them, a long
+// data: layers, a server half, pages, a path funnel, a shop's orders, the replay stage and controls with no player behind them, a long
 // visit's timeline and row, and the upgrade note's three states; and which of cake's sessions show each row's look.
 import { timelineView } from "@/components/cake/timeline"
-import type { AgentName, FunnelReport, LayerReasons, ServerHalf, SessionPage, SessionSummary, TabTrack, VisitUpgrade } from "@/data/types"
+import type { AgentName, FunnelReport, LayerReasons, OrdersReport, ServerHalf, SessionPage, SessionSummary, TabTrack, VisitUpgrade } from "@/data/types"
 import { TAXONOMY, UNNAMED } from "@/lib/taxonomy"
 import type { ReplayState } from "@/lib/use-replay"
 
@@ -76,7 +76,7 @@ const { kinds, separator } = TAXONOMY.names
 const joined = (...parts: string[]) => parts.join(separator)
 export const AGENT_LOOKS: AgentName[] = [
   { name: "Playwright", label: "Playwright", category: null, operator: null, form: null, certainty: null },
-  { name: "ChatGPT", label: "ChatGPT", category: null, operator: null, form: null, certainty: "verified" },
+  { name: "ChatGPT", label: joined("ChatGPT", kinds.cloud_browser.label), category: null, operator: null, form: "cloud_browser", certainty: "verified" },
   { name: "Claude in Chrome", label: "Claude in Chrome", category: null, operator: null, form: null, certainty: "likely" },
   { name: "Muse", label: joined("Muse", kinds.cloud_browser.label), category: null, operator: null, form: "cloud_browser", certainty: "likely" },
   { name: null, label: "OpenAI", category: "infrastructure", operator: "OpenAI", form: null, certainty: null },
@@ -85,6 +85,46 @@ export const AGENT_LOOKS: AgentName[] = [
     { name: null, label: joined(UNNAMED, kinds[kind].label), category: kind, operator: null, form: kind, certainty: null })),
   { name: null, label: UNNAMED, category: "local_agent", operator: null, form: null, certainty: null },
 ]
+/** A shop's report for its three cards (OrdersCards): two agents, one of them unnamed, the four pages, two moments
+ *  each of a login wall and a changed price, and a captcha no session met. */
+export const ORDERS_LOOK: OrdersReport = {
+  set_up: true, steps: ["product", "cart", "checkout", "order"], unread: 0,
+  totals: { agent: { sessions: 9, ordered: 5, orders: 26, conversion: 5 / 9 }, human: { sessions: 6, ordered: 1, orders: 1, conversion: 1 / 6 } },
+  agents: [
+    { name: "Claude in Chrome", label: "Claude in Chrome", category: null, operator: null, form: null, sessions: 6, ordered: 4, orders: 21, conversion: 4 / 6 },
+    { name: null, label: joined(UNNAMED, kinds.automated.label), category: "automated", operator: null, form: "automated", sessions: 3, ordered: 1, orders: 5, conversion: 1 / 3 },
+  ],
+  funnel: [
+    { step: "product", agent: { reached: 8, median_ms: 37_000, stopped: 2, stopped_at: [{ path: "/product/rose", sessions: 1 }, { path: "/shop", sessions: 1 }] },
+      human: { reached: 5, median_ms: 6_000, stopped: 3, stopped_at: [{ path: "/product/peony", sessions: 3 }] } },
+    { step: "cart", agent: { reached: 6, median_ms: 142_000, stopped: 0, stopped_at: [] }, human: { reached: 2, median_ms: 13_000, stopped: 0, stopped_at: [] } },
+    { step: "checkout", agent: { reached: 6, median_ms: 150_000, stopped: 1, stopped_at: [{ path: "/login", sessions: 1 }] },
+      human: { reached: 2, median_ms: 20_000, stopped: 1, stopped_at: [{ path: "/checkout", sessions: 1 }] } },
+    { step: "order", agent: { reached: 5, median_ms: 203_000, stopped: 0, stopped_at: [] }, human: { reached: 1, median_ms: 64_000, stopped: 0, stopped_at: [] } },
+  ],
+  blockers: [
+    { kind: "login_wall", agent: 2, human: 0, moments: [
+      { session: "sample-a", tab: 1, at_ms: 128_000, verdict: "agent", agent: "Claude in Chrome", agent_label: "Claude in Chrome", agent_category: null, agent_operator: null, agent_form: null },
+      { session: "sample-b", tab: 2, at_ms: 203_000, verdict: "agent", agent: null, agent_label: joined(UNNAMED, kinds.automated.label), agent_category: "automated", agent_operator: null, agent_form: "automated" },
+    ] },
+    { kind: "captcha", agent: 0, human: 0, moments: [] },
+    { kind: "price_changed", agent: 1, human: 1, moments: [
+      { session: "sample-c", tab: 1, at_ms: 259_000, verdict: "agent", agent: "Claude in Chrome", agent_label: "Claude in Chrome", agent_category: null, agent_operator: null, agent_form: null },
+      { session: "sample-d", tab: 1, at_ms: 58_000, verdict: "human", agent: null, agent_label: null, agent_category: null, agent_operator: null, agent_form: null },
+    ] },
+  ],
+}
+/** What the report holds before an order page is set (api/orders.py empty()): no number at all. */
+export const ORDERS_UNSET: OrdersReport = {
+  set_up: false, steps: [], unread: 0, agents: [], funnel: [], blockers: [],
+  totals: { agent: { sessions: 0, ordered: 0, orders: 0, conversion: null }, human: { sessions: 0, ordered: 0, orders: 0, conversion: null } },
+}
+/** The shop's report while its first sessions are still being read: no session counted yet, four to come. */
+export const ORDERS_UNREAD: OrdersReport = {
+  ...ORDERS_UNSET, set_up: true, steps: ORDERS_LOOK.steps, unread: 4,
+  funnel: ORDERS_LOOK.steps.map((step) => ({ step, agent: { reached: 0, median_ms: null, stopped: 0, stopped_at: [] }, human: { reached: 0, median_ms: null, stopped: 0, stopped_at: [] } })),
+  blockers: ORDERS_LOOK.blockers.map((blocker) => ({ ...blocker, agent: 0, human: 0, moments: [] })),
+}
 /** One SessionRow per look: highlighted (Agent: Human + agent, Agent only), normal (Human, Human on thin evidence),
  *  muted (Script bot). */
 export const ROW_LOOKS: ((s: SessionSummary) => boolean)[] = [

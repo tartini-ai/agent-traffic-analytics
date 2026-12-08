@@ -16,6 +16,7 @@ sys.path.insert(0, os.path.join(ROOT, "tests"))
 sys.path.insert(0, os.path.join(ROOT, "tools"))
 
 import build_timezones  # noqa: E402
+import cake_home  # noqa: E402
 import verdict_cases as cases  # noqa: E402
 from agentcake.detect import verdict, weak  # noqa: E402
 
@@ -35,6 +36,10 @@ SAME = ("class", "row", "name", "verification", "confidence", "category", "segme
 
 def ids(found):
     return {r["id"] for r in weak.reasons(found)}
+
+
+def setUpModule():
+    cake_home.scratch(unittest.addModuleCleanup)  # verdict.decide() reads the lists in use from the data folder
 
 
 class EachSignal(unittest.TestCase):
@@ -112,7 +117,7 @@ class VerdictsUnchanged(unittest.TestCase):
 
 class TimeZones(unittest.TestCase):
     def test_the_builder_reads_zone_tab(self):
-        with tempfile.NamedTemporaryFile("w", suffix=".tab", delete=False) as f:
+        with tempfile.NamedTemporaryFile("w", encoding="utf-8", suffix=".tab", delete=False) as f:
             f.write("# comment\nDE\t+5230+01322\tEurope/Berlin\nCH\t+4723+00832\tEurope/Zurich\n"
                     "LI\t+4709+00931\tEurope/Zurich\tLiechtenstein, here as a shared zone\n")
         self.addCleanup(os.unlink, f.name)

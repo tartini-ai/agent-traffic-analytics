@@ -11,9 +11,9 @@ the token holds and never holds. The WSGI and ASGI mountings: tests/test_edge_py
 """
 import ast, json, os, random, re, unittest
 
-from edge_python_helpers import (CHROME_PAGE, EDGE_PYTHON, HTML, ROOT, SECRET, VECTORS, asgi_head, cake_edge, call_asgi,
-                                 call_wsgi, edge_token, http_scope, mount_asgi, mount_wsgi, payload_of, token_in, values_of,
-                                 vector_extras, wsgi_environ)
+from edge_python_helpers import (CHROME_PAGE, CLIENT_IP, EDGE_PYTHON, HTML, NOW, ROOT, SECRET, VECTORS, asgi_head,
+                                 cake_edge, call_asgi, call_wsgi, edge_token, http_scope, mount_asgi, mount_wsgi,
+                                 payload_of, token_in, values_of, vector_extras, wsgi_environ)
 from test_edge_vectors import random_case  # noqa: E402  (the 300 requests the Node cross-check uses too)
 from tools.check_imports import stdlib_modules  # noqa: E402
 
@@ -65,6 +65,30 @@ class Settings(unittest.TestCase):
         self.assertIn("max_header_names, cut", logs.output[1], "named in the order given")
         payload = payload_of(token_in(values_of(call_wsgi(middleware, wsgi_environ())[1], "server-timing")[0]))
         self.assertEqual(len(payload["hn"]), len(CHROME_PAGE))
+
+
+class Secret(unittest.TestCase):
+    def test_spaces_tabs_and_line_breaks_around_it_are_not_part_of_it_anything_else_around_it_or_inside_it_is(self):
+        def mint(secret):
+            return cake_edge.mint_token(secret, "GET", "/", CHROME_PAGE, NOW, "id-1", ip=CLIENT_IP)
+        token, key = mint(SECRET), cake_edge.network_key(SECRET, CLIENT_IP, NOW)
+        for why, secret in (("a line break after it, as a pipe or a paste leaves it", SECRET + "\n"),
+                            ("a Windows line break after it", SECRET + "\r\n"),
+                            ("spaces and a tab before it, line breaks after it", "  \t" + SECRET + "\r\n\n"),
+                            ("its bytes with a line break after them, as a file holds them", (SECRET + "\n").encode()),
+                            ("its bytes in a bytearray", bytearray((SECRET + "\r\n").encode()))):
+            with self.subTest(why):
+                self.assertEqual(mint(secret), token)
+                self.assertEqual(cake_edge.network_key(secret, CLIENT_IP, NOW), key, "the network key too")
+        for why, secret in (("a vertical tab after it", SECRET + "\v"), ("a form feed after it", SECRET + "\f"),
+                            ("a no-break space after it", SECRET + "\u00a0"), ("a NUL before it", "\0" + SECRET),
+                            ("one of its own spaces taken out", SECRET.replace(" ", "", 1))):
+            with self.subTest(why):
+                made = mint(secret)
+                self.assertIsNotNone(made, "a secret of its own, long enough for a token")
+                self.assertNotEqual(made, token)
+        short = "x" * (cake_edge.SETTINGS["fixed"]["min_secret_bytes"] - 1) + "\n"
+        self.assertIsNone(mint(short), "its length counts without them")
 
 
 class StandsAlone(unittest.TestCase):

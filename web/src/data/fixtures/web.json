@@ -219,10 +219,10 @@
     },
     {
       "name": "ChatGPT",
-      "label": "ChatGPT",
+      "label": "ChatGPT · Cloud browser",
       "category": null,
       "operator": null,
-      "form": null,
+      "form": "cloud_browser",
       "sessions": 6,
       "visitors": 4,
       "page_views": 33,

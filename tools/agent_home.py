@@ -21,7 +21,7 @@ no tools, no setting sources and no saved session, and none of the starting Clau
 (CLAUDECODE and CLAUDE_*: its messaging socket and token, its effort, its config folder).
 
     codex_home(folder=None, real=None) -> folder with auth.json symlink and minimal config.toml
-    codex_env(base=None, folder=None, real=None) -> base (default os.environ) with CODEX_HOME=codex_home(folder)
+    codex_env(base=None, folder=None, real=None) -> base with CODEX_HOME=codex_home(folder), CAKE_HOME a scratch one
     agy_home(folder=None, real=None, model=None) -> folder with Library/Keychains symlink and agy-settings.json
     agy_env(base=None, folder=None, real=None, model=None) -> base with HOME=agy_home(...) and XDG_* stripped
     agy_command(settings_path, model=None, timeout_s=1800, binary=None) -> headless stream-json command list
@@ -77,11 +77,11 @@ def model_settings(real):
     return model + "\n[features]\n" + "".join(f"{name} = false\n" for name in FEATURES_OFF)
 
 
-def temporary_folder():
-    if "folder" not in _TEMPORARY:
-        _TEMPORARY["folder"] = tempfile.mkdtemp(prefix="codex-home-")
-        atexit.register(shutil.rmtree, _TEMPORARY["folder"], True)
-    return _TEMPORARY["folder"]
+def temporary_folder(prefix="codex-home-"):
+    if prefix not in _TEMPORARY:
+        _TEMPORARY[prefix] = tempfile.mkdtemp(prefix=prefix)
+        atexit.register(shutil.rmtree, _TEMPORARY[prefix], True)
+    return _TEMPORARY[prefix]
 
 
 def codex_home(folder=None, real=None):
@@ -108,7 +108,10 @@ def write_if_changed(path, text):
 
 
 def codex_env(base=None, folder=None, real=None):
-    return dict(os.environ if base is None else base, CODEX_HOME=codex_home(folder, real))
+    """base (default os.environ) with CODEX_HOME=codex_home(folder, real), and CAKE_HOME a scratch folder of this
+    process, whatever base had: nothing Codex runs (agentcake, a probe of the code) reaches the person's ~/.cake."""
+    return dict(os.environ if base is None else base, CODEX_HOME=codex_home(folder, real),
+                CAKE_HOME=temporary_folder("cake-home-"))
 
 
 def agy_binary(real=None):
@@ -135,13 +138,8 @@ def agy_model_setting(real):
 
 def agy_settings(real=None, model=None, deny=AGY_DENY_ALL):
     """Session-only settings for headless agy: no tools allowed, no non-workspace access, sandboxed."""
-    settings = {
-        "agentMode": "",
-        "toolPermission": "request-review",
-        "allowNonWorkspaceAccess": False,
-        "enableTerminalSandbox": True,
-        "permissions": {"allow": [], "deny": list(deny)},
-    }
+    settings = {"agentMode": "", "toolPermission": "request-review", "allowNonWorkspaceAccess": False,
+                "enableTerminalSandbox": True, "permissions": {"allow": [], "deny": list(deny)}}
     if not model and real:
         copied = agy_model_setting(real)
         if copied:
@@ -341,8 +339,8 @@ def _ask_codex(prompt, reply_path, model, timeout_s, real, binary):
     cmd = list(CODEX_CMD) + list(CODEX_NO_APPS) + (["-m", model] if model else []) + ["-o", str(reply_path), "-"]
     with tempfile.TemporaryDirectory(prefix="judge-cwd-") as empty:
         try:
-            done = subprocess.run(cmd, input=prompt, capture_output=True, text=True, timeout=timeout_s,
-                                  cwd=empty, env=codex_env(real=os.path.join(real, ".codex")))
+            done = subprocess.run(cmd, input=prompt, capture_output=True, text=True, encoding="utf-8",
+                                  timeout=timeout_s, cwd=empty, env=codex_env(real=os.path.join(real, ".codex")))
             log = f"backend codex\nexit {done.returncode}\n--- stderr (tail)\n{done.stderr[-4000:]}\n"
         except subprocess.TimeoutExpired:
             log = f"backend codex\ntimed out after {timeout_s} s\n"
@@ -359,7 +357,7 @@ def _ask_agy(prompt, reply_path, model, timeout_s, real, binary):
                           binary=binary or agy_binary(real=real))
         reply = ""
         try:
-            done = subprocess.run(cmd, input=agy_stream_input(prompt), capture_output=True, text=True,
+            done = subprocess.run(cmd, input=agy_stream_input(prompt), capture_output=True, text=True, encoding="utf-8",
                                   timeout=timeout_s, cwd=empty, env=env)
             reply, info = parse_agy_stream(done.stdout)
             note = f"asked for {model}, the session ran {info['model']}: reply dropped\n"
@@ -383,8 +381,8 @@ def _ask_claude(prompt, reply_path, model, timeout_s, real, binary):
         cmd = claude_command(model=model, effort=effort, binary=binary or claude_binary(real=real))
         reply = ""
         try:
-            done = subprocess.run(cmd, input=prompt, capture_output=True, text=True, timeout=timeout_s,
-                                  cwd=empty, env=claude_env(folder=home, real=real))
+            done = subprocess.run(cmd, input=prompt, capture_output=True, text=True, encoding="utf-8",
+                                  timeout=timeout_s, cwd=empty, env=claude_env(folder=home, real=real))
             reply, info = parse_claude_stream(done.stdout)
             note = ""
             if info["tools"] != [] or info["mcp_servers"] != [] or info["tool_calls"]:

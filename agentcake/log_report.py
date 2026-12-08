@@ -40,7 +40,7 @@ def stored_report():
     """The report in cake.db, read without writing; None when there is no database, no settings table, no import."""
     if not os.path.exists(paths.db_file()):
         return None
-    con = sqlite3.connect(f"file:{paths.db_file()}?mode=ro", uri=True)
+    con = sqlite3.connect(paths.sqlite_uri(paths.db_file(), "mode=ro"), uri=True)
     try:
         row = con.execute("SELECT value FROM settings WHERE key=?", (SETTING,)).fetchone()
     except sqlite3.OperationalError:  # a database older than the settings table

@@ -1,5 +1,5 @@
 {
- "about": "Limits and exceptions for tools/check_size.py, tools/check_hardcode.py, tools/check_imports.py and tools/check_agent_mcp.py. Paths are relative to the repository; every exception says why.",
+ "about": "Limits and exceptions for tools/check_size.py, tools/check_hardcode.py, tools/check_imports.py and tools/check_agent_mcp.py. Paths are relative to the repository, with / between folders on every system; every exception says why.",
  "check_size": {
   "max_lines": 400,
   "suffixes": [

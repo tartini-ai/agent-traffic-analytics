@@ -4,18 +4,22 @@ logs_command(args) -> exit code: 0, 1 when an error stops the import, 2 on a usa
 
 `logs import <file>... [--format NAME | --nginx-format 'FORMAT' | --apache-format 'FORMAT'] [--since 10m] [--to URL]`
 reads each file line by line in the format named, given as the web server's own format string, or detected from the
-first lines (log_formats.py). Its page requests (is_page_request: a GET, not a redirect, not a static file, a document
-when the log says) go to /edge (edge_api.py) in batches signed with the server half's secret of this CAKE_HOME: to
-this computer's AgentCake, or with --to to the public listener of an AgentCake server (http://192.0.2.10:8080/cake),
-whose secret must then be in this CAKE_HOME's srv_secret. A record holds the line's time, address, method, target,
-status, Host, scheme and the headers data/logs.json "send_headers" lists, never cookies or credentials; AgentCake keeps
-what the matched ones say and never the address. The file is not copied, and nothing of it is written or printed
-here. --since 10m sends only the lines of the last 10 minutes (units s, m, h, d), for a run every few minutes; Agent
-Cake keeps a line sent twice once.
+first lines (log_formats.py). A named format's lines may give way to those of the format that replaces it, or of the
+one it replaces (log_formats.related): the site changed its format within the file. Its page requests
+(is_page_request: a GET, not a redirect, not a static file, a document when the log says) go to /edge (edge_api.py)
+in batches signed with the server half's secret of this CAKE_HOME: to this computer's AgentCake, or with --to to the
+public listener of an AgentCake server (http://192.0.2.10:8080/cake), whose secret must then be in this CAKE_HOME's
+srv_secret. A record holds the line's time, address, method, target, status, Host, scheme and the headers
+data/logs.json "send_headers" lists, never cookies or credentials; AgentCake keeps what the matched ones say and never
+the address. The file is not copied, and nothing of it is written or printed here. --since 10m sends only the lines
+of the last 10 minutes (units s, m, h, d), for a run every few minutes; AgentCake keeps a line sent twice once.
 
 One summary per file: lines, page requests sent, matched, already imported, dropped, other lines, older, unreadable;
 then the recommended headers the format lacks and those empty on every page request, which also go to AgentCake with
-every batch for doctor (log_report.py). `logs formats` prints the formats and the recommended configuration lines.
+every batch for doctor (log_report.py), with the headers the format logs (fields.logged: one it logs that a request
+did not send is missing, not unknown). A batch holds the lines of one format; the summary names the format of the
+last lines sent, or, in a run that sent none, of the last line read.
+`logs formats` prints the formats and the recommended configuration lines.
 """
 import itertools
 import json
@@ -23,19 +27,22 @@ import re
 import secrets
 import sys
 import urllib.error
+import urllib.parse
 import urllib.request
 from collections import Counter
 from dataclasses import dataclass
 from http import HTTPStatus
 from typing import Optional
 
-from agentcake import log_formats, paths
+from agentcake import digits, log_formats, paths
 from agentcake.config import base_url, load_cfg
 from agentcake.datafiles import load
 from agentcake.edge_secret import ensure_secret, srv_secret
 from agentcake.edge_signature import HEADER, sign
 from agentcake.edge_token import skipped_path
+from agentcake.ping import HTTP, local
 from agentcake.responses import JSON
+from agentcake.site_origin import LOOPBACK_NAMES
 from agentcake.storage_config import now_ms as clock_ms
 from agentcake.units import MS_PER_S
 from agentcake.wording import text
@@ -126,11 +133,15 @@ def parse_options(args):
 
 
 def parse_since(value):
+    """--since in seconds: a number and a unit (data/logs.json duration_units), back no further than 1970; the number
+    read as text (digits.py), so that thousands of digits are a usage error too, not a traceback."""
     found, units = SINCE.fullmatch(value), SPEC["duration_units"]
     number, unit = found.groups() if found else (None, None)
-    if unit not in units:
+    seconds = units.get(unit)  # a unit is one letter (SINCE): never the table's "about"
+    count = digits.value(number, clock_ms() // MS_PER_S // seconds) if seconds else None
+    if count is None:
         raise UsageError(text("logs_bad_since"))
-    return int(number) * units[unit]
+    return count * seconds
 
 
 def _given_format(given):
@@ -192,31 +203,74 @@ def fits(sent):
     return all(value is None or len(value) <= caps[kind] for kind, value in texts)
 
 
+def record_size(sent):
+    """The bytes the record takes in an envelope's records, with the separator before it."""
+    return len(json.dumps(sent, separators=(",", ":")).encode()) + len(RECORD_SEPARATOR)
+
+
 class Run:
     """One log's import: its counts, the batch being filled and how many page requests had each recommended field."""
 
     def __init__(self, log_format, sender, since_ms):
         self.format, self.sender, self.since_ms = log_format, sender, since_ms
+        self.others = log_formats.related(log_format)
         self.id = secrets.token_hex(EDGE["run_id_bytes"])
         self.counts, self.seen, self.batch, self.batch_bytes = Counter(), Counter(), [], 0
-        self.room = sender.max_body - len(self.encode([]))
+        self.room, self.last_read = self._room(log_format), None
 
     def add(self, line):
         if not line.strip():
             return
         self.counts["lines"] += 1
-        record = self.format.parse(line)
+        record, log_format = self.read(line)
         if record is None:
             self.counts["unreadable"] += 1
-        elif not is_page_request(record):
+            return
+        self.last_read = log_format
+        if not is_page_request(record):
             self.counts["skipped"] += 1
         elif self.since_ms is not None and record.t_ms < self.since_ms:
             self.counts["older"] += 1
         else:
-            self._send_later(record)
+            sent = to_json(record)
+            room = self.room if log_format is self.format else self._room(log_format)
+            if not fits(sent) or record_size(sent) > room:  # /edge would not read it, or no envelope can take it:
+                self.counts["unreadable"] += 1             # it changes nothing, not the run's format either
+                return
+            if log_format is not self.format:
+                self._switch(log_format)
+            self._send_later(record, sent)
+
+    def read(self, line):
+        """(the line's record, the format that read it): the run's format, else a related one; (None, None) when no
+        format reads it."""
+        for log_format in [self.format, *self.others]:
+            record = log_format.parse(line)
+            if record is not None:
+                return record, log_format
+        return None, None
+
+    def _switch(self, log_format):
+        """A page request to send is in a related format (or, at the end of a run that sent none, the last line read
+        is), which becomes the run's from this line on: the lines before it go first, as a batch holds one format's."""
+        if self.batch:
+            self._flush()
+        self.format, self.others = log_format, log_formats.related(log_format)
+        self.room = self._room(log_format)
+
+    def _room(self, log_format):
+        """The bytes a batch's records may take with their separators in an envelope of log_format: the body limit
+        less the envelope around them with its longest report (the always-sent fields it may name as empty once enough
+        requests came), and plus one separator, as the first record has none."""
+        always = [name for name, spec in SPEC["recommended"]["fields"].items() if spec["always_sent"]]
+        fields = {"missing": log_format.missing(), "empty": always, "logged": log_format.headers_sent()}
+        return self.sender.max_body - len(self.encode([], fields, log_format)) + len(RECORD_SEPARATOR)
 
     def finish(self):
-        """Send what is left: always once more, so that the last batch carries the whole report."""
+        """Send what is left: always once more, so that the last batch carries the whole report. A run that sent no
+        line reports the format of the last line it read, the one the log is in now."""
+        if not self.counts["sent"] and self.last_read is not None and self.last_read is not self.format:
+            self._switch(self.last_read)
         self._flush()
 
     def summary(self, path):
@@ -231,23 +285,21 @@ class Run:
         return "\n".join(lines)
 
     def fields(self):
-        """The recommended fields the format lacks, and the always-sent ones no page request had (once enough came)."""
+        """The recommended fields the format lacks, the always-sent ones no page request had (once enough came), and
+        the headers the format logs."""
         missing, recommended = self.format.missing(), SPEC["recommended"]
         enough = self.counts["sent"] >= recommended["empty_min_requests"]
         empty = [name for name, spec in recommended["fields"].items()
                  if enough and spec["always_sent"] and name not in missing and not self.seen[name]]
-        return {"missing": missing, "empty": empty}
+        return {"missing": missing, "empty": empty, "logged": self.format.headers_sent()}
 
-    def encode(self, records):
-        return json.dumps({"v": ENVELOPE_VERSION, "run": self.id, "format": self.format.name, "fields": self.fields(),
-                           "records": records}, separators=(",", ":")).encode()
+    def encode(self, records, fields=None, log_format=None):
+        return json.dumps({"v": ENVELOPE_VERSION, "run": self.id, "format": (log_format or self.format).name,
+                           "fields": self.fields() if fields is None else fields, "records": records},
+                          separators=(",", ":")).encode()
 
-    def _send_later(self, record):
-        sent = to_json(record)
-        size = len(json.dumps(sent, separators=(",", ":")).encode()) + len(RECORD_SEPARATOR)
-        if not fits(sent) or size > self.room:
-            self.counts["unreadable"] += 1
-            return
+    def _send_later(self, record, sent):
+        size = record_size(sent)
         if self.batch and (len(self.batch) >= BATCH_RECORDS or self.batch_bytes + size > self.room):
             self._flush()
         self.counts["sent"] += 1
@@ -273,18 +325,30 @@ class Sender:
 
     def post(self, body):
         signature = sign(self.secret, body, clock_ms())
-        request = urllib.request.Request(self.url, data=body, method="POST",
-                                         headers={"Content-Type": JSON, HEADER: signature})
-        try:
-            with urllib.request.urlopen(request, timeout=self.timeout) as answer:
+        try:  # urllib reads the address as the request is made, and so does opener()
+            request = urllib.request.Request(self.url, data=body, method="POST",
+                                             headers={"Content-Type": JSON, HEADER: signature})
+            with self.opener()(request, timeout=self.timeout) as answer:
                 return json.loads(answer.read())
         except urllib.error.HTTPError as error:
             entry = "logs_refused_secret" if error.code == HTTPStatus.FORBIDDEN else "logs_refused"
             raise ImportStopped(text(entry, url=self.url, status=error.code,
                                      path=paths.tilde(paths.secret_file()))) from None
-        except (urllib.error.URLError, OSError, ValueError) as error:  # no answer, or not the JSON of /edge
+        except (urllib.error.URLError, OSError, ValueError) as error:  # no answer, an address that cannot be read,
+            # or not the JSON of /edge
             raise ImportStopped(text("logs_unreachable", url=self.url,
                                      error=getattr(error, "reason", None) or error)) from None
+
+    def opener(self):
+        """This computer's AgentCake directly, never through a proxy: over plain HTTP with ping.local's opener, over TLS
+        (--to https://...) with one of its own, made here as its HTTPS handler loads the TLS settings; a server (--to)
+        as the system's settings say."""
+        address = urllib.parse.urlsplit(self.url)
+        if address.hostname not in LOOPBACK_NAMES:
+            return urllib.request.urlopen
+        if address.scheme == HTTP:
+            return local().open
+        return urllib.request.build_opener(urllib.request.ProxyHandler({})).open
 
 
 def print_formats():

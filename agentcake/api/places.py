@@ -25,7 +25,7 @@ def _credit(source):
 
 
 def update_command():
-    return answers.words()["lists_update"].format(launcher=paths.tilde(paths.launcher()))
+    return answers.words()["lists_update"].format(launcher=paths.page_launcher())
 
 
 def answer(c):

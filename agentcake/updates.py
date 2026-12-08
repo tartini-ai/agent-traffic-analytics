@@ -15,7 +15,8 @@ wrote at the next lookup (detect/lists.py and geoip.py notice a new copy). A chi
 is killed, is a failed run of the parts that were due, recorded as any failure. It runs in a process group of its own,
 so a Ctrl-C meant for serve in a terminal doesn't cut it short, but in serve's session: on Linux a new session is a new
 scheduler autogroup, where its nice value would count only against its own threads, not against serve (sched(7)). It
-writes where serve writes (cake.log, the journal, the container's log).
+writes where serve writes (cake.log, the journal, the container's log). On Windows, which has no nice value, it starts
+at the lowest priority class instead, with no window of its own (processes.child_options).
 
 A part is due once its last success is every_days old: the lists counted from the day they were built, so a new
 release's own lists are fresh, and the city database from when it was downloaded or last found current. A server without
@@ -41,26 +42,24 @@ imported only when a part runs, in the child or in `agentcake lists update`, nev
                                      child_command) in a process of its own; the failure it recorded for a child that
                                      ended with another status than 0, else None (the child recorded its run, or
                                      nothing was due)
-    child_command(parts) -> [python, -I, -c, code, part...]: child() of this installation, which is the folder that
-                                     holds the agentcake package put first on sys.path (a wheel's site-packages, the
-                                     release folder or checkout, or the .pyz itself), so it runs the same AgentCake as
-                                     serve whichever way it was installed
+    child_command(parts) -> [python, -I, -X utf8, -c, code, part...] (processes.own_python): child() of this
+                                     installation, which is the folder that holds the agentcake package put first on
+                                     sys.path (a wheel's site-packages, the release folder or checkout, or the .pyz
+                                     itself), so it runs the same AgentCake as serve whichever way it was installed
     child(parts=None, now=None, fetchers=None) -> 0: run(AUTO, ...) of the parts named (default: sys.argv[1:]), at nice
-                                     value child_nice
+                                     value child_nice where the system has one
     status(c=None) -> {"auto", "last", "failures", "failing"}: what /api/settings, /api/health and doctor show
     untried(part) -> whether no update has recorded the part here yet, neither done nor failed (a skipped part leaves
                                      no mark): on a new server, the city database before serve's first check
     start() -> a threading.Event that ends the checks (serve sets it when it stops)
     loop(stop, first_s, every_s, once), first_wait(rng)    the thread's body and its first wait (the tests drive them)
-    exclusive(wait) -> context manager: whether this process holds the update lock
+    exclusive(wait) -> context manager: whether this process holds the update lock (locks.exclusive on lock_file)
 
 The record, <CAKE_HOME>/updates.json: "last" {at, how: auto | manual, ok, error, parts: {part: updated | current |
 skipped | failed}}, "failures" (failed runs in a row) and each part's last success and last failure ("parts", as ISO
 times). fetchers: {part: fetch} in place of the downloads, which the tests pass to stay offline.
 """
-import contextlib
 import datetime
-import fcntl
 import json
 import os
 import random
@@ -69,7 +68,7 @@ import sys
 import threading
 import traceback
 
-from agentcake import config, geoip, paths
+from agentcake import config, files, geoip, locks, paths, processes
 from agentcake.detect import lists
 
 SETTING = "lists_auto_update"
@@ -109,8 +108,7 @@ def read_state():
     """What updates.json holds; {} before the first update, and for a file that cannot be read or holds what no run
     writes (edited by hand, or by another version), which the next run writes again from the start."""
     try:
-        with open(_path("state_file"), encoding="utf-8") as f:
-            state = json.load(f)
+        state = json.loads(files.read_text(_path("state_file")))  # on Windows, read again while a run replaces it
     except (OSError, ValueError):
         return {}
     return state if _as_written(state) else {}
@@ -137,35 +135,17 @@ def _write_state(state):
     staged = path + ".incoming"
     with open(staged, "w", encoding="utf-8") as f:
         json.dump(state, f, indent=config.JSON_INDENT)
-    os.replace(staged, path)
+    files.replace(staged, path)  # on Windows, tried again while doctor or a status request reads the record
 
 
-@contextlib.contextmanager
 def exclusive(wait):
     """One update at a time, across processes: the background one and `agentcake lists update` would otherwise clear
-    each other's half-written downloads. wait: block until the other one ends; else yield False at once."""
+    each other's half-written downloads. wait: block until the other one ends; else yield False at once. A lock file
+    another user left (root running `agentcake lists update` on the data folder) still locks (locks.py): the update
+    runs and records what it could not write, instead of failing before it starts and recording nothing."""
     path = _path("lock_file")
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    with _lock_file(path) as handle:
-        try:
-            fcntl.flock(handle, fcntl.LOCK_EX if wait else fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            yield False
-            return
-        try:
-            yield True
-        finally:
-            fcntl.flock(handle, fcntl.LOCK_UN)
-
-
-def _lock_file(path):
-    """The lock file, made when it is missing. One this user may not write (another user's: root running `agentcake
-    lists update` on the data folder) is opened to read, as flock() needs no write access: the update still runs and
-    records what it could not write, instead of failing before it starts and recording nothing."""
-    try:
-        return open(path, "a")
-    except PermissionError:
-        return open(path, "rb")
+    return locks.exclusive(path, wait)
 
 
 def _update_lists(c, now, fetch):
@@ -233,13 +213,24 @@ def due(c, now):
         return []
     marks, every = read_state().get("parts", {}), datetime.timedelta(days=settings()["every_days"])
     built = datetime.datetime.combine(datetime.date.fromisoformat(lists.current().built), datetime.time(), tzinfo=UTC)
-    found = [LISTS] if _part_due(marks.get(LISTS, {}), built, now, every) else []
+    found = [LISTS] if _part_due(_lists_mark(marks.get(LISTS, {}), built), built, now, every) else []
     if geoip.sees_addresses(c):
         database = geoip.database()
         downloaded = _time(database.built_at) if database else None
         if _part_due(marks.get(PLACES, {}), downloaded, now, every, missing=database is None):
             found.append(PLACES)
     return found
+
+
+def _lists_mark(mark, built):
+    """The lists' mark as due() counts it: a success whose lists are newer than the ones in use made no lists this
+    version reads (the version before built them differently, lists_recipe.py, or they can't be read), so it counts as
+    a failure at its time: tried again after retry_after_s, not a month later. A failure recorded with it came after
+    it (a success clears failed_at), whatever the clock said: that one counts."""
+    ok = _time(mark.get("ok_at"))
+    if not (ok and ok.date() > built.date()):
+        return mark
+    return {"failed_at": mark.get("failed_at") or mark["ok_at"]}
 
 
 def _part_due(mark, in_use_at, now, every, missing=False):
@@ -259,7 +250,7 @@ def check(c=None, now=None, command=None):
     if not parts:
         return None
     try:
-        ended = subprocess.run((command or child_command)(parts), process_group=0).returncode
+        ended = subprocess.run((command or child_command)(parts), **processes.child_options()).returncode
     except OSError as error:  # this Python could not be started again
         failure = str(error)
     else:
@@ -273,7 +264,7 @@ def check(c=None, now=None, command=None):
 def child_command(parts):
     root = os.path.dirname(paths.PACKAGE_DIR)
     code = f"import sys; sys.path.insert(0, {root!r}); from agentcake import updates; sys.exit(updates.child())"
-    return [sys.executable, "-I", "-c", code, *parts]
+    return processes.own_python("-c", code, *parts)
 
 
 def child(parts=None, now=None, fetchers=None):
@@ -284,7 +275,10 @@ def child(parts=None, now=None, fetchers=None):
 
 def _yield_cpu():
     """This process, before it downloads or converts anything, at nice value child_nice. Never above the priority it
-    started with: an unprivileged process may lower its own priority, not raise it."""
+    started with: an unprivileged process may lower its own priority, not raise it. Windows has no nice value: there
+    the process started at the lowest priority class (processes.child_options)."""
+    if not hasattr(os, "setpriority"):
+        return
     started = os.getpriority(os.PRIO_PROCESS, 0)
     os.setpriority(os.PRIO_PROCESS, 0, max(started, settings()["child_nice"]))
 

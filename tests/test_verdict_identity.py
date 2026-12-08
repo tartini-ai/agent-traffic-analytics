@@ -5,9 +5,8 @@
 The name layer reads the User-Agent of each half, navigator.platform and Signature-Agent against the bundled lists;
 a tool anyone can run (HeadlessChrome, curl) names no product, and names that disagree name none. The verification
 layer: a verified signature or the operator's published range verifies; a name that a range could verify, seen from
-outside it, is impersonation, and so is a signature that does not verify, unless it covers what a proxy may rewrite:
-its name is then checked against the published ranges as if nothing were signed; a missing or expired key, local mode
-or no address leave the name self-reported.
+outside it, is impersonation, and so is a signature that does not verify, unless it covers what a proxy may rewrite;
+a missing or expired key, local mode or no address leave the name self-reported.
 """
 import dataclasses, os, sys, unittest
 
@@ -18,17 +17,11 @@ sys.path.insert(0, os.path.join(ROOT, "tests"))
 from test_lists_overlap import exclusive_address, shared_address  # noqa: E402
 from verdict_cases import (CHATGPT_USER, CHROME_MAC, GOOGLEBOT, HEADLESS, MANUS, declared, evidence,  # noqa: E402
                            first_address, forged, verified)
-from agentcake.detect import lists, verdict, verdict_identity  # noqa: E402
+from agentcake.detect import lists, verdict, verdict_identity, webbotauth  # noqa: E402
 
 GPTBOT = "Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko); compatible; GPTBot/1.1; +https://openai.com/gptbot"
 OAI_SEARCHBOT = ("Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko); compatible; OAI-SearchBot/1.0; "
                  "+https://openai.com/searchbot")
-GOOGLE_AGENT = ("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko; compatible; Google-Agent; "
-                "+https://developers.google.com/crawling/docs/crawlers-fetchers/google-agent) Chrome/157.0.0.0 "
-                "Safari/537.36")
-GOOGLE_SIGNER = "agent.bot.goog"
-GOOGLE_RANGE = "google-user-triggered-agents"  # the range Google publishes for Google-Agent (ip_ranges.json)
-PROXY_COVERS = '"@target-uri" "@method" "signature-agent";key="g"'  # @target-uri: a proxy may rewrite it
 
 
 def identify(**kwargs):
@@ -96,53 +89,6 @@ class Verifying(unittest.TestCase):
         found = identify(signatures={"collector": sig})
         self.assertEqual((found.entry["id"], found.status, found.impersonating), ("chatgpt", "unverifiable", None))
 
-    def test_unverifiable_signature_leaves_the_published_range_to_verify(self):
-        unverifiable = {"collector": forged(GOOGLE_SIGNER, covers=PROXY_COVERS)}
-        for uas in (GOOGLE_AGENT, CHROME_MAC):  # named by the User-Agent too, or by Signature-Agent alone
-            with self.subTest(uas):
-                found = identify(uas=uas, address=first_address(GOOGLE_RANGE), signatures=unverifiable)
-                self.assertEqual((found.entry["id"], found.status, found.via, found.evidence, found.impersonating),
-                                 ("google-agent", "verified", "ip", ("ip_range",), None))
-                self.assertEqual(reason_ids(found)[-2:], ["verify.signature-proxy", "verify.ip-range"])
-                self.assertEqual(found.verify_layer, {"state": "agent"})
-        forgery = identify(uas=GOOGLE_AGENT, address=first_address(GOOGLE_RANGE),
-                           signatures={"collector": forged(GOOGLE_SIGNER)})  # covers nothing a proxy rewrites
-        self.assertEqual((forgery.entry, forgery.status, forgery.impersonating["id"]),
-                         (None, "impersonation", "google-agent"))
-        self.assertNotIn("verify.ip-range", reason_ids(forgery))
-
-    def test_unverifiable_signature_outside_the_published_range_is_impersonation(self):
-        unverifiable = {"collector": forged(GOOGLE_SIGNER, covers=PROXY_COVERS)}
-        for uas in (GOOGLE_AGENT, CHROME_MAC):
-            with self.subTest(uas):
-                found = identify(uas=uas, signatures=unverifiable)
-                self.assertEqual((found.entry, found.status, found.impersonating["id"], found.evidence),
-                                 (None, "impersonation", "google-agent", ("impersonation",)))
-                self.assertEqual(reason_ids(found)[-2:], ["verify.signature-proxy", "verify.ip-mismatch"])
-        signed = identify(uas=GOOGLE_AGENT, signatures={"collector": verified(GOOGLE_SIGNER)})  # a signature that holds
-        self.assertEqual((signed.entry["id"], signed.status, signed.via), ("google-agent", "verified", "signature"))
-
-    def test_unverifiable_signature_with_no_address_to_check_stays_unverifiable(self):
-        unverifiable = {"collector": forged(GOOGLE_SIGNER, covers=PROXY_COVERS)}
-        for why, case in (("verify.no-address", {"address": None}), ("verify.local", {"mode": "local"})):
-            with self.subTest(why):
-                found = identify(uas=GOOGLE_AGENT, signatures=unverifiable, **case)
-                self.assertEqual((found.entry["id"], found.status, found.impersonating, found.evidence),
-                                 ("google-agent", "unverifiable", None, ("declared",)))
-                self.assertEqual(reason_ids(found)[-2:], ["verify.signature-proxy", why])
-
-    def test_verdict_decide_names_an_agent_verified_by_its_range_after_an_unverifiable_signature(self):
-        signatures = {"collector": forged(GOOGLE_SIGNER, covers=PROXY_COVERS)}
-        inside = verdict.decide(evidence(uas=GOOGLE_AGENT, platform="Linux x86_64", signatures=signatures,
-                                         address=first_address(GOOGLE_RANGE)))
-        self.assertEqual((inside["class"], inside["name"], inside["verification"], inside["confidence"],
-                          inside["impersonating"]), ("agent", "google-agent", "verified", "certain", None))
-        outside = verdict.decide(evidence(uas=GOOGLE_AGENT, platform="Linux x86_64", signatures=signatures))
-        self.assertEqual((outside["class"], outside["name"], outside["verification"], outside["impersonating"]),
-                         ("agent", None, "impersonation", "google-agent"))
-        proxy_note = next(r for r in outside["reasons"] if r["id"] == "verify.signature-proxy")
-        self.assertNotIn("isn't marked as impersonation", proxy_note["text"])  # the range marks this one
-
     def test_missing_key_is_self_reported(self):
         found = identify(signatures={"server": declared("chatgpt.com")})
         self.assertEqual((found.entry["id"], found.status, found.impersonating), ("chatgpt", "self_reported", None))
@@ -170,6 +116,27 @@ class Verifying(unittest.TestCase):
         outside = identify(uas=GOOGLEBOT)
         self.assertEqual((outside.entry, outside.status, outside.impersonating["id"]),
                          (None, "impersonation", "googlebot"))
+
+    def test_a_verified_signature_holds_from_outside_its_companys_published_ranges(self):
+        # docs/agents.md: a name from outside its company's ranges is impersonation unless a signature verifies it
+        google_agent = CHROME_MAC + " Google-Agent"
+        unsigned = identify(uas=google_agent)  # NOWHERE: in no published range
+        self.assertEqual((unsigned.status, unsigned.impersonating["id"]), ("impersonation", "google-agent"))
+        signed = identify(uas=google_agent, signatures={"collector": verified("agent.bot.goog")})
+        self.assertEqual((signed.entry["id"], signed.status, signed.via), ("google-agent", "verified", "signature"))
+
+    def test_a_signature_over_what_a_proxy_rewrites_is_checked_against_no_range(self):
+        # docs/agents.md: such a mismatch isn't impersonation, and AgentCake then checks no range for the name, even
+        # one that confirms it; a bare Signature-Agent claim from that range is verified by it (third Codex review)
+        # a plain browser's User-Agent, so the name can only come from Signature-Agent (fourth Codex review)
+        inside = first_address("google-user-triggered-agents")
+        claim = webbotauth.Verification(webbotauth.DECLARED, "claim-only", claimed="agent.bot.goog")  # no signature
+        claimed = identify(uas=CHROME_MAC, address=inside, signatures={"collector": claim})
+        self.assertEqual((claimed.entry["id"], claimed.status, claimed.via), ("google-agent", "verified", "ip"))
+        rewritten = forged("agent.bot.goog", covers='"@authority" "@path" "signature-agent"')
+        found = identify(uas=CHROME_MAC, address=inside, signatures={"collector": rewritten})
+        self.assertEqual((found.entry["id"], found.status, found.via), ("google-agent", "unverifiable", None))
+        self.assertNotIn("verify.ip-range", reason_ids(found))
 
     def test_local_mode_and_no_address_cannot_verify(self):
         local = identify(mode="local", uas=GOOGLEBOT)

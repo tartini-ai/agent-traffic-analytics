@@ -2,21 +2,23 @@
 stand-in collector.
 
 The rules, in real tabs of one profile on a clock the test sets (session.js with the tabs' real sessionStorage and
-localStorage): two tabs have the same browser session (`bs`), each its own tab id (`w`) and tab session (`s`); a tab
-quiet for 40 minutes while another is busy keeps the browser session and its tab id, and its own session is cut as
-before; once no tab has acted for 30 minutes the next activity begins the browser's next session (with a new tab id)
-and the other tab takes it, keeping its tab id; the same at 24 hours; a window opened with window.open gets a copy of
-the opener's sessionStorage from Chromium, and it and a duplicated tab get a new tab id and tab session while the
-original keeps its own, also after a reload; reset() in one tab begins a new browser session, tab id, tab session and
-visitor, and the other tab takes the session and the visitor at its next activity (its session record saying "tab");
-where localStorage is refused, each tab has a browser session of its own, kept in its sessionStorage (its next page
-goes on with it), and nothing throws; where it takes no writes and holds a session that ended, the page keeps a session
-of its own without a cut per activity.
+localStorage; with two tabs, what one writes there reaches the other half a second late, as on a slow machine, and a tab
+takes its next step once it has read what it needs): two tabs have the same browser session (`bs`), each its own tab id
+(`w`) and tab session (`s`); a tab quiet for 40 minutes while another is busy keeps the browser session and its tab id,
+and its own session is cut as before; once no tab has acted for 30 minutes the next activity begins the browser's next
+session (with a new tab id) and the other tab takes it, keeping its tab id; the same at 24 hours; a window opened with
+window.open gets a copy of the opener's sessionStorage from Chromium, and it and a duplicated tab get a new tab id and
+tab session while the original keeps its own, also after a reload; reset() in one tab begins a new browser session, tab
+id, tab session and visitor, and the other tab takes the session and the visitor at its next activity (its session
+record saying "tab"); where localStorage is refused, each tab has a browser session of its own, kept in its
+sessionStorage (its next page goes on with it), and nothing throws; where it takes no writes and holds a session that
+ended, the page keeps a session of its own without a cut per activity.
 
 The whole cake.js, in real time: every batch carries `bs` and `w` (32 hexadecimal digits) besides the fields it always
 had; two tabs and a window opened by one of them send the same `bs` with different `w` and `s`; a tab that goes to
 another page of the site and back keeps its `w` and `s`; after reset() in one tab and a click in the other, both send
-the new `bs` and the new visitor id.
+the new `bs` and the new visitor id, and by the end of the scenario the window, untouched since, has begun no session
+(when it loses focus later, as the browser context closes, it does).
 
 Skipped, saying what is missing, without node, playwright-core or Chromium (see harness.py).
 """
@@ -177,7 +179,9 @@ class SessionTabs(unittest.TestCase):
         self.assertEqual(two_last["w"], two_first["w"])
         self.assertNotEqual(two_last["s"], two_first["s"])
         self.assertNotIn("idh", two_last)
-        records = {name: [r["why"] for b in batches for r in b["x"] if r.get("ty") == SCRIPT["session"]["record"]]
+        # What the tabs did in the scenario: as the browser context closes, the popup loses focus and may still send.
+        records = {name: [r["why"] for b in batches for r in b["x"]
+                          if r.get("ty") == SCRIPT["session"]["record"] and r["t"] <= self.script["ended"]]
                    for name, batches in tabs.items()}
         self.assertEqual(records, {"one": ["reset"], "two": ["tab"], "popup": []})
 

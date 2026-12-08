@@ -14,6 +14,7 @@ import shutil
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
@@ -279,6 +280,24 @@ class NodeCopy(Folder):
         for spec, folder in named.items():
             with self.subTest(spec=spec):
                 self.assertEqual(site_code.local_folder(spec), folder)
+
+    def test_a_path_from_either_systems_root_is_outside_the_site_whichever_computer_reads_it(self):
+        """The same package.json goes to every computer; and Python 3.13 and later on Windows call /opt not absolute
+        (it has no drive letter), so os.path.isabs says False there."""
+        with mock.patch.object(os.path, "isabs", return_value=False):
+            for spec in ("file:/opt/agentcake/edge/node", "link:/srv/agentcake-edge", "file:\\opt\\agentcake-edge",
+                         "file:C:/agentcake-edge", "file:C:/../agentcake-edge", "file:C:agentcake-edge",
+                         "file:\\\\server\\share\\agentcake-edge"):
+                with self.subTest(spec=spec):
+                    self.assertIsNone(site_code.local_folder(spec))
+
+    def test_a_path_with_a_backslash_is_no_folder_of_the_site_as_npm_reads_it_two_ways(self):
+        """npm 10 takes a \\ for a separator on every computer; npm 11 on macOS and Linux for part of a name, so
+        file:.\\agentcake-edge names a folder called .\\agentcake-edge there, which the site does not have."""
+        for spec in ("file:.\\agentcake-edge", "file:sub\\agentcake-edge", "file:..\\vendor/../agentcake-edge"):
+            with self.subTest(spec=spec):
+                self.assertIsNone(site_code.local_folder(spec))
+        self.assertEqual(site_code.local_folder("file:./agentcake-edge"), "agentcake-edge")
 
 
 class Language(Folder):

@@ -1,21 +1,35 @@
 # Caddy in front of AgentCake, on AgentCake's own subdomain: the default way to see the visitors of a public website
-# (SERVER.md). docker-compose.yml runs it next to AgentCake; without Docker it is the Caddyfile of the caddy package
-# (/etc/caddy/Caddyfile). Put the name your DNS record points at this server in place of cake.example.com below.
+# (SERVER.md). docker-compose.yml runs it next to AgentCake; without Docker, the caddy package's /etc/caddy/Caddyfile
+# imports it as /etc/caddy/agentcake.caddyfile: on its first line, since the global options below must be a
+# Caddyfile's first block, or after the server's own global options, which then take the servers block below
+# (SERVER.md says how). Put the name your DNS record points at this server in place of cake.example.com below.
 #
 # Caddy gets the HTTPS certificate for that name from Let's Encrypt, and renews it, once the name's A (and AAAA)
 # record points here and ports 80 and 443 are open. It passes only the page script and collect on to AgentCake's
 # public listener (the settings public_listen 127.0.0.1:8080 and path_prefix /cake) and answers 404 to anything else:
-# the dashboard stays on this server's 127.0.0.1. It keeps no access log, so the visitors' addresses are not written
-# down here.
+# that name never opens the dashboard. It keeps no access log, so the visitors' addresses are not written down here.
 #
 # AgentCake, with trust_lb on, believes the three X-Cake headers it receives. Caddy sets two of them, the visitor's
 # address and the HTTP version, and removes the third, X-Cake-JA4, so that a visitor cannot write it: Caddy computes
 # no TLS fingerprint, so AgentCake gets none.
 #
-# Written from Caddy's documentation (Apache-2.0): reverse_proxy and header_up, the servers options trusted_proxies
-# and client_ip_headers, and the {client_ip} placeholder.
+# Over HTTP/1.1 and HTTP/2, a client that takes more than a minute to send a request's headers, or its body, is cut
+# off, and a connection that waits idle for the next request is closed after 5 minutes: one that sends a byte now and
+# then (slowloris) holds no connection here. A cake.js upload is at most 50 KB, which a minute's read_body allows under
+# 1 KB a second; read_header's minute is Caddy's own default, as idle's 5 minutes is. Caddy's HTTP/3 is not Go's own,
+# and Caddy's documentation says some features may be limited there (the servers option protocols), so these limits
+# are not counted on over HTTP/3. Whatever protocol Caddy speaks, AgentCake drops a slow request itself (header_s,
+# body_idle_s and body_min_rate_bytes_per_s in its data/listener.json).
+#
+# Written from Caddy's documentation (Apache-2.0): reverse_proxy and header_up, the servers options trusted_proxies,
+# client_ip_headers and timeouts, and the {client_ip} placeholder.
 {
 	servers {
+		timeouts {
+			read_header 1m
+			read_body 1m
+			idle 5m
+		}
 		# A request from Cloudflare's proxy (a DNS record set to Proxied, the orange cloud) names the visitor in
 		# CF-Connecting-IP; any other request comes from the visitor itself. These are the ranges Cloudflare publishes,
 		# written from AgentCake's bundled lists by `python3 -I tools/release.py refresh`: do not edit them by hand.
@@ -38,3 +52,18 @@ cake.example.com {
 		respond 404
 	}
 }
+
+# The dashboard at a web address (SERVER.md, "At a web address"), turned off: a block for the example name would have
+# Caddy ask Let's Encrypt for its certificate, and fail, again and again. To turn it on, SERVER.md's sed command puts
+# the dashboard's own name in place of the one below and removes "#dashboard " from the start of each of its lines.
+# The name is a subdomain of its own, such as agentcake.<your domain>, with its own DNS record that points here.
+# Caddy then gets its certificate, sends http to https, and passes the name on to AgentCake's dashboard listener (the
+# settings dashboard_listen 127.0.0.1:7879 and dashboard_url https://agentcake.<your domain>), whose every answer but
+# its pages and its login needs the dashboard password. Caddy passes the Host header on as the browser sent it, which
+# the listener checks, and writes the visitor's address into X-Cake-Client-IP, which it counts wrong passwords by. The
+# listener adds its own security headers.
+#dashboard agentcake.example.com {
+#dashboard 	reverse_proxy 127.0.0.1:7879 {
+#dashboard 		header_up X-Cake-Client-IP {client_ip}
+#dashboard 	}
+#dashboard }

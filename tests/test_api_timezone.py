@@ -9,23 +9,24 @@ doesn't know is refused.
 """
 import datetime
 import os
-import time
 import unittest
 from unittest import mock
-from zoneinfo import ZoneInfo
 
 import visit_rows
 from api_client import Client, contract_problems
 from web_uploads import MINUTE_MS, WebCase, upload
 from agentcake import config
 from agentcake.api import periods
+from zones import computer_in, zone
 
 LOS_ANGELES, SHANGHAI = "America/Los_Angeles", "Asia/Shanghai"
 NOW = 1_794_546_780_000  # Thursday 2026-11-12 21:13 in Los Angeles: Friday 13:13 in Shanghai, Friday 05:13 in UTC
 
 
-def at(zone, *fields):
-    return int(datetime.datetime(*fields, tzinfo=ZoneInfo(zone)).timestamp() * 1000)
+def at(name, *fields):
+    """The moment a clock in the zone named name shows fields, in ms; the zone is made as the setting makes it (on a
+    computer without a timezone database, Windows, from the one AgentCake brings), and one it doesn't know raises."""
+    return int(datetime.datetime(*fields, tzinfo=zone(name)).timestamp() * 1000)
 
 
 # Sessions by when they began: 10:00 is Friday 02:00 in Shanghai, 07:00 is Thursday 23:00 there; a week ago is
@@ -35,15 +36,11 @@ STARTS = {"ten": at(LOS_ANGELES, 2026, 11, 12, 10, 0), "seven": at(LOS_ANGELES, 
 
 
 class Scratch(WebCase):
-    """Three sessions on this computer, which runs on UTC."""
+    """Three sessions on this computer, which runs on UTC (made up, the same on every system: tests/zones.py)."""
 
     def setUp(self):
         super().setUp()
-        zone = mock.patch.dict(os.environ, {"TZ": "UTC"})
-        zone.start()
-        self.addCleanup(zone.stop)
-        self.addCleanup(time.tzset)
-        time.tzset()
+        computer_in(self, "UTC")
         self.tabs = {}
         for name, start in STARTS.items():
             tab = f"{len(self.tabs) + 1:032x}"
@@ -116,9 +113,12 @@ class SettingsPage(Scratch):
             return Client().post("/api/settings", {"timezone": value})
 
     def test_the_settings_say_the_timezone_and_this_computers(self):
+        """This computer's zone is named as $TZ names it here, UTC, which its clock keeps with or without a timezone
+        database; not at all on Windows, whose C runtime reads no IANA name (timezone.machine_name)."""
         body = self.get("/api/settings")
         self.assertEqual(contract_problems(body, "settings"), [])
-        self.assertEqual((body["timezone"], body["timezone_machine"]), ("", {"name": "UTC", "short": "UTC"}))
+        self.assertEqual((body["timezone"], body["timezone_machine"]),
+                         ("", {"name": None if os.name == "nt" else "UTC", "short": "UTC"}))
 
     def test_the_settings_page_saves_a_timezone_and_nothing_follows_this_computer_again(self):
         answer = self.save(SHANGHAI)

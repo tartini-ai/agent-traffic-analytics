@@ -114,7 +114,7 @@ class Disk(ScratchHome):
             self.settings(disk_min_free_mb=2000, auto_free=auto_free)
             _, ok, info = self.disk_line(1999.5)
             self.assertIs(ok, False, auto_free)
-            self.assertIn("below the 2,000 MB set in disk_min_free_mb", info)
+            self.assertIn("below 2,000 MB (disk_min_free_mb)", info)
             self.assertIn(wording.text("doctor_disk_replays_stop"), info)
             self.assertIn(wording.text("doctor_disk_replays_resume"), info)
             self.assertIn("config set disk_min_free_mb", info)
@@ -303,7 +303,8 @@ class OnPath(unittest.TestCase):
             self.addCleanup(shutil.rmtree, folder, True)
 
     def command_in(self, folder):
-        path = os.path.join(folder, wording.product()["command"])
+        """The command as pip and uv install it: on Windows agentcake.exe, which PATHEXT's endings find."""
+        path = os.path.join(folder, wording.product()["command"] + (".exe" if os.name == "nt" else ""))
         with open(path, "w", encoding="utf-8") as f:
             f.write("#!/bin/sh\n")
         os.chmod(path, os.stat(path).st_mode | stat.S_IXUSR)
@@ -321,25 +322,25 @@ class OnPath(unittest.TestCase):
         mine = self.command_in(self.folders[1])
         _, ok, info = self.check(ours=[mine])
         self.assertIs(ok, True)
-        self.assertIn(mine, info)
+        self.assertIn(doctor_machine.paths.tilde(mine), info)  # Windows keeps temporary folders in the user's
 
     def test_another_one_first_warns_and_names_it(self):
         other, mine = self.command_in(self.folders[0]), self.command_in(self.folders[2])
         _, verdict, info = self.check(ours=[mine])
         self.assertEqual(verdict, doctor_lines.WARN)
-        self.assertIn(other, info)
+        self.assertIn(doctor_machine.paths.tilde(other), info)
 
     def test_another_one_after_this_installation_is_listed(self):
         mine, other = self.command_in(self.folders[0]), self.command_in(self.folders[1])
         _, ok, info = self.check(ours=[mine])
         self.assertIs(ok, True)
-        self.assertIn(other, info)
+        self.assertIn(doctor_machine.paths.tilde(other), info)
 
     def test_a_folder_listed_twice_counts_once(self):
         mine = self.command_in(self.folders[0])
         _, ok, info = doctor_machine.path_check(path=os.pathsep.join([self.folders[0]] * 2), ours=[mine])
         self.assertIs(ok, True)
-        self.assertEqual(info.count(mine), 1)
+        self.assertEqual(info.count(doctor_machine.paths.tilde(mine)), 1)
 
 
 def run_doctor(folder=None, url=None):

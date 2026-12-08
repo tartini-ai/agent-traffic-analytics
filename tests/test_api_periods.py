@@ -2,29 +2,30 @@
 
     python3 -I -m unittest discover -s tests -p test_api_periods.py -v      (from the AgentCake folder)
 
-Every function takes the timezone: None follows this computer (the C library's clock), a ZoneInfo is the one set in
-the settings. Periods runs with this computer in America/Los_Angeles, which changes for daylight saving on 2026-03-08
-and on 2026-11-01; InATimezone runs with this computer on UTC and a timezone set, which then decides the days, hours
-and words. Each test fixes the clock.
+Every function takes the timezone: None follows this computer (the C library's clock), a ZoneInfo is the one set in the
+settings, made from its name as AgentCake makes it (timezone.chosen: on a computer without a timezone database, Windows,
+from the one AgentCake brings). Periods runs with this computer in America/Los_Angeles, which changes for daylight
+saving on 2026-03-08 and on 2026-11-01: it checks the C library's own days and hours, with its zone set by time.tzset,
+which only Unix's Python has (skipped elsewhere). InATimezone runs with this computer on UTC, made up the same on every
+system (tests/zones.py), and a timezone set, which then decides the days, hours and words. Each test fixes the clock.
 """
 import datetime
 import os
 import sys
 import time
 import unittest
-from unittest import mock
-from zoneinfo import ZoneInfo
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, HERE)
 from agentcake.api import periods  # noqa: E402
+from zones import NO_TZSET, TZSET, computer_in, timezone_set, zone  # noqa: E402
 
 HOUR = 3_600_000
 MINUTE = 60_000
 # 2026-11-12 21:13 in Los Angeles (PST, UTC-8), a Thursday: Friday 13:13 in Shanghai, Friday 10:43 in Kolkata
 NOW = 1_794_546_780_000
 MACHINE = None  # follow this computer's timezone
-LOS_ANGELES, SHANGHAI, KOLKATA = ZoneInfo("America/Los_Angeles"), ZoneInfo("Asia/Shanghai"), ZoneInfo("Asia/Kolkata")
+LOS_ANGELES, SHANGHAI, KOLKATA = (zone(name) for name in ("America/Los_Angeles", "Asia/Shanghai", "Asia/Kolkata"))
 
 
 def at(zone, *fields):
@@ -32,20 +33,12 @@ def at(zone, *fields):
     return int(datetime.datetime(*fields, tzinfo=zone).timestamp() * 1000)
 
 
-def in_timezone(case, name):
-    """This computer's timezone is name for the rest of the test."""
-    zone = mock.patch.dict(os.environ, {"TZ": name})
-    zone.start()
-    case.addCleanup(zone.stop)
-    case.addCleanup(time.tzset)
-    time.tzset()
-
-
+@unittest.skipUnless(TZSET, f"{NO_TZSET}: InATimezone checks the same functions with a timezone set")
 class Periods(unittest.TestCase):
     """Following this computer's timezone, America/Los_Angeles."""
 
     def setUp(self):
-        in_timezone(self, "America/Los_Angeles")
+        self.enterContext(timezone_set("America/Los_Angeles"))
 
     def local(self, *fields):
         return int(time.mktime(fields + (0, 0, -1)) * 1000)
@@ -63,13 +56,11 @@ class Periods(unittest.TestCase):
 
     def test_the_last_24_hours_start_on_a_local_hour_whatever_the_timezone(self):
         for zone in ("UTC", "Asia/Kolkata", "Asia/Kathmandu", "Pacific/Chatham"):
-            with mock.patch.dict(os.environ, {"TZ": zone}):
-                time.tzset()
+            with timezone_set(zone):
                 start, _ = periods.window("24h", NOW, MACHINE)
                 self.assertEqual((time.localtime(start / 1000)[4:6], NOW - start - 24 * HOUR < HOUR),
                                  ((0, 0), True), f"{zone}: the start of a local hour, at most an hour before")
                 self.assertLessEqual(start, NOW - 24 * HOUR, zone)
-        time.tzset()
 
     def test_the_last_24_hours_go_back_24_real_hours_across_a_change_of_daylight_saving(self):
         autumn = self.local(2026, 11, 1, 12, 30, 0)  # 01:00 came twice that night: the clock shows 23 hours back
@@ -159,12 +150,10 @@ class Periods(unittest.TestCase):
     def test_the_current_hour_after_a_half_hour_change_of_daylight_saving_is_a_bucket(self):
         # Lord Howe Island moves its clocks half an hour (2026-10-04, 02:00 to 02:30): whole hours from midnight then
         # fall on half past, and the step after 02:30 is 03:30, past the clock
-        with mock.patch.dict(os.environ, {"TZ": "Australia/Lord_Howe"}):
-            time.tzset()
+        with timezone_set("Australia/Lord_Howe"):
             now = self.local(2026, 10, 4, 3, 10, 0)
             hours = periods.buckets("hour", periods.midnight(now, MACHINE), now, MACHINE)
             current = periods.interval_key("hour", now, MACHINE)
-        time.tzset()
         self.assertEqual(([label for _, label in hours], hours[-1][0]),
                          (["Oct 4, 00:00", "Oct 4, 01:00", "Oct 4, 02:00", "Oct 4, 03:00"], current))
 
@@ -190,7 +179,7 @@ class InATimezone(unittest.TestCase):
     """The days, hours and words of the timezone set, with this computer on UTC."""
 
     def setUp(self):
-        in_timezone(self, "UTC")
+        computer_in(self, "UTC")
 
     def labels(self, interval, range_key, now, zone):
         return [label for _, label in periods.buckets(interval, periods.window(range_key, now, zone)[0], now, zone)]

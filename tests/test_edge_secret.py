@@ -21,6 +21,8 @@ from agentcake import edge_secret, paths  # noqa: E402
 from agentcake.datafiles import sizes  # noqa: E402
 
 OWNER_ONLY = 0o600
+NO_MODE_ON_WINDOWS = ("Windows keeps no owner-only mode: os.chmod sets only the read-only flag (Python's documentation), "
+                      "so 0o600 reads back as 0o666")
 THREADS_AT_ONCE = 12
 
 
@@ -48,8 +50,22 @@ class Reading(Secret):
         self.write("s" * shortest + "\n")
         self.assertEqual(edge_secret.srv_secret(), b"s" * shortest, "the line break is not part of it")
 
+    def test_spaces_tabs_and_line_breaks_around_it_are_not_part_of_it_and_nothing_else_around_it_is_taken_off(self):
+        # As a site's middleware reads the same text (secret_trim_chars): one secret, one key on both sides. A person
+        # can put the secret here, such as SERVER.md's pipe on a web server whose log another AgentCake imports.
+        secret = "s" * sizes()["secret_min_chars"]
+        for why, text, kept in (("spaces and a tab before it, line breaks after it", "  \t" + secret + "\r\n\n", secret),
+                                ("a vertical tab after it", secret + "\v", secret + "\v"),
+                                ("a form feed before it", "\f" + secret, "\f" + secret),
+                                ("a no-break space after it", secret + "\xa0", secret + "\xa0")):
+            with self.subTest(why):
+                with open(paths.secret_file(), "wb") as f:
+                    f.write(text.encode("utf-8"))
+                self.assertEqual(edge_secret.srv_secret(), kept.encode("utf-8"))
+
 
 class Creating(Secret):
+    @unittest.skipIf(os.name == "nt", NO_MODE_ON_WINDOWS)
     def test_a_new_secret_is_readable_by_its_owner_only(self):
         edge_secret.create_secret()
         self.assertEqual(os.stat(paths.secret_file()).st_mode & 0o777, OWNER_ONLY)
@@ -66,6 +82,10 @@ class EnsureSecret(Secret):
     def test_makes_a_secret_when_there_is_none(self):
         secret = edge_secret.ensure_secret()
         self.assertEqual(secret, edge_secret.srv_secret())
+
+    @unittest.skipIf(os.name == "nt", NO_MODE_ON_WINDOWS)
+    def test_the_secret_it_makes_is_readable_by_its_owner_only(self):
+        edge_secret.ensure_secret()
         self.assertEqual(os.stat(os.path.join(self.home, "srv_secret")).st_mode & 0o777, OWNER_ONLY)
 
     def test_keeps_the_secret_there_is(self):

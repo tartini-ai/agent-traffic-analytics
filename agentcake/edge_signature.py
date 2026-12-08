@@ -8,15 +8,14 @@ window around now (the settings token_max_age_ms and token_max_future_ms).
 """
 import hashlib
 import hmac
-import re
 
+from agentcake import digits
 from agentcake.datafiles import load
 from agentcake.edge_token import BASE64URL, b64url
 
 EDGE = load("data/logs.json")["edge"]
 HEADER = EDGE["header"]
 SIGNATURE_PARTS = 3  # protocol: <prefix>.<time>.<mac>
-DIGITS = re.compile(r"[0-9]+")
 
 
 def sign(secret, body, now_ms):
@@ -30,10 +29,10 @@ def verified(secret, header, body, now_ms, c):
     if not secret or len(parts) != SIGNATURE_PARTS:
         return False
     prefix, sent, mac = parts
-    if prefix != EDGE["prefix"] or not DIGITS.fullmatch(sent) or not BASE64URL.fullmatch(mac):
+    sent_ms = digits.value(sent, now_ms + c["token_max_future_ms"])  # read as text: anyone can send the header
+    if prefix != EDGE["prefix"] or sent_ms is None or not BASE64URL.fullmatch(mac):
         return False
-    sent_ms = int(sent)
-    if sent_ms > now_ms + c["token_max_future_ms"] or now_ms - sent_ms > c["token_max_age_ms"]:
+    if now_ms - sent_ms > c["token_max_age_ms"]:
         return False
     return hmac.compare_digest(b64url(_mac(secret, sent_ms, body)), mac)
 

@@ -1,41 +1,45 @@
 """Web server access log formats: each described by the web server's own format string, compiled into a parser.
 
-    named(name) -> LogFormat              a format data/logs.json names: the recommended ones, combined, Caddy's JSON
+    named(name) -> LogFormat              a format data/logs.json names: the recommended ones, the ones they replace,
+                                          combined, Caddy's JSON
     from_nginx(text) -> LogFormat         a site's own nginx log_format (the string, or the directive pasted whole)
     from_apache(text) -> LogFormat        a site's own Apache LogFormat (the string, or the directive pasted whole)
     detect(lines) -> LogFormat or None    the named format most of a log's first lines are in
+    related(log_format) -> [LogFormat]    the named formats it replaces or is replaced by: one log can hold both
+    logged_headers(name, missing) -> [name] or None   what an import that sent no list of them logged (before 0.6.5)
 
-LogFormat.parse(line) gives a LogRecord or None: the time (epoch ms), the client's address, method, request target,
-protocol, status, Host, scheme and every logged request header (lower-case name -> value). nginx's and Apache's
-escapes (\\xHH, \\", \\\\, \\n...) and nginx's escape=json are undone, and their "-" for an empty value is no value.
-A line that is not in the format is None, never an error that repeats it: log lines hold visitors' addresses.
-LogFormat.missing() lists the recommended fields (data/logs.json "recommended") the format does not log. A format
-string without what matching a line to a visit needs (time, address, request, status, User-Agent) raises
-FormatError naming what it lacks.
+LogFormat.parse(line) gives a LogRecord or None: the time (epoch ms, log_times.py), the client's address, method,
+request target, protocol, status, Host, scheme and every logged request header (lower-case name -> value). The Host is
+the header as sent (nginx's $http_host, Apache's %{Host}i), the @authority a signature covers; the name the server gives
+the host (nginx's $host, Apache's %V) only when a line has no header. nginx reads a variable's name in any case, and so
+does from_nginx. nginx's and Apache's escapes (\\xHH, \\", \\\\, \\n...) and nginx's escape=json are undone, and their
+"-" for an empty value is no value. A line that is not in the format is None, never an error that repeats it: log lines
+hold visitors' addresses. LogFormat.missing() lists the recommended fields (data/logs.json "recommended") the format
+does not log, and LogFormat.headers_sent() the headers `logs import` sends (data/logs.json "send_headers") that it logs,
+which the import tells AgentCake. A format string without what matching a line to a visit needs (time, address, request,
+status, User-Agent) raises FormatError naming what it lacks.
 
 Describing a format by the server's own format string and compiling that into a parser is the idea GoAccess uses
 (github.com/allinurl/goaccess, MIT); no GoAccess code is used, this is written anew.
 """
-import datetime
-import decimal
 import functools
 import ipaddress
 import json
-import math
 import re
 from dataclasses import dataclass, field
 from typing import Optional
 
 from agentcake.datafiles import load
 from agentcake.edge_token import request_path
-from agentcake.units import MS_PER_S
+from agentcake.log_times import json_ms, line_ms
 from agentcake.wording import text
 
 SPEC = load("data/logs.json")
 REQUIRED = ("time", "ip", "request", "status", "user-agent")  # what matching a line to a visit reads
+HOST, SERVER_NAME = "host", "server_name"  # the Host as sent ($http_host, %{Host}i); the server's name ($host, %V)
 TIME_ROLES = {"time_s", "time_ms", "time_sec", "time_us", "time_clf", "time_clf_bracketed", "time_iso"}
 NGINX_VARIABLE = re.compile(r"\$(?:\{([A-Za-z0-9_]+)\}|([A-Za-z0-9_]+))")
-APACHE_DIRECTIVE = re.compile(r"%[<>!0-9,]*(?:\{([^}]*)\})?([A-Za-z%])")
+APACHE_DIRECTIVE = re.compile(r"%([<>!0-9,]*)(?:\{([^}]*)\})?([A-Za-z%])")  # modifiers, {argument}, letter
 SINGLE_QUOTED = re.compile(r"'([^']*)'")
 DOUBLE_QUOTED = re.compile(r'"((?:[^"\\]|\\.)*)"')
 QUOTED, BRACKETED, BARE = r'(?:[^"\\]|\\.)*', r"[^\]]*", r"\S*"
@@ -44,15 +48,11 @@ SHAPES = {"ip": r"[0-9A-Fa-f:.]+", "status": r"[0-9]{3}", "time_s": r"[0-9]+\.[0
           "time_clf": r"[0-9]{2}/[A-Za-z]{3}/[0-9]{4}:[0-9]{2}:[0-9]{2}:[0-9]{2} [+-][0-9]{4}",
           "time_clf_bracketed": r"\[([^\]]+)\]", "time_iso": r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.]+(?:Z|[+-][0-9:]+)",
           "path": r'[^?\s"]*', "query_marked": r'(?:\?[^\s"]*)?'}
-CLF_TIME = re.compile(r"([0-9]{2})/([A-Za-z]{3})/([0-9]{4}):([0-9]{2}):([0-9]{2}):([0-9]{2}) "
-                      r"([+-])([0-9]{2})([0-9]{2})")
-CLF_MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")  # protocol: CLF
 REQUEST_LINE = re.compile(r"([A-Za-z]+) (\S+)(?: (HTTP/[0-9.]+))?")
 ESCAPE = re.compile(r"\\(?:x([0-9A-Fa-f]{2})|u([0-9A-Fa-f]{4})|(.))", re.S)
 ESCAPED_CHARACTERS = {'"': b'"', "\\": b"\\", "/": b"/", "n": b"\n", "r": b"\r", "t": b"\t", "b": b"\b", "f": b"\f",
                       "v": b"\v"}  # nginx escape=json and Apache's ap_escape_logitem
 HEX = 16  # protocol: \xHH and \uHHHH are hexadecimal
-US_PER_MS = 1000  # protocol: 1 ms = 1000 microseconds
 
 
 class FormatError(ValueError):
@@ -95,15 +95,21 @@ class LogFormat:
         return [name for name in SPEC["recommended"]["fields"]
                 if name not in self.logged and not (self.all_headers and name != "host")]
 
+    def headers_sent(self):
+        """The send_headers this format logs, in that list's order: a request that sent none of one has it missing."""
+        return [name for name in SPEC["send_headers"]["names"] if self.all_headers or name in self.logged]
+
 
 class TemplateFormat(LogFormat):
-    """A format string compiled into one regular expression; fields: (group, role or None, header name or None)."""
+    """A format string compiled into one regular expression; fields: (group, role or None, header name or None);
+    unlogged: headers (or host) it reads but does not log on every line, as each of their fields is for some statuses
+    only (Apache's %!200{...}i), so a line without one says nothing about it."""
 
-    def __init__(self, name, server, pattern, fields):
+    def __init__(self, name, server, pattern, fields, unlogged=frozenset()):
         logged = {header for _, _, header in fields if header}
-        if any(role == "host" for _, role, _ in fields):
+        if any(role in (HOST, SERVER_NAME) for _, role, _ in fields):
             logged.add("host")
-        super().__init__(name, server, logged)
+        super().__init__(name, server, logged - unlogged)
         self.regex, self.fields = re.compile(pattern), fields
 
     def parse(self, line):
@@ -111,14 +117,17 @@ class TemplateFormat(LogFormat):
         found = self.regex.fullmatch(line) if len(line) <= SPEC["max_line_chars"] else None
         if found is None:
             return None
-        roles, headers = {}, {}
+        roles, headers, hosts = {}, {}, {HOST: [], SERVER_NAME: []}
         for group, role, header in self.fields:
             value = _value(found.group(group))
             if header:
                 if value is not None:
                     headers[header] = value
-            elif role and roles.get(role) is None:  # $host and $http_host both: the first with a value
+            elif role in hosts:
+                hosts[role] += [] if value is None else [value]
+            elif role and roles.get(role) is None:
                 roles[role] = value
+        roles[HOST] = next(iter(hosts[HOST] + hosts[SERVER_NAME]), None)  # the first header, else the server's name
         return _record(roles, headers)
 
 
@@ -141,12 +150,14 @@ class JsonFormat(LogFormat):
         get = functools.partial(_dig, entry)
         ip = next((v for v in map(get, self.paths["ip"]) if isinstance(v, str) and _is_address(v)), None)
         status = get(self.paths["status"])
-        t_ms = _json_time(get(self.paths["time"]))
+        t_ms = json_ms(get(self.paths["time"]))
         if ip is None or t_ms is None or type(status) is not int:
             return None
         listed = get(self.paths["headers"])
-        headers = {str(name).lower(): ", ".join(v for v in values if isinstance(v, str))
-                   for name, values in (listed.items() if isinstance(listed, dict) else ()) if isinstance(values, list)}
+        headers = {str(name).lower(): ", ".join(v for v in ([values] if isinstance(values, str) else values)
+                                                if isinstance(v, str))
+                   for name, values in (listed.items() if isinstance(listed, dict) else ())
+                   if isinstance(values, (list, str))}  # a list of values (Caddy's); one written as a string, read
         return LogRecord(t_ms, ip, _text(get(self.paths["method"])), _text(get(self.paths["target"])),
                          _text(get(self.paths["protocol"])), status, _text(get(self.paths["host"])),
                          self.schemes["tls" if get(self.paths["tls"]) else "plain"],
@@ -162,15 +173,30 @@ def named(name):
 
 
 def logged_headers(format_name, missing=None):
-    """The send_headers a log format records, or None when a custom/unknown format gave no missing-fields list."""
-    send = SPEC["send_headers"]["names"]
+    """What an import that sent no list of them (fields.logged: AgentCake before 0.6.5) logged of the send_headers,
+    for its envelopes and the rows kept from them: a named format's own, or the recommended fields a site's own
+    format did not report missing; never the headers such an import did not send (unsent_by_earlier_imports), which
+    stay unknown. None when a site's own or an unknown format came with no missing-fields list."""
+    unsent = SPEC["send_headers"]["unsent_by_earlier_imports"]
     if format_name in SPEC["formats"]:
-        log_format = named(format_name)
-        return list(send) if log_format.all_headers else [name for name in send if name in log_format.logged]
+        return [name for name in named(format_name).headers_sent() if name not in unsent]
     if isinstance(missing, list):
         lacking = {name.lower() for name in missing if isinstance(name, str)}
-        return [name for name in send if name in SPEC["recommended"]["fields"] and name not in lacking]
+        return [name for name in SPEC["send_headers"]["names"]
+                if name in SPEC["recommended"]["fields"] and name not in lacking and name not in unsent]
     return None
+
+
+def related(log_format):
+    """The named formats a log in this one may also hold lines of: the format it replaces and the one replacing it
+    (data/logs.json "replaces"). A site changes its web server's format in place, so the log holds lines of both
+    until it is rotated. [] for a site's own format."""
+    formats = SPEC["formats"]
+    if log_format.name not in formats:
+        return []
+    names = [name for name, spec in formats.items() if spec.get("replaces") == log_format.name]
+    replaced = formats[log_format.name].get("replaces")
+    return [named(name) for name in names + ([replaced] if replaced else [])]
 
 
 def detect(lines):
@@ -187,18 +213,18 @@ def from_nginx(given, name=None):
     template, spec, parts = _nginx_template(given), SPEC["nginx"], []
     for found in NGINX_VARIABLE.finditer(template):
         braced, bare = found.groups()  # ${name} or $name
-        variable = braced or bare
+        variable = (braced or bare).lower()  # nginx reads a variable's name in any case
         role = spec["roles"].get(variable)
         header = variable[len(spec["header_prefix"]):].replace("_", "-").lower() \
             if role is None and variable.startswith(spec["header_prefix"]) else None
-        parts.append((found.start(), found.end(), role, header))
+        parts.append((found.start(), found.end(), role, header, False))
     return _compile(template, parts, name or SPEC["custom"]["nginx"], "nginx")
 
 
 def from_apache(given, name=None):
     template, spec, parts = _apache_template(given), SPEC["apache"], []
     for found in APACHE_DIRECTIVE.finditer(template):
-        argument, letter = found.groups()
+        modifiers, argument, letter = found.groups()
         role, header = None, None
         if letter == "%":
             role = "%"
@@ -208,7 +234,8 @@ def from_apache(given, name=None):
             role = spec["time_arguments"].get(argument)
         else:
             role = spec["roles"].get(letter)
-        parts.append((found.start(), found.end(), role, header))
+        conditional = any(character.isdigit() for character in modifiers)  # %!200{...}i, %400,501{...}i: some statuses
+        parts.append((found.start(), found.end(), role, header, conditional))
     return _compile(template, parts, name or SPEC["custom"]["apache"], "apache")
 
 
@@ -230,8 +257,8 @@ def _apache_template(given):
 
 
 def _compile(template, parts, name, server):
-    pattern, fields, at = [], [], 0
-    for start, end, role, header in parts:
+    pattern, fields, always, at = [], [], {}, 0  # always: {header or host: whether a field logs it on every line}
+    for start, end, role, header, conditional in parts:
         pattern.append(re.escape(template[at:start]))
         at = end
         if role == "%":
@@ -246,9 +273,13 @@ def _compile(template, parts, name, server):
         else:
             pattern.append(f"(?P<{group}>{shape})")
         fields.append((group, role, header))
+        key = header or ("host" if role in (HOST, SERVER_NAME) else None)  # the Host as sent, or the server's name
+        if key:
+            always[key] = always.get(key, False) or not conditional
     pattern.append(re.escape(template[at:]))
     _require({role for _, role, _ in fields}, {header for _, _, header in fields})
-    return TemplateFormat(name, server, "".join(pattern), fields)
+    unlogged = frozenset(key for key, every_line in always.items() if not every_line)
+    return TemplateFormat(name, server, "".join(pattern), fields, unlogged)
 
 
 def _require(roles, headers):
@@ -286,7 +317,7 @@ def unescape(value):
 
 
 def _record(roles, headers):
-    ip, t_ms = roles.get("ip"), _time(roles)
+    ip, t_ms = roles.get("ip"), line_ms(roles)
     if ip is None or not _is_address(ip) or t_ms is None:
         return None
     method, target, protocol = roles.get("method"), roles.get("target"), roles.get("protocol")
@@ -299,55 +330,6 @@ def _record(roles, headers):
     status = roles.get("status")
     return LogRecord(t_ms, ip, method, target, protocol, int(status) if status else None, roles.get("host"),
                      roles.get("scheme"), headers)
-
-
-def _time(roles):
-    try:
-        if roles.get("time_s"):
-            return int(decimal.Decimal(roles["time_s"]) * MS_PER_S)
-        if roles.get("time_ms"):
-            return int(roles["time_ms"])
-        if roles.get("time_sec"):
-            return int(roles["time_sec"]) * MS_PER_S
-        if roles.get("time_us"):
-            return int(roles["time_us"]) // US_PER_MS
-        clf = roles.get("time_clf") or roles.get("time_clf_bracketed")
-        if clf:
-            return _clf_ms(clf)
-        if roles.get("time_iso"):
-            return _iso_ms(roles["time_iso"])
-    except (ValueError, decimal.InvalidOperation):
-        return None
-    return None
-
-
-def _clf_ms(value):
-    found = CLF_TIME.fullmatch(value)
-    if not found:
-        return None
-    day, month, year, hour, minute, second, sign, offset_hours, offset_minutes = found.groups()
-    if month not in CLF_MONTHS:
-        return None
-    offset = datetime.timedelta(hours=int(offset_hours), minutes=int(offset_minutes))
-    moment = datetime.datetime(int(year), CLF_MONTHS.index(month) + 1, int(day), int(hour), int(minute), int(second),
-                               tzinfo=datetime.timezone(-offset if sign == "-" else offset))
-    return int(moment.timestamp()) * MS_PER_S
-
-
-def _iso_ms(value):
-    moment = datetime.datetime.fromisoformat(value)
-    return round(moment.timestamp() * MS_PER_S) if moment.tzinfo else None
-
-
-def _json_time(value):
-    if type(value) in (int, float) and math.isfinite(value):  # json.loads reads NaN and Infinity too
-        return round(value * MS_PER_S)
-    if isinstance(value, str):
-        try:
-            return _iso_ms(value)
-        except ValueError:
-            return None
-    return None
 
 
 def _dig(entry, dotted):

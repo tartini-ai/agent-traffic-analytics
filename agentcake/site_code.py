@@ -10,10 +10,11 @@ None for one a CI server or another computer does not have; installs_the_copy():
 setup --print --site (site_setup.py) says what to change from it; doctor (doctor_site.py) checks the change from it.
 Paths it returns are relative to the folder. It only reads: it never runs the site or installs anything.
 loads_from(text, address): whether a page's text names the page script's address as a whole, also doctor's test of an
-opened page (doctor_live.py).
+opened page's script tags (page_script.py).
 """
 import fnmatch
 import json
+import ntpath
 import os
 import re
 
@@ -60,11 +61,15 @@ def header_field(head, field):
 def local_folder(spec):
     """The folder inside the site that a package.json dependency installs from, normalised: a relative path after one
     of data/frameworks.json's local_protocols, the way npm, pnpm and Yarn write a local folder (file:agentcake-edge).
-    None for anything else: a version, a git address, or a folder outside the site, absolute or climbing out of it (what
-    `npm install` writes for AgentCake's own edge folder), which the site's host and other computers do not have."""
+    None for anything else: a version, a git address, or a folder outside the site, from a root or climbing out of it
+    (what `npm install` writes for AgentCake's own edge folder), which the site's host and other computers do not have.
+    A root is either system's (/opt, C:), whichever reads it, as the same package.json goes to every computer; and
+    Python 3.13 and later on Windows call /opt not absolute (it has no drive letter). A path with a \\ is None too: npm
+    10 takes it for a separator on every computer, npm 11 on macOS and Linux for part of a name (file:.\\agentcake-edge
+    names a folder called .\\agentcake-edge there), so only the path written with / is the same everywhere."""
     protocol = next((name for name in load("data/frameworks.json")["local_protocols"] if spec.startswith(name)), None)
     path = spec[len(protocol):] if protocol else ""
-    if not path or os.path.isabs(path):
+    if not path or "\\" in path or path.startswith("/") or ntpath.splitdrive(path)[0]:
         return None
     folder = os.path.normpath(path)
     return None if folder == os.pardir or folder.startswith(os.pardir + os.sep) else folder

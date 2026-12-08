@@ -7,7 +7,7 @@
 const test = require("node:test")
 const assert = require("node:assert/strict")
 const { fixed } = require("../defaults.json")
-const { mintToken, verifyToken, signPayload } = require("..")
+const { mintToken, verifyToken, signPayload, networkKey } = require("..")
 const { SECRET, OTHER_SECRET, NOW, CLIENT_IP, plainRequest } = require("./helpers")
 
 const BASE64URL_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
@@ -43,6 +43,31 @@ test("a changed byte, another secret, another prefix or a malformed token does n
   assert.equal(await resultOf(token, {}, OTHER_SECRET), "bad", "another secret")
   const own = Buffer.from(JSON.stringify({ v: 1, id: "x", t: NOW })).toString("base64url")
   assert.equal(await resultOf(`${prefix}.${own}.${mac}`), "bad", "a payload of one's own under a real MAC")
+})
+
+test("spaces, tabs and line breaks around the secret are not part of it; anything else around it or inside it is", async () => {
+  const token = await mint()
+  for (const [why, secret] of [
+    ["a line break after it, as a pipe or a paste leaves it", `${SECRET}\n`],
+    ["a Windows line break after it", `${SECRET}\r\n`],
+    ["spaces and a tab before it, line breaks after it", `  \t${SECRET}\r\n\n`],
+    ["its bytes with a line break after them, as a file holds them", Buffer.from(`${SECRET}\n`)],
+  ]) {
+    assert.equal(await mintToken(secret, plainRequest("/"), { nowMs: NOW, id: "id-1", ip: CLIENT_IP }), token, why)
+    assert.equal(await resultOf(token, {}, secret), "ok", why)
+    assert.equal(await networkKey(secret, CLIENT_IP, NOW), await networkKey(SECRET, CLIENT_IP, NOW), why)
+  }
+  for (const [why, secret] of [
+    ["a vertical tab after it", `${SECRET}\v`],
+    ["a form feed after it", `${SECRET}\f`],
+    ["a no-break space after it", `${SECRET}\u00a0`],
+    ["a NUL before it (one after it changes nothing: HMAC pads a short key with zeros)", `\0${SECRET}`],
+    ["one of its own spaces taken out", SECRET.replace(" ", "")],
+  ]) {
+    assert.equal(await resultOf(token, {}, secret), "bad", why)
+  }
+  const short = `${"x".repeat(fixed.min_secret_bytes - 1)}\n`
+  assert.equal(await mintToken(short, plainRequest("/"), { nowMs: NOW, id: "id-1" }), null, "its length counts without them")
 })
 
 test("older than the window or from the future is stale; the edges of the window are ok", async () => {

@@ -10,7 +10,7 @@ threshold A7 get the right name and category; case T22's listed bots are Bots an
 a crawler (A9). The names the interface's samples show are names a session can get, and the interface has a word only
 for the certainties naming gives. How an automated browser's tool is named: test_attribute_tools.py.
 """
-import glob, json, os, re, sys, unittest
+import collections, glob, json, os, re, sys, unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
@@ -31,9 +31,11 @@ SAMPLE_FILES = [os.path.join(ROOT, "agentcake", "data", "example.json")] + sorte
 # the component overview's agent tags: its samples' AGENT_LOOKS, one object a line, as the API gives an agent; a label
 # is a literal, UNNAMED, or joined(first, kinds.<form>.label)
 COMPONENT_SAMPLES = os.path.join(ROOT, "web", "src", "pages", "component-samples.ts")
+SHAP_USER = "Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko); compatible; Shap-User/0.1.0"  # as Parallel gives it
 AGENT_LOOK = re.compile(r'\{ name: (null|"[^"]+"), label: (.+?), category: (null|"[^"]+"), operator: (null|"[^"]+"), '
                         r'form: (null|"[^"]+"), certainty: (null|"[^"]+") \}')
 SAMPLE_JOINED = re.compile(r'joined\((UNNAMED|"[^"]+"), kinds\.(\w+)\.label\)')
+AGENT_FIELDS = ("name", "label", "category", "operator", "form")  # an agent as the API gives one
 
 
 def ids(result):
@@ -52,6 +54,26 @@ class Priority(unittest.TestCase):
         self.assertEqual(naming(result), ("chatgpt", "certain", None))
         self.assertEqual(result["name_method"], "signature")
         self.assertIn("name.outranked", ids(result))
+
+    def test_a_chatgpt_com_signature_is_chatgpts_cloud_browser(self):
+        """OpenAI signs its cloud browser's requests as chatgpt.com (developers.openai.com/commerce/agent-access, read
+        2026-12-05), while ChatGPT also comes as an extension and a desktop app: the pages write the form after the
+        name, as for Muse and Instinct (judging.en.json names.forms)."""
+        result = verdict.decide(evidence(uas=CHROME_LINUX, signatures={"collector": verified("chatgpt.com")},
+                                         behavior_result=behavior("agent", AGENT_RUN)))
+        self.assertEqual(naming(result), ("chatgpt", "certain", None))
+        self.assertEqual(verdict_text.agent_label(result), "ChatGPT · Cloud browser")
+
+    def test_a_shap_user_parallel_ai_signature_names_parallels_agent_verified(self):
+        """Parallel's Shap-User says its name in the User-Agent and signs as shap-user.parallel.ai
+        (parallel.ai/parallel-web-systems-bots, read 2026-12-05): the name alone is likely, a signature that verifies
+        makes it certain."""
+        said = evidence(uas=SHAP_USER, behavior_result=too_little())
+        self.assertEqual(naming(verdict.decide(said)), ("shap-user", "likely", None))
+        result = verdict.decide(evidence(uas=SHAP_USER, signatures={"collector": verified("shap-user.parallel.ai")},
+                                         behavior_result=too_little()))
+        self.assertEqual(naming(result), ("shap-user", "certain", None))
+        self.assertEqual(result["name_method"], "signature")
 
     def test_product_rule_outranks_a_declared_name(self):
         result = verdict.decide(evidence(uas=MANUS, hits=[hit("env.product.muse")], behavior_result=too_little()))
@@ -221,6 +243,19 @@ def sample_names(value):
     return found + [inner for item in value.values() for inner in sample_names(item)]
 
 
+def sample_agents(value):
+    """Every agent a sample answer shows, as {field: value} of AGENT_FIELDS: each one of a list (agents_seen, agents,
+    a session's agents) and a session's own (agent, agent_label, agent_category, agent_operator, agent_form)."""
+    if isinstance(value, list):
+        return [found for item in value for found in sample_agents(item)]
+    if not isinstance(value, dict):
+        return []
+    found = [{field: value[field] for field in AGENT_FIELDS}] if set(AGENT_FIELDS) <= set(value) else []
+    if value.get("agent_label"):
+        found.append({field: value["agent" if field == "name" else "agent_" + field] for field in AGENT_FIELDS})
+    return found + [inner for item in value.values() for inner in sample_agents(item)]
+
+
 def sample_label(expression):
     """The label a sample's expression in component-samples.ts writes (see SAMPLE_JOINED)."""
     names = verdict_text.judging()["names"]
@@ -241,6 +276,10 @@ class SampleNames(unittest.TestCase):
         words = datafiles.load("data/api.json")["certainty"]
         cls.certainties = {words[given] for given in
                            datafiles.load("data/verdict.json")["attribution"]["certainty"].values()}
+        kinds = collections.defaultdict(set)
+        for entry in datafiles.load("data/lists/names.json")["names"]:
+            kinds[entry["name"]].add(entry["kind"])
+        cls.kinds = {name: kind.pop() for name, kind in kinds.items() if len(kind) == 1}  # a name's kind, when one
 
     def check(self, where, name, certainty, category):
         with self.subTest(where, name=name, certainty=certainty):
@@ -271,9 +310,25 @@ class SampleNames(unittest.TestCase):
                 self.check("component-samples.ts", name, json.loads(certainty), "agent")
             elif category == "infrastructure":
                 self.assertIn(operator, operators)
-            found = {"display_name": name, "category": category, "operator": operator, "form": form}
+            found = {"display_name": name, "kind": self.kinds.get(name), "category": category, "operator": operator,
+                     "form": form}
             self.assertEqual(sample_label(label), verdict_text.agent_label(found), label)
             self.assertEqual((operator, form), verdict_text.agent_parts(found)[1:], label)
+
+    def test_sample_answers_give_each_agent_the_label_and_form_the_api_builds(self):
+        """A sample shows an agent as the API would: its label and form are what verdict_text builds of its name (with
+        its list entry's kind) or of its category and operator, so a name whose form the pages show, such as
+        ChatGPT's cloud browser, can't appear without it."""
+        for path in SAMPLE_FILES:
+            with open(path, encoding="utf-8") as f:
+                agents = sample_agents(json.load(f))
+            for agent in agents:
+                with self.subTest(os.path.relpath(path, ROOT), label=agent["label"]):
+                    found = {"display_name": agent["name"], "kind": self.kinds.get(agent["name"]),
+                             "category": agent["category"], "operator": agent["operator"], "form": agent["form"]}
+                    parts = verdict_text.agent_parts(found)
+                    self.assertEqual((agent["label"], agent["operator"], agent["form"]),
+                                     (verdict_text.agent_label(found), parts.operator, parts.form))
 
     def test_the_interface_words_only_the_certainties_naming_gives(self):
         """A name is verified or likely (verdict.json attribution): none comes from behaviour alone."""

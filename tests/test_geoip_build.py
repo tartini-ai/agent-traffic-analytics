@@ -176,6 +176,8 @@ class Download(BuildCase):
         geoip_build.download(self.root, Fetcher({"2026-11": geo_fixtures.csv_gz(geo_fixtures.ROWS)}), geo_fixtures.NOW)
         self.assertEqual(sorted(os.listdir(self.home)), [os.path.basename(self.root)])
 
+    @unittest.skipIf(os.name == "nt", "Windows keeps no mode bits for other users, and its umask sets only the "
+                                      "read-only flag: a folder reads back as 0o777")
     def test_the_database_is_readable_by_others_as_the_umask_allows(self):
         """As everything else in the data folder, whose own mode keeps other users out: a database another user wrote
         (root running `agentcake lists update`) can still be read by AgentCake's own."""

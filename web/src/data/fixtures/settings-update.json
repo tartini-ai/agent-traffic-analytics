@@ -3,5 +3,6 @@
   "site_domain": "shop.example.com",
   "hook_dom": true,
   "hide_selectors": ".account-email, #address, .card-number",
-  "lists_auto_update": false
+  "lists_auto_update": false,
+  "shop_order_paths": "/checkout/success, /order/confirmed"
 }

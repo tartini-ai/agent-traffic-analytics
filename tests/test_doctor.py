@@ -74,11 +74,14 @@ class ReplayStorage(ScratchHome):
 
     def test_a_file_where_the_data_folder_would_go_fails(self):
         blocker = os.path.join(self.home, "file")
-        open(blocker, "w").close()
+        open(blocker, "w", encoding="utf-8").close()
         with mock.patch.dict(os.environ, {"CAKE_HOME": os.path.join(blocker, "cake")}):
             _, ok, info = doctor.replay_storage()
         self.assertFalse(ok, info)
 
+    @unittest.skipIf(os.name == "nt", "Windows keeps no write bit for a folder (os.chmod sets only the read-only flag, "
+                                      "which does not stop folders being made in it): test_doctor_windows.py's "
+                                      "ReplayStorage")
     @unittest.skipIf(hasattr(os, "geteuid") and os.geteuid() == 0, "root may write in any folder")
     def test_a_data_folder_that_cannot_be_made_fails(self):
         locked = os.path.join(self.home, "locked")
@@ -112,6 +115,8 @@ class ReplayStorage(ScratchHome):
         self.assertIs(verdict, False)
         self.assertIn(wording.text("doctor_replays_not_writable", error=os.strerror(errno.EROFS)), info)
 
+    @unittest.skipIf(os.name == "nt", "Windows has no mode bits: there a write refused in the user's own folder is a "
+                                      "sandbox's (test_doctor_windows.py's ReplayStorage)")
     @unittest.skipIf(hasattr(os, "geteuid") and os.geteuid() == 0, "root may write in any folder")
     def test_a_refused_write_where_the_permissions_forbid_it_fails(self):
         replays = os.path.join(self.home, "replays")
@@ -132,7 +137,7 @@ class ReplayStorage(ScratchHome):
         profile = DENY_WRITING_IN.format(folder=home)
         main = os.path.join(HERE, "agentcake", "__main__.py")
         done = subprocess.run([SANDBOX_EXEC, "-p", profile, sys.executable, "-I", main, "doctor"],
-                              env=dict(os.environ, CAKE_HOME=home), capture_output=True, text=True)
+                              env=dict(os.environ, CAKE_HOME=home), capture_output=True, text=True, encoding="utf-8")
         line = next(line for line in done.stdout.splitlines() if f"] {wording.text('doctor_replays')}: " in line)
         self.assertEqual(line, wording.text(
             "doctor_line", verdict=wording.text("doctor_skip"), check=wording.text("doctor_replays"),
@@ -248,6 +253,19 @@ class Reach(ScratchHome):
                 self.assertNotIn(wording.text("doctor_not_running"), output)
                 self.assertIn(f"[SKIP] {wording.text('doctor_page')}: {wording.text('doctor_not_checked_blocked')}", output)
                 self.assertEqual(code, 1)
+
+    def test_a_refused_connection_is_not_said_to_be_a_sandbox_alone(self):
+        """A connection to 127.0.0.1 refused with these errors is usually an AI tool's sandbox, but a firewall or
+        security software can refuse it too: doctor, stop, start's note and setup's steps say so, and doctor in the
+        user's own terminal tells them apart."""
+        with mock.patch("socket.create_connection", side_effect=OSError(errno.EPERM, os.strerror(errno.EPERM))):
+            output, _ = self.doctor_output()
+        launcher, base = paths.launcher(), config.base_url()
+        for said in (output, wording.text("stop_blocked", pid=1, base=base, error="x", launcher=launcher),
+                     wording.text("doctor_sandbox_note"),
+                     wording.text("setup_local", version="0", home="~", base=base, launcher=launcher)):
+            with self.subTest(said[:60]):
+                self.assertIn("firewall", said)
 
     def test_another_error_is_reported_as_it_is(self):
         with mock.patch("socket.create_connection", side_effect=TimeoutError("timed out")):

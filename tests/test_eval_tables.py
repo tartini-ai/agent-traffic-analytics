@@ -21,6 +21,7 @@ for folder in (REPO, TESTS):
 import verdict_cases as vc  # noqa: E402
 from test_lists import A7  # noqa: E402
 from agentcake import datafiles  # noqa: E402
+from agentcake.detect import verdict, verdict_runs  # noqa: E402
 from agentcake.evaluation import (bots, datasets, evidence as evidence_builder, gate, humans, measures, report,
                                   sessions, sources, takeovers)
 
@@ -76,6 +77,28 @@ class T22(unittest.TestCase):
 
 class Takeovers(unittest.TestCase):
     TRUTH = ["agent"] * 5 + ["human"] * 5
+
+    def test_a_script_bots_actions_are_no_ones_in_the_verdict_view(self):
+        """The verdict gives a Script bot's actions to no one (no segments): a timeline its evidence carries (the
+        evaluation ran the model for a reading that needed it, owner list B4) gives its verdict view nothing to score;
+        the model's own numbers are printed beside it as before."""
+        result = vc.behavior("agent", vc.AGENT_RUN)
+        result["timeline"].update(actions=[{"t": vc.T0 + i * vc.S, "who": "agent"} for i in range(4)], handoffs=[])
+        built = vc.evidence(uas=vc.GOOGLEBOT, address=vc.first_address("google-common-crawlers"),
+                            behavior_result=result)
+        row = takeovers.session_row(built, lambda t: "agent", [], 3)
+        self.assertEqual((row["class"], row["verdict"]), ("bot", None))
+        self.assertEqual(row["model"]["accuracy_decided"], 1.0)
+
+    def test_an_excluded_sessions_actions_are_no_ones_in_the_verdict_view(self):
+        """A page prerendered and never shown is no visit (excluded): like a Script bot's, its actions are no one's, so
+        a timeline its evidence carries gives its verdict view nothing to score (Codex's review of item 6, #5)."""
+        result = vc.behavior("agent", vc.AGENT_RUN)
+        result["timeline"].update(actions=[{"t": vc.T0 + i * vc.S, "who": "agent"} for i in range(4)], handoffs=[])
+        built = vc.evidence(pages=[{"t": vc.T0, "prerendered": True, "shown": False}], behavior_result=result)
+        row = takeovers.session_row(built, lambda t: "agent", [], 3)
+        self.assertEqual((row["class"], row["verdict"]), ("excluded", None))
+        self.assertEqual(row["model"]["accuracy_decided"], 1.0)
 
     def row(self, *runs):
         """A behaviour-only session whose timeline gave ten actions, one a second, agent then human, with one
@@ -181,6 +204,25 @@ class Takeovers(unittest.TestCase):
     def test_verdict_who(self):
         self.assertEqual([takeovers.verdict_who(w, "agent") for w in ("human", "unsure")], ["agent", "unsure"])
         self.assertEqual(takeovers.verdict_who("human", "mixed"), "human")
+        self.assertEqual([takeovers.verdict_who(w, "not_sure") for w in ("agent", "human")], ["unsure", "human"])
+
+    def test_the_verdict_view_shows_each_action_as_the_product_shows_its_run(self):
+        for cls in ("agent", "human", "mixed", "not_sure", "too_little_data"):
+            for who in ("agent", "human", "unsure"):
+                (shown,) = verdict_runs.segments([vc.run(who, 0, 60, 20, 0.5)], cls)
+                self.assertEqual(takeovers.verdict_who(who, cls), shown["who"], (cls, who))
+
+    def test_a_not_sure_sessions_agent_actions_are_nobodys_as_its_page_shows(self):
+        """A Human on thin evidence (Not sure) shows its agent runs as nobody's (verdict_runs.segments); the verdict
+        view gave them to the agent, an Agent share of 100% (Codex's third review of owner list B4, its 7)."""
+        result = vc.behavior("unsure", vc.AGENT_RUN)
+        result["timeline"].update(actions=[{"t": vc.T0 + i * vc.S, "who": "agent"} for i in range(4)], handoffs=[])
+        built = dict(vc.evidence(mode="local", behavior_result=result), env=None)
+        self.assertEqual([s["who"] for s in verdict.decide(built)["segments"]], ["unsure"])
+        row = takeovers.session_row(built, lambda t: "agent", [], 3)
+        self.assertEqual(row["class"], "not_sure")
+        self.assertEqual((row["verdict"]["agent_share"], row["verdict"]["unsure_share"]), (0.0, 1.0))
+        self.assertEqual(row["model"]["agent_share"], 1.0)
 
 
 class Keep(unittest.TestCase):

@@ -1,0 +1,118 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "orders.schema.json",
+  "title": "OrdersReport",
+  "description": "GET /api/orders?range=. The shop's orders by agent, its funnel, and what stood in sessions' way, over the range's Agent and Human sessions. The shop's pages are what the settings shop_product_paths, shop_cart_paths, shop_checkout_paths and shop_order_paths name; a session that opens the order page placed an order, one for each different address of it.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["set_up", "steps", "unread", "totals", "agents", "funnel", "blockers"],
+  "properties": {
+    "set_up": { "description": "Whether an order page is set (shop_order_paths). Without one nothing is counted, and the other keys hold no numbers.", "type": "boolean" },
+    "steps": { "description": "The shop's pages that are set, in the funnel's order; order is always last.", "type": "array", "items": { "$ref": "#/$defs/Step" } },
+    "unread": { "description": "The range's sessions left out of every number because a tab of theirs is not read yet; the next request reads on.", "$ref": "common.schema.json#/$defs/Count" },
+    "totals": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["agent", "human"],
+      "properties": { "agent": { "$ref": "#/$defs/Orders" }, "human": { "$ref": "#/$defs/Orders" } }
+    },
+    "agents": { "description": "The Agent sessions by agent as the pages call it (a session two agents acted in counts for each): most orders first, then most sessions, then the label.", "type": "array", "items": { "$ref": "#/$defs/AgentOrders" } },
+    "funnel": { "description": "One entry for each of steps, in their order.", "type": "array", "items": { "$ref": "#/$defs/FunnelStep" } },
+    "blockers": { "description": "Login walls, captchas and changed prices, in that order.", "type": "array", "items": { "$ref": "#/$defs/Blocker" } }
+  },
+  "$defs": {
+    "Step": { "enum": ["product", "cart", "checkout", "order"] },
+    "Conversion": { "description": "ordered / sessions; null without sessions.", "type": ["number", "null"], "minimum": 0, "maximum": 1 },
+    "Orders": {
+      "description": "Sessions, those that placed an order, their orders, and the share of the sessions that placed one.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["sessions", "ordered", "orders", "conversion"],
+      "properties": {
+        "sessions": { "$ref": "common.schema.json#/$defs/Count" },
+        "ordered": { "$ref": "common.schema.json#/$defs/Count" },
+        "orders": { "$ref": "common.schema.json#/$defs/Count" },
+        "conversion": { "$ref": "#/$defs/Conversion" }
+      }
+    },
+    "AgentOrders": {
+      "description": "One agent's Agent sessions in the range, by what the pages call it (label; name null and its category for one no name fits), with their orders.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "label", "category", "operator", "form", "sessions", "ordered", "orders", "conversion"],
+      "properties": {
+        "name": { "$ref": "common.schema.json#/$defs/NullableText" },
+        "label": { "$ref": "common.schema.json#/$defs/Text" },
+        "category": { "$ref": "common.schema.json#/$defs/AgentCategory" },
+        "operator": { "$ref": "common.schema.json#/$defs/AgentOperator" },
+        "form": { "$ref": "common.schema.json#/$defs/AgentForm" },
+        "sessions": { "$ref": "common.schema.json#/$defs/Count" },
+        "ordered": { "$ref": "common.schema.json#/$defs/Count" },
+        "orders": { "$ref": "common.schema.json#/$defs/Count" },
+        "conversion": { "$ref": "#/$defs/Conversion" }
+      }
+    },
+    "FunnelStep": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["step", "agent", "human"],
+      "properties": {
+        "step": { "$ref": "#/$defs/Step" },
+        "agent": { "$ref": "#/$defs/StepCounts" },
+        "human": { "$ref": "#/$defs/StepCounts" }
+      }
+    },
+    "StepCounts": {
+      "description": "A session's furthest step is the last of the steps it viewed. reached: the sessions whose furthest step is this one or a later one; median_ms: how long after its first page view a session first got this far, the median (null when none did); stopped: the sessions whose furthest step is this one that placed no order, and the pages they viewed last, most first.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["reached", "median_ms", "stopped", "stopped_at"],
+      "properties": {
+        "reached": { "$ref": "common.schema.json#/$defs/Count" },
+        "median_ms": { "type": ["integer", "null"], "minimum": 0 },
+        "stopped": { "$ref": "common.schema.json#/$defs/Count" },
+        "stopped_at": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["path", "sessions"],
+            "properties": {
+              "path": { "$ref": "common.schema.json#/$defs/Text" },
+              "sessions": { "$ref": "common.schema.json#/$defs/Count" }
+            }
+          }
+        }
+      }
+    },
+    "Blocker": {
+      "description": "The sessions of each verdict that met it, and where their replays show it: each session's first time, the latest first. login_wall: a sign-in page the shop sent the visitor to on the way; captcha: a captcha that asked something; price_changed: an order page whose total differs from the last one the cart or the checkout showed.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "agent", "human", "moments"],
+      "properties": {
+        "kind": { "enum": ["login_wall", "captcha", "price_changed"] },
+        "agent": { "$ref": "common.schema.json#/$defs/Count" },
+        "human": { "$ref": "common.schema.json#/$defs/Count" },
+        "moments": { "type": "array", "items": { "$ref": "#/$defs/Moment" } }
+      }
+    },
+    "Moment": {
+      "description": "Where a session's replay shows a blocker: the session, its tab (1 for the first one opened) and the time on the session's clock; the session's verdict and its agent (null fields for a Human session).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["session", "tab", "at_ms", "verdict", "agent", "agent_label", "agent_category", "agent_operator", "agent_form"],
+      "properties": {
+        "session": { "$ref": "common.schema.json#/$defs/Text" },
+        "tab": { "type": "integer", "minimum": 1 },
+        "at_ms": { "$ref": "common.schema.json#/$defs/Ms" },
+        "verdict": { "enum": ["agent", "human"] },
+        "agent": { "$ref": "common.schema.json#/$defs/NullableText" },
+        "agent_label": { "$ref": "common.schema.json#/$defs/AgentLabel" },
+        "agent_category": { "$ref": "common.schema.json#/$defs/AgentCategory" },
+        "agent_operator": { "$ref": "common.schema.json#/$defs/AgentOperator" },
+        "agent_form": { "$ref": "common.schema.json#/$defs/AgentForm" }
+      }
+    }
+  }
+}

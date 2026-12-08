@@ -45,5 +45,5 @@ def _load(con, scope):
         session["person"] = session["person"] or next((tab.person for tab in listed if tab.person), None)
         session["agents"] = [called for called, _ in rows.names(listed, session["verdict"])]
         times = [(tab.id, tab.first_t, tab.last_t, tab.hidden_ms, tab.hidden_since) for tab in listed]
-        session["time"] = web_time.session_active(con, times)
+        session["time"] = web_time.session_active(con, times, skip_missing=True)  # a copy without its files too
     return sessions

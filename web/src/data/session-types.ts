@@ -2,7 +2,7 @@
 // (agentcake/api/replay.py): one session's page. Part of the /api contract of ./types.ts, which re-exports these types
 // (kept apart so each file stays one job).
 import type { Attribution } from "./place-types"
-import type { Actor, AgentCategory, AgentForm, AgentTurns, Certainty, Evidence, Handoff, Segment, SessionSummary, Timeline, Verdict } from "./types"
+import type { Actor, AgentCategory, AgentForm, AgentTurns, Certainty, Evidence, Handoff, IntentKey, Segment, SessionSummary, Timeline, Verdict } from "./types"
 
 // ---------------------------------------------------------------- GET /api/session/<id>
 
@@ -159,7 +159,14 @@ export type SessionDetail = {
   /** The tab an address named, when it named one of the session's tabs rather than the session: the page opens with it
    *  picked. */
   named_tab?: string
+  /** Its likely intent over all its tabs (agentcake/visit_intent.py); when it cannot be found, the one kept, as the
+   *  list shows it (null: none); the samples written before intents were kept have none. */
+  intent?: Intent | null
 }
+
+/** A session's likely intent, the reasons for it, and whether a page type it rests on was guessed from common
+ *  addresses (a kind the shop's settings leave out, or a sign-in or account page, which have no setting). */
+export type Intent = { key: IntentKey; label: string; reasons: { text: string }[]; guessed: boolean }
 
 // ---------------------------------------------------------------- GET /api/session/<id>/replay?chunk=<n>&tab=<id>
 

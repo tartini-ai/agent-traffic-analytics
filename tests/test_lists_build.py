@@ -181,6 +181,16 @@ class BuildTest(unittest.TestCase):
         self.assertEqual((claude["name"], claude["kind"], claude["sources"]),
                          ("Claude in Chrome", "ai-browser-extension", ["botscent"]))
 
+    def test_an_override_names_the_company_a_source_leaves_out_or_says_none_is_known(self):
+        overrides = self.sources["names"]["overrides"]
+        overrides["exampleagent"] = {"operator": "Example Corporation", "reason": "its own documentation"}
+        overrides["gptbot"] = {"operator": None, "reason": "no public page names who runs it"}
+        files = lists_build.build(self.sources, self.kinds, fetcher(world(self.sources)), None, NOW)
+        names = {entry["id"]: entry for entry in files["names.json"]["names"]}
+        self.assertEqual(names["exampleagent"]["operator"], "Example Corporation")
+        self.assertIsNone(names["gptbot"]["operator"])
+        self.assertEqual(names["claude-agent"]["operator"], "Anthropic")
+
     def test_cake_additions_keep_their_evidence(self):
         grok = self.names["grok-bot"]
         self.assertEqual((grok["name"], grok["operator"], grok["evidence"], grok["sources"]),

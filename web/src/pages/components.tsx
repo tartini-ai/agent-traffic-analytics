@@ -1,7 +1,6 @@
 // Component overview: every component and every variant cake uses, like the shadcn docs.
 // This page is in the visual baseline: any change to a component shows up here first (DESIGN.md §12).
 // Components that draw data show cake's own (/api/overview, /api/register and /api/sessions); the rest show fixed sample props.
-import type { ReactNode } from "react"
 import { Activity, ChevronDown, Copy, Cpu, Download, MoreHorizontal, Play, Plus, Trash2, User, UsersRound } from "lucide-react"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
@@ -47,21 +46,10 @@ import type { Overview, Registration, SessionSummary, Timezones, WebAnalytics } 
 import { NO_VALUE, integer, mbToBytes } from "@/lib/format"
 import { AGENT_LOOKS, EXAMPLE_SITE, FUNNEL_LOOK, LAYER_LOOKS, LONG_ROW, LONG_VIEW, PAGE_LOOKS, ROW_LOOKS, SERVER_LOOKS, UPGRADE_LOOKS, nothing, stillReplay, stillTabs } from "@/pages/component-samples"
 import { PRODUCT_NAME } from "@/lib/product"
+import { Block } from "@/pages/component-block"
+import { ShopBlock } from "@/pages/components-shop"
 import { UNNAMED } from "@/lib/taxonomy"
 import { CLARITY, WORDS } from "@/lib/words"
-
-/** One component's part of the overview: its name, what it is for in plain words (a paragraph, or several for a longer
- *  rule), the code it names (props, tokens, files, the API it reads), in code type like the name, and the component. */
-function Block({ name, use, code, children }: { name: string; use: string | string[]; code?: string; children: ReactNode }) {
-  return (
-    <section className="flex flex-col gap-3 border-t-2 border-dashed border-border pt-6 minimal:border-t minimal:border-solid">
-      <div className="flex flex-col gap-0.5"><h2 className="font-mono text-base font-bold">{name}</h2>
-        {[use].flat().map((paragraph) => <p key={paragraph} className="text-sm text-muted-foreground">{paragraph}</p>)}
-        {code && <p className="font-mono text-xs text-muted-foreground">{code}</p>}</div>
-      <div className="flex flex-wrap items-center gap-3">{children}</div>
-    </section>
-  )
-}
 
 export function ComponentsPage() {
   const data = useApi((signal) => Promise.all([api.overview({}, signal), api.registration(signal), api.sessions({}, signal), api.web({}, signal), api.timezones(signal)]), [])
@@ -341,6 +329,7 @@ function Overview({ overview: o, registration, sessions, web, zones }: {
           </PathFunnel>
         </div>
       </Block>
+      <ShopBlock sessions={sessions} />
       <Block name="PageLoading · PageError · CardError" use={[
           "Before a page's data is ready, a loading message fades in after a moment. If the data can't load, the page shows the error and a Try again button.",
           "A card that loads its own data, such as Path funnel, shows the error inside the card instead, with Try again under it.",

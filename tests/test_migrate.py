@@ -4,7 +4,8 @@
 
 A database with 0.3.4's own tables (as tests/test_space.py builds them) is migrated: a checked backup comes first,
 the replay rows are copied into chunks that read back byte for byte, and the original rows stay. Running it again
-copies only what changed; a running cake, a full disk and a dry run change nothing.
+copies only what changed; a running cake, a full disk and a dry run change nothing, and so does another process that
+owns the data folder (owner.lock), once migrate has waited for it up to a limit.
 """
 import contextlib
 import io
@@ -18,8 +19,9 @@ from unittest import mock
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, HERE)
-from agentcake import cli, migrate, paths, store, streams  # noqa: E402
+from agentcake import cli, delete, delete_rows, migrate, paths, replay_chunks, store, streams  # noqa: E402
 from cake_server import free_port  # noqa: E402
+from test_owner_lock import owned_elsewhere, waits_in_no_time  # noqa: E402
 
 NOW = 1794517500000
 CSS = "main{display:grid;gap:1rem}" * 40
@@ -204,6 +206,14 @@ class Migrate(unittest.TestCase):
         with mock.patch("agentcake.daemon.running", return_value={"home": tempfile.mkdtemp()}):
             self.assertEqual(run()[0], 0, "a cake with another data folder is not this one")
 
+    def test_a_process_that_owns_the_data_folder_is_waited_for_then_nothing_happens(self):
+        with owned_elsewhere() as holder, waits_in_no_time():
+            code, out = run()
+        self.assertEqual(code, 1)
+        self.assertIn(f"process {holder.pid} is using the data folder {paths.tilde(self.home)}", out)
+        self.assertEqual(self.backups(), [])
+        self.assertEqual(rows(paths.db_file(), "SELECT name FROM sqlite_master WHERE name='chunks'"), [])
+
     def test_without_room_for_the_backup_nothing_happens(self):
         full = mock.Mock(free=1)
         with mock.patch("shutil.disk_usage", return_value=full):
@@ -239,6 +249,63 @@ class Migrate(unittest.TestCase):
         self.addCleanup(con.close)
         self.assertEqual(con.execute("SELECT COUNT(*) FROM chunks WHERE session_id='visit2'").fetchone()[0], 0)
         self.assertEqual(con.execute("SELECT COUNT(DISTINCT session_id) FROM chunks").fetchone()[0], 3)
+
+    def test_a_session_copied_is_read_again_by_the_orders_report(self):
+        """The orders report keeps what it read of a tab at the tab's revision, which a copy changes nothing of: the
+        copy deletes the tab's row, so the replay it now holds in chunks is read."""
+        con = store.db()
+        con.execute("INSERT INTO shop_tabs(session_id, revision, shop, views) VALUES('visit1', '4 1 ', 'shop', '[]')")
+        con.commit()
+        con.close()
+        code, out = run()
+        self.assertEqual(code, 0, out)
+        con = store.db()
+        self.addCleanup(con.close)
+        self.assertEqual(con.execute("SELECT COUNT(*) FROM shop_tabs").fetchone()[0], 0)
+
+    def test_a_session_it_could_not_copy_leaves_its_record_when_it_is_deleted(self):
+        """The record names each session migrate could not copy, "<session id>: <why>" (store.MIGRATION); a deletion
+        reads it by the same key and format and takes the deleted session's entry out (delete_rows.scrub_settings)."""
+        write = replay_chunks.write_chunk
+
+        def failing(meta, *rest):
+            if meta["session"] == "visit2":
+                raise OSError("no room for the chunk")
+            return write(meta, *rest)
+
+        with mock.patch.object(replay_chunks, "write_chunk", side_effect=failing), \
+                contextlib.redirect_stderr(io.StringIO()):
+            run()
+        con = store.db()
+        self.addCleanup(con.close)
+        failed = store.setting(con, store.MIGRATION)["failed"]
+        self.assertEqual([entry.partition(store.MIGRATION_SEPARATOR)[0] for entry in failed], ["visit2"])
+        delete.delete_sessions(["visit2"])
+        self.assertEqual(store.setting(con, store.MIGRATION)["failed"], [delete_rows.DELETED_MARK])
+
+    def test_a_session_whose_chunk_cannot_be_written_is_reported_and_left_as_it_was(self):
+        """Sealing leaves a window it cannot write open, still read (streams.py), so the copy would read back: migration
+        asks for every window written, reports the session and leaves it as it was, and running again copies it."""
+        write = replay_chunks.write_chunk
+
+        def failing(meta, *rest):
+            if meta["session"] == "visit2":
+                raise OSError("no room for the chunk")
+            return write(meta, *rest)
+
+        with mock.patch.object(replay_chunks, "write_chunk", side_effect=failing), \
+                contextlib.redirect_stderr(io.StringIO()):
+            code, out = run()
+        self.assertEqual(code, 1, out)
+        self.assertIn("not copied (left as it was): visit2", out)
+        con = store.db()
+        self.addCleanup(con.close)
+        for table in ("chunks", "open_chunks"):
+            self.assertEqual(con.execute(f"SELECT COUNT(*) FROM {table} WHERE session_id='visit2'").fetchone()[0], 0)
+        self.assertEqual(con.execute("SELECT COUNT(DISTINCT session_id) FROM chunks").fetchone()[0], 3)
+        code, out = run()
+        self.assertEqual(code, 0, out)
+        self.assertEqual(con.execute("SELECT COUNT(DISTINCT session_id) FROM chunks").fetchone()[0], 4)
 
 
 if __name__ == "__main__":

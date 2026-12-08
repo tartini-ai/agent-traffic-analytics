@@ -18,7 +18,7 @@ import unittest
 
 TESTS = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [os.path.dirname(TESTS), TESTS]
-from agentcake import config, doctor_lines, doctor_public  # noqa: E402  (needs the path above)
+from agentcake import collect, config, doctor_lines, doctor_public  # noqa: E402  (needs the path above)
 from cake_server import PREFIX, ROOT, SERVER_MD, read  # noqa: E402
 from deploy_files import caddyfile, dockerfile_instructions  # noqa: E402
 from doctor_public_fixtures import FakeNet, cdn_addresses  # noqa: E402
@@ -97,7 +97,7 @@ class CloudflareProxy(unittest.TestCase):
         """What makes DNS only a recommendation: behind Cloudflare, Caddy reads the visitor's address."""
         self.assertRegex(caddyfile()["global"], r"client_ip_headers[^\n]*\bCF-Connecting-IP\b")
         net = FakeNet(None, {PROXIED_HOST: cdn_addresses(1)}, {})
-        line, _ = doctor_public.dns_check(net, PROXIED_HOST, HTTPS_PORT, {"host": PROXIED_HOST, "prefix": PREFIX})
+        line = doctor_public.dns_check(net, PROXIED_HOST, HTTPS_PORT, {"host": PROXIED_HOST, "prefix": PREFIX})[0]
         self.assertEqual(line[1], doctor_lines.WARN)
 
     def test_a_requirement_is_found_however_it_is_worded(self):
@@ -120,6 +120,16 @@ class CloudflareProxy(unittest.TestCase):
         for path in (INSTALL_MD, SERVER_MD):
             with self.subTest(os.path.basename(path)):
                 self.assertTrue(any("recommend" in sentence for sentence in sentences_about(read(path), "DNS only")))
+
+
+class CloudFrontHost(unittest.TestCase):
+    def test_with_host_left_out_signed_agents_still_verify(self):
+        """Codex review, B7 round 6, item 10: CloudFront then sends the origin's name as Host, and collect verifies a
+        signature with the site's own names too (collect.site_authorities), so one made for site_domain verifies."""
+        guide = read(SERVER_MD)
+        self.assertNotIn("can't verify signatures that cover the host", guide)
+        self.assertIn("AgentCake still verifies signed agents", guide)
+        self.assertIn("shop.example", collect.site_authorities({"site_domain": "www.shop.example"}))
 
 
 class PathOptionFirewall(unittest.TestCase):

@@ -1,0 +1,7 @@
+{
+  "about": "How stop tells, on macOS and Linux, that the process cake.pid names is the server of an AgentCake from before 0.6.5, whose /api/health does not name its process id (daemon.stop): by its command line, as Debian's start-stop-daemon checks a process before it signals it. Every release since 0.5 started its server as  <python> -I <folder>/agentcake/__main__.py _serve  (folder: the wheel's site-packages, a checkout, or the .pyz's copy under <CAKE_HOME>/pyz/), so its command line, the arguments joined by spaces, ends with older_server_ends_with. processes.command_line reads it from proc_cmdline where the system has one (Linux: the arguments as given, each ended by a NUL byte), else with ps (macOS and the BSDs; -ww: the whole command line, whatever the width), waiting up to ps_timeout_s seconds. A command line that cannot be read, or that does not end so, stops nothing.",
+  "older_server_ends_with": "/agentcake/__main__.py _serve",
+  "proc_cmdline": "/proc/{pid}/cmdline",
+  "ps": ["ps", "-ww", "-p", "{pid}", "-o", "command="],
+  "ps_timeout_s": 5
+}

@@ -13,8 +13,10 @@ from test_install_docs import INSTALL_MD, part, section
 # Step 5's rule for changing an approved plan, and step 3's for asking about visitors.
 APPROVED_PLAN_RULE = ("To change your approved plan, send the site owner the new plan. Wait for their explicit "
                       "approval before you make any changes.")
-VISITORS_RULE = ("For a live website, ask the site owner whether to start with a trial on this computer or with public "
-                 "visitors. If the site owner already answered a question, skip it.")
+VISITORS_RULE = ("For a live website, ask the site owner where AgentCake runs: on a server (recommended), which receives "
+                 "the visits of all the website's visitors, or only on this computer, which records only the visits made "
+                 "on this computer and receives none of the website's visits. Leave costs out of this question: your "
+                 "plan in step 4 lists them. If the site owner already answered a question, skip it.")
 # The language of the updates between commands, which opens each part of step 5 (step 5 itself opens with "Write your
 # updates in the site owner's language."), and step 4's default for a site with a consent banner, as (choice, default).
 UPDATES_RULE = "Use the site owner's language in your updates."
@@ -55,7 +57,8 @@ class InstallTrials(unittest.TestCase):
                 ("Step 5. Install", "Write your updates in the site owner's language."),
                 ("Step 5. Install", "| New resources | Listed in your approved plan |"),
                 ("Step 7. Finish the setup",
-                 "For a trial on this computer, deploy the website's changes only after AgentCake runs on a server.")):
+                 "If AgentCake runs only on this computer, deploy the website's changes only after it runs on a "
+                 "server.")):
             self.assertIn(words, " ".join(section(self.install, name).split()))
         for branch in (section(self.install, "Step 5. Install").split("\n### ", 1)[0],
                        part(self.install, "Set up the server"), part(self.install, "Connect the website")):

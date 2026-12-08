@@ -9,17 +9,27 @@ half:
                records), and the Sec-Purpose of the request that opened it (the page's server half: srv.body through
                batches.token_id; not a half the upload that brought it does not share a User-Agent with,
                srv.ua_match 0: a shared cache gave the visitor a page, and its token, made for another requester,
-               edge_token.py)
+               edge_token.py; without a server half, its matched log line's, from a format that logs Sec-Purpose);
+               when that Sec-Purpose does not say the page was requested in advance and the page itself does
+               (prerendered, or delivered from a prefetch with no record saying otherwise; "unsure" when its records
+               disagree on that), and it has server data (a token or a log line), that report (in_advance)
   env          env_rules.evaluate() of env_signals.from_cake(the visit's batches, its requests' facts, each page
                view's server half or matched log-imported page request read back as request headers)
   marks        markers.turn_spans() of those signals: when an agent product's indicator said its agent was working
   user_agents, platform   verdict_identity.claims_from_signals() of those signals; the page's User-Agent also from
                the batches' ua field (sessions.ua: the only one a cake 0.3.4 visit sends)
-What verdict.py's rule 0 leaves out (a page prerendered and never shown; a prefetch's server half) is left out of
-every key here, not only of the environment hits: such a page's User-Agent, records (its visit-wide frames record
-too), uploads and indicator spans, a prefetch's page request (its token or its log line).
+What verdict.py's rule 0 leaves out (a page prerendered and never shown; the server half of a page requested in
+advance) is left out of every key here, not only of the environment hits: such a page's User-Agent, records (its
+visit-wide frames record too), uploads and indicator spans, the page request of one requested in advance (its token or
+its log line: its User-Agent, signature and network facts; the environment rules read it, and the verdict keeps none
+of its hits).
   signatures   collector: the best Web Bot Auth result collect kept with a request (facts "wba", collect.py);
-               server: a page request's Signature-Agent, a claim only (the token keeps no signature to check)
+               server: a page request's Signature-Agent, a claim only (the token keeps no signature to check);
+               elsewhere, instead of collector: the best result when it is a log line's kept apart (facts
+               "wba_elsewhere": matched to a page view by its time alone or to one of another host, log_match.py;
+               one matched as its own whose page view's first URL is no longer the page it matched, its
+               "wba_own" mark, too; a line kept before 0.6.5, without "wba_own", with a path other than its page
+               view's too), which verdict_readings.py reads both kept apart and counted as the visit's own
   network      the lists.match_ip() fields kept with the visit's requests: the latest that had an address
   visits       when the earlier sessions from the same network began (the requests' net_hash)
   touch        touch_device.claimed() of the signals' pages: the browser says it is a phone or tablet (its
@@ -45,11 +55,11 @@ it to).
 """
 import json
 
-from agentcake import address_check, session_replay, streams, visit_batches, web_device
+from agentcake import address_check, evidence_lines, session_replay, streams, visit_batches, web_device
 from agentcake.config import load_cfg
 from agentcake.datafiles import load
-from agentcake.detect import (env_rules, env_signals, httpsig, markers, touch_device, verdict, verdict_identity,
-                              weak, webbotauth)
+from agentcake.detect import (env_rules, env_signals, httpsig, interception, markers, touch_device, verdict,
+                              verdict_identity, weak, webbotauth)
 from agentcake.detect.shapes import object_of
 from agentcake.storage_config import now_ms as clock_ms
 from agentcake.units import MS_PER_S
@@ -63,12 +73,15 @@ TOKEN_HEADERS = ((("ua",), "user_agent"), (("al",), "accept_language"), (("ch", 
 TOKEN_PURPOSE, TOKEN_SIGNATURE, TOKEN_SIGNATURE_AGENT = "sp", "sg", "a"  # protocol: token payload fields
 MATCH_IP_FIELDS = ("range", "range_id", "range_kind", "operator", "verifies", "ranges", "cloud", "cdn", "relay")
 WEB_BOT_AUTH = "wba"  # the request facts key collect.py keeps a Web Bot Auth result under
+WEB_BOT_AUTH_ELSEWHERE = "wba_elsewhere"  # log_match.py keeps a line's under it when not its page view's own
+WEB_BOT_AUTH_OWN = evidence_lines.WEB_BOT_AUTH_OWN  # the mark of the page a line is its own of (0.6.5)
 VERIFICATION_FIELDS = ("outcome", "code", "signer", "keyid", "label", "via", "claimed", "facts")
 PAGE_RECORD = "page"
 PRERENDER_NAV = "prerender"  # protocol: the page record's nav (PerformanceNavigationTiming.type) of a prerender
 SHOWN = 1  # protocol: cake.js's vs field, 1 while the page is visible
 VISIBLE = "visible"  # protocol: the page record's vis (document.visibilityState) of a page being shown
 ENV_RECORD = "env"  # protocol: the environment record, whose env.visibilityState is the page's at that moment
+PRERENDER_PURPOSE, PREFETCH_PURPOSE = "prerender", "prefetch"  # data/verdict.json exclude.sec_purpose's tokens
 TOUCH_DEVICES = ("Mobile", "Tablet")  # protocol: web_device.device_type()'s names of a phone and a tablet
 SERVER_MODE, LOCAL_MODE = "server", "local"
 RAW_TIME, RRWEB_TIME = "t", "timestamp"  # protocol: the time field of a raw record (cake.js) and of an rrweb event
@@ -79,11 +92,17 @@ def session_evidence(con, session_id, c=None, now_s=None):
     c = c or load_cfg()
     batches = visit_batches.batches(con, session_id)
     halves = _server_halves(con, session_id)
-    pages, page_requests = _pages(batches, halves, visit_batches.log_page_requests(con, session_id))
+    log_pages = visit_batches.log_page_requests(con, session_id)
+    continued = visit_batches.continued(con, session_id, log_pages)  # a line kept for one is another tab's request
+    log_pages = {pv: line for pv, line in log_pages.items() if pv not in continued}
+    disputed = _disputed(halves, log_pages)
+    pages, page_requests = _pages(batches, halves, log_pages, disputed)
     left_out, no_server, _ = verdict.exclusion(pages, verdict.load_settings())  # rule 0: what no layer reads
     views = env_signals.cake_page_order(batches)
     unseen, unserved = {views[index] for index in left_out}, {views[index] for index in left_out | no_server}
-    signals = env_signals.from_cake(batches, visit_batches.collect_requests(con, session_id, unseen), page_requests,
+    unserved |= _eventless_in_advance(halves, log_pages, set(views))
+    signals = env_signals.from_cake(interception.as_ruled(batches),
+                                    visit_batches.collect_requests(con, session_id, unseen), page_requests,
                                     left_out=unseen)
     claims = verdict_identity.claims_from_signals(signals, left_out, no_server)
     shown = [page for index, page in enumerate(signals["pages"]) if index not in left_out]
@@ -91,7 +110,10 @@ def session_evidence(con, session_id, c=None, now_s=None):
     batch_ua = _first_ua(con, session_id, unseen)
     if batch_ua and batch_ua not in claims["user_agents"]["page"]:
         claims["user_agents"]["page"].append(batch_ua)
-    facts = _facts(con, session_id, unseen, unserved)
+    withheld = _first_ua(con, session_id, ()) if unseen else None  # the page's word against the uploads', no name
+    if withheld:
+        claims["user_agents"][verdict_identity.WITHHELD] = [withheld]
+    facts = _facts(con, session_id, unseen, unserved | disputed | continued)
     stored = _timed(_on_page(streams.read_events(con, session_id, ["raw"], with_page=True)), RAW_TIME)
     raw = [visit_batches.raw_record(record) for record in stored if record["pg"] not in unseen]
     rrweb = None if stored else _timed((json.loads(text) for text in session_replay.rrweb_texts(con, session_id)),
@@ -169,33 +191,117 @@ def _token_headers(payload):
     return out
 
 
-def _pages(batches, halves, log_pages=None):
-    """(the pages' facts in env_signals' page order, {page view: page request} for env_signals.from_cake)."""
-    by_view = {batch["pv"]: batch for batch in batches}
-    pages = []
+def _pages(batches, halves, log_pages=None, disputed=()):
+    """(the pages' facts in env_signals' page order, {page view: page request} for env_signals.from_cake). A page's
+    Sec-Purpose is its token's, the request that served it, else that of the log line matched to it. The rules read
+    the Sec-Purpose of a disputed page's request as unknown (_disputed), and so that of a request that does not say
+    what its page does: that the browser requested it in advance (_in_advance), or records that disagree on it
+    (_disagree); such a page with server data says so in its facts (in_advance: "unsure" for the second), and verdict
+    rule 0 uses none of that data."""
+    by_view, log_pages = {batch["pv"]: batch for batch in batches}, log_pages or {}
+    pages, unsure = [], set(disputed)
     for pv in env_signals.cake_page_order(batches):
         batch = by_view[pv]
-        record = next((x for x in batch.get("x") or [] if x.get("ty") == PAGE_RECORD), {})
-        prerendered = record.get("prerendering") is True or record.get("nav") == PRERENDER_NAV
+        record = _page_record(batch)
+        prerendered = _prerendered(record)
         shown = (not prerendered or record.get("vis") == VISIBLE  # a page record made once the prerender was shown
                  or any(item.get("vs") == SHOWN for item in batch.get("r") or [])
                  or any(x.get("ty") == ENV_RECORD and isinstance(x.get("env"), dict)
                         and x["env"].get("visibilityState") == VISIBLE for x in batch.get("x") or []))
-        purpose = object_of(halves.get(pv)).get(TOKEN_PURPOSE)
+        purpose = object_of(halves[pv]).get(TOKEN_PURPOSE) if pv in halves else _log_purpose(log_pages.get(pv))
         purpose = purpose if isinstance(purpose, str) else None
-        pages.append({"t": batch.get("t"), "sp": purpose, "prerendered": prerendered, "shown": shown})
-    requests = dict(log_pages or ())
+        page = {"t": batch.get("t"), "sp": purpose, "prerendered": prerendered, "shown": shown}
+        reported = _in_advance(batch) or (interception.UNSURE if _disagree(batch) else None)
+        if reported and not _speculative(purpose):
+            unsure.add(pv)
+            if pv in halves or pv in log_pages:
+                page["in_advance"] = reported
+        pages.append(page)
+    requests = dict(log_pages)
     requests.update({pv: {"headers": _token_headers(payload)} for pv, payload in halves.items()})
+    for pv in unsure & set(requests):
+        requests[pv] = _unknown(requests[pv], HEADERS["sec_purpose"])
     return pages, requests
 
 
+def _eventless_in_advance(halves, log_pages, views):
+    """The page views that left no events, which have no page entry for rule 0 to read, whose request says it was made
+    in advance: its token's Sec-Purpose or, without one, its matched line's, as a page's says. None of their server data
+    counts, as for a page that left events (Codex review, round 6, item 3)."""
+    return {pv for pv in (set(halves) | set(log_pages)) - views
+            if _speculative(object_of(halves[pv]).get(TOKEN_PURPOSE) if pv in halves else _log_purpose(log_pages[pv]))}
+
+
+def _unknown(request, header):
+    """A page request whose header the rules read as unknown: neither logged nor given a value."""
+    headers, names = request.get("headers"), env_rules.load_rules().signals["network_headers"]
+    kept = ({name: value for name, value in headers.items() if name != header} if isinstance(headers, dict)
+            else [pair for pair in headers or () if str(pair[0]).lower() != header])
+    return dict(request, headers=kept, logged=[name for name in request.get("logged", names) if name != header])
+
+
+def _disputed(halves, log_pages):
+    """The page views whose token does not say that the page was requested in advance (no Sec-Purpose, an empty one or
+    another) while the log line matched to them does (verdict rule 0's tokens). That line can be another request for
+    the page, made before the one that served it, or the same request through a server in front that logged the header
+    and did not pass it on. The token counts, as the request that served the page, and the line's own facts do not."""
+    return {pv for pv, request in (log_pages or {}).items()
+            if pv in halves and _speculative(_log_purpose(request))
+            and not _speculative(object_of(halves[pv]).get(TOKEN_PURPOSE))}
+
+
+def _speculative(purpose):
+    """Whether a Sec-Purpose says the page was requested in advance (verdict rule 0's tokens)."""
+    return isinstance(purpose, str) and bool(verdict.exclusion([{"sp": purpose}], verdict.load_settings())[1])
+
+
+def _in_advance(batch):
+    """How a page view says the browser requested its page in advance, as Sec-Purpose's token would: "prerender"
+    when it was prerendered, else "prefetch" when its records say a prefetch delivered it and none says otherwise;
+    None when it says neither, or its records disagree (_disagree)."""
+    if _prerendered(_page_record(batch)):
+        return PRERENDER_PURPOSE
+    return PREFETCH_PURPOSE if interception.prefetched(interception.page_reports(batch)) else None
+
+
+def _disagree(batch):
+    """Whether a page view's records disagree on whether a prefetch delivered it. One document's delivery type does
+    not change, so neither is taken, and it may have been requested in advance: its request's Sec-Purpose is unknown to
+    the rules, rule 0 leaves its server half out (in_advance "unsure"), and the rules read no report of how it arrived
+    (interception.as_ruled)."""
+    return interception.disagree(interception.page_reports(batch))
+
+
+def _page_record(batch):
+    return next((x for x in batch.get("x") or [] if x.get("ty") == PAGE_RECORD), {})
+
+
+def _prerendered(record):
+    return record.get("prerendering") is True or record.get("nav") == PRERENDER_NAV
+
+
+def _log_purpose(request):
+    """The Sec-Purpose of a page's matched log line (visit_batches.log_page_requests: [name, value] pairs), or None."""
+    return next((value for name, value in object_of(request).get("headers") or ()
+                 if str(name).lower() == HEADERS["sec_purpose"]), None)
+
+
 def _signatures(facts, halves, now_s):
-    """{"collector": the best Web Bot Auth result of the requests, "server": a page request's claim}."""
-    out, order = {}, webbotauth.OUTCOME_ORDER
+    """{"collector": the best Web Bot Auth result of the requests, "server": a page request's claim}. The best is
+    chosen among them all, the first of equals, as before the lines were kept apart: it goes under "elsewhere" instead
+    when it is a log line's kept apart and none of the visit's own is the same in every field (an agent signs its
+    requests alike), and no other result is read then either (owner list B4)."""
+    out, order, best, own = {}, webbotauth.OUTCOME_ORDER, None, []
     for fact in facts:
-        found = fact.get(WEB_BOT_AUTH)
-        if found and ("collector" not in out or order.index(found["outcome"]) > order.index(out["collector"].outcome)):
-            out["collector"] = webbotauth.Verification(**{name: found.get(name) for name in VERIFICATION_FIELDS})
+        for key in (WEB_BOT_AUTH, WEB_BOT_AUTH_ELSEWHERE):
+            found = fact.get(key)
+            own += [found] if found and key == WEB_BOT_AUTH else []
+            if found and (best is None or order.index(found["outcome"]) > order.index(best[1]["outcome"])):
+                best = key, found
+    if best:
+        fields = {name: best[1].get(name) for name in VERIFICATION_FIELDS}
+        apart = best[0] == WEB_BOT_AUTH_ELSEWHERE and all(_written(mine) != _written(best[1]) for mine in own)
+        out["elsewhere" if apart else "collector"] = webbotauth.Verification(**fields)
     claim = next((agent for half in halves.values()
                   for agent in [object_of(object_of(half).get(TOKEN_SIGNATURE)).get(TOKEN_SIGNATURE_AGENT)]
                   if isinstance(agent, str) and agent), None)  # a field of another shape claims nothing
@@ -203,6 +309,13 @@ def _signatures(facts, halves, now_s):
         request = httpsig.Request("GET", "https", "", "/", [(HEADERS["signature_agent"], claim)])
         out["server"] = webbotauth.verify_request(request, {}, now_s)  # no signature: always a claim (declared)
     return out
+
+
+def _written(result):
+    """A Web Bot Auth result as JSON writes its fields: the same only when every field is (true is not 1, a field left
+    out is not one given as null)."""
+    return json.dumps({name: result[name] for name in VERIFICATION_FIELDS if name in result}, sort_keys=True,
+                      default=str)
 
 
 def _network(facts):
@@ -250,13 +363,18 @@ def _first_ua(con, session_id, unseen):
 
 def _facts(con, session_id, unseen, unserved):
     """The facts of the session's requests in the order they came, but those of a page rule 0 leaves out: its
-    uploads, and a log-imported page request whose server half is not used (a prefetch's)."""
-    out = []
+    uploads, and a log-imported page request whose server half is not used (a prefetch's, or a disputed page's) or
+    that was kept for a page view continued from another session (another tab's request). A log line with a
+    signature's result of its own is kept apart here unless it still is its page view's own (evidence_lines)."""
+    out, pages = [], evidence_lines.first_pages(con, session_id)
     for pv, text in con.execute("SELECT pv, facts FROM requests WHERE session_id=? ORDER BY recv_ms, rowid",
                                 (session_id,)):
         facts = json.loads(text)
         if pv in (unserved if facts.get("source") == visit_batches.LOG_SOURCE else unseen):  # None: a legacy view
             continue
+        if (facts.get("source") == visit_batches.LOG_SOURCE and WEB_BOT_AUTH in facts
+                and not evidence_lines.own_line(facts, *pages.get(pv, (None, None)))):
+            facts[WEB_BOT_AUTH_ELSEWHERE] = facts.pop(WEB_BOT_AUTH)
         out.append(facts)
     return out
 

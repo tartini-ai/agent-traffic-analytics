@@ -55,7 +55,7 @@ class Backups(DeleteCase):
     def test_a_backup_that_cannot_be_cleaned_is_reported_and_the_rest_is_cleaned_all_the_same(self):
         stuck, other = self.backup_copy("cake-1.db"), self.backup_copy("cake-2.db")
         change(stuck, (REFUSE,))
-        with open(paths.log_file(), "w") as log:
+        with open(paths.log_file(), "w", encoding="utf-8") as log:
             log.write(f"visit {BS}\nanother line\n")
         answer = Client().post("/api/delete", {"visit": BS})
         self.assertEqual(answer.status, 200, answer.body)
@@ -73,7 +73,7 @@ class Backups(DeleteCase):
     def test_running_it_again_finishes_what_a_backup_stopped(self):
         backup = self.backup_copy()
         change(backup, (REFUSE,))
-        with open(paths.log_file(), "w") as log:
+        with open(paths.log_file(), "w", encoding="utf-8") as log:
             log.write(f"visit {BS}\nfirst tab {tab(3)}\nsecond tab {tab(4)}\nother tab {tab(5)}\n")
         api = Client()
         first = api.post("/api/delete", {"visit": BS})
@@ -94,7 +94,7 @@ class Backups(DeleteCase):
                                               (tab(3), tab(4))).fetchall(), [], table)
         self.assertEqual(column(backup), [tab(1), tab(2), tab(5)])
         self.assertEqual(column(backup, "SELECT id FROM visits ORDER BY id"), [tab(1), tab(5)])
-        with open(paths.log_file()) as log:
+        with open(paths.log_file(), encoding="utf-8") as log:
             self.assertEqual(log.read(), f"other tab {tab(5)}\n")
         self.assertEqual(self.pending(), [], "finished: the database forgets the deletion")
 
@@ -228,6 +228,9 @@ class Backups(DeleteCase):
         self.assertEqual(self.pending(), [], "done everywhere: the deletion is not kept")
 
     def unreadable_backups_folder(self, mode):
+        if os.name == "nt":
+            self.skipTest("Windows keeps no mode bits for a folder: os.chmod sets only the read-only flag, which stops "
+                          "neither listing the folder nor entering it")
         if hasattr(os, "geteuid") and os.geteuid() == 0:
             self.skipTest("root reads a folder whatever its mode")
         backup = self.backup_copy("cake-1.db")

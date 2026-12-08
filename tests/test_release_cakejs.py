@@ -11,6 +11,7 @@ import os
 import subprocess
 import unittest
 
+import release_platforms  # noqa: F401  (on Windows it skips this module: no release is built there)
 from release_trees import ROOT, scratch, settings
 
 from agentcake import assets  # noqa: E402  (release_trees puts the repository on sys.path)
@@ -86,7 +87,7 @@ class RealEsbuild(unittest.TestCase):
         path = os.path.join(scratch(self), "cake.min.js")
         with open(path, "w", encoding="utf-8") as f:
             f.write(assets.with_runtime(self.result, {"site_key": "k-made-up"}, MARKER))
-        done = subprocess.run(["node", "--check", path], capture_output=True, text=True)
+        done = subprocess.run(["node", "--check", path], capture_output=True, text=True, encoding="utf-8")
         self.assertEqual(done.returncode, 0, done.stderr)
 
     def test_at_the_release_target_esbuild_rewrites_no_syntax(self):

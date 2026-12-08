@@ -16,11 +16,16 @@ sys.path.insert(0, ROOT)
 from agentcake import collect, config, datafiles, edge_secret, edge_token, netfacts, server, space, store, streams, wording  # noqa: E402
 from agentcake.detect import lists  # noqa: E402
 from agentcake.responses import Request  # noqa: E402
+from cake_home import scratch  # noqa: E402
 from cake_server import POLL_S, free_port  # noqa: E402
 
 AGENTCAKE = [sys.executable, "-I", os.path.join(ROOT, "agentcake", "__main__.py")]
 MIB = 1024 * 1024
 NOW_S = 1_800_000_000  # a fixed clock: 2027-01-15
+
+
+def setUpModule():
+    scratch(unittest.addModuleCleanup)  # for the tests without a CAKE_HOME of their own: lists.current() reads it
 
 
 def click(at_ms):
@@ -38,11 +43,11 @@ class Home(unittest.TestCase):
         os.environ.pop("CAKE_PORT", None)
 
     def write_user(self, values):
-        with open(os.path.join(self.home, "config.json"), "w") as f:
+        with open(os.path.join(self.home, "config.json"), "w", encoding="utf-8") as f:
             json.dump(values, f)
 
     def read_user(self):
-        with open(os.path.join(self.home, "config.json")) as f:
+        with open(os.path.join(self.home, "config.json"), encoding="utf-8") as f:
             return json.load(f)
 
     def post(self, body, public=False, at_s=NOW_S):
@@ -96,7 +101,8 @@ class UserOverrides(Home):
     def test_config_get_lists_every_setting_with_its_value_and_source(self):
         self.write_user({"budget_mb": 2048})
         port = str(free_port())
-        out = subprocess.run(AGENTCAKE + ["config", "get"], env=dict(os.environ, CAKE_PORT=port), capture_output=True, text=True)
+        out = subprocess.run(AGENTCAKE + ["config", "get"], env=dict(os.environ, CAKE_PORT=port), capture_output=True,
+                             text=True, encoding="utf-8")
         self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
         rows = {line.split()[0]: line.split(None, 2)[1:] for line in out.stdout.splitlines()}
         self.assertEqual(set(config.DEFAULTS) - set(rows), set())
@@ -105,6 +111,16 @@ class UserOverrides(Home):
         self.assertEqual(rows["port"], [port, labels["env"]])
         self.assertEqual(rows["retention_days"], ["0", labels["default"]])
         self.assertEqual(rows["site_key"][1], labels["user"])
+
+    def test_config_json_is_read_even_when_a_look_at_its_metadata_says_it_is_missing(self):
+        # Windows can refuse a look at a file's metadata (os.path.exists then says False) while the file is there:
+        # the settings are still read, not taken for a first run's {}
+        config.save_user(budget_mb=123)
+        with mock.patch.object(config.os.path, "exists", return_value=False):
+            self.assertEqual(config.user_settings().get("budget_mb"), 123)
+
+    def test_without_config_json_nothing_is_set(self):
+        self.assertEqual(config.user_settings(), {})
 
 
 class BadValues(Home):
@@ -158,12 +174,28 @@ class BadValues(Home):
             self.assertEqual(config.coerce("site_dir", value), "", repr(value))
         self.write_user({"site_dir": os.path.join(self.home, "site")})
         out = subprocess.run(AGENTCAKE + ["config", "set", "site_dir", ""], capture_output=True, text=True,
-                             cwd=self.home)
+                             encoding="utf-8", cwd=self.home)
         self.assertEqual((out.returncode, self.read_user()["site_dir"]), (0, ""), out.stdout + out.stderr)
+
+    def test_a_space_clears_each_setting_a_windows_command_clears(self):
+        """No way of writing an empty argument gives a Windows program an empty value in both Windows PowerShell 5.1,
+        which drops "", and PowerShell 7, which after the stop-parsing token (--%) passes two quote characters. So a
+        command for Windows that clears a setting passes a space, which config set strips: doctor prints one for
+        public_listen, and commands for Windows in the guide can clear the others the same way. site_domain is the one
+        text setting a space doesn't clear: its tidying strips a scheme and slashes only, and no command clears it."""
+        settings = {"public_listen": "0.0.0.0:8080", "public_url": "https://cake.example.com", "path_prefix": "/cake",
+                    "site_dir": os.path.join(self.home, "site"), "site_url": "https://shop.example.com/"}
+        self.write_user(settings)
+        for key in settings:
+            with self.subTest(key):
+                out = subprocess.run(AGENTCAKE + ["config", "set", key, " "], capture_output=True, text=True,
+                                     encoding="utf-8", cwd=self.home)
+                self.assertEqual((out.returncode, self.read_user()[key]), (0, ""), out.stdout + out.stderr)
 
     def test_config_set_refuses_and_keeps_the_file(self):
         self.write_user({"retention_days": 30})
-        out = subprocess.run(AGENTCAKE + ["config", "set", "retention_days", "7"], capture_output=True, text=True)
+        out = subprocess.run(AGENTCAKE + ["config", "set", "retention_days", "7"], capture_output=True, text=True,
+                             encoding="utf-8")
         self.assertEqual(out.returncode, 2)
         self.assertEqual(self.read_user()["retention_days"], 30)
 
@@ -180,7 +212,8 @@ class RetiredSettings(Home):
 
     def test_config_set_mask_inputs_says_why_and_keeps_the_file(self):
         self.write_user({"budget_mb": 500})
-        out = subprocess.run(AGENTCAKE + ["config", "set", "mask_inputs", "false"], capture_output=True, text=True)
+        out = subprocess.run(AGENTCAKE + ["config", "set", "mask_inputs", "false"], capture_output=True, text=True,
+                             encoding="utf-8")
         self.assertEqual((out.returncode, out.stdout.strip()), (2, wording.raw("invalid_setting")["mask_inputs"]))
         self.assertNotIn("mask_inputs", self.read_user())
         self.assertEqual(self.read_user()["budget_mb"], 500)

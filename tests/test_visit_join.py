@@ -138,6 +138,17 @@ class Joined(JoinCase):
         self.assertEqual(self.one("SELECT verdict_class FROM visits")[0],
                          self.one("SELECT verdict_class FROM sessions")[0])
 
+    def test_joining_again_merges_a_thin_tabs_human_run_with_an_agent_tab_into_human_plus_agent(self):
+        """The visit's verdict, merged from its tabs' as visit_verdict.merge reads them: their classes, and a human's
+        run kept with a thin tab's verdict (test_visit_verdict.py)."""
+        self.send(tab(1), T0)
+        self.send(tab(2), T0 + MINUTE_MS)
+        self.con.execute("UPDATE sessions SET verdict_class='not_sure', verdict_detail=? WHERE id=?",
+                         ('{"human_run": true}', tab(1)))
+        self.con.execute("UPDATE sessions SET verdict_class='agent', verdict_detail=NULL WHERE id=?", (tab(2),))
+        visit_join.regroup(self.con, VISITOR, T0)
+        self.assertEqual(self.one("SELECT id, verdict_class FROM visits"), (tab(1), "mixed"))
+
     def test_a_late_tab_session_that_joins_two_visits_keeps_the_id_of_the_one_made_first(self):
         self.send(tab(1), T0)
         self.send(tab(3), T0 + 50 * MINUTE_MS)

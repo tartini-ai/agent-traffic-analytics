@@ -5,7 +5,7 @@
   "description": "GET /api/settings, and the answer to POST /api/settings : everything the settings page shows.",
   "type": "object",
   "additionalProperties": false,
-  "required": ["site_domain", "site_key", "script_tag", "sources", "last_seen", "route", "server_half", "refresh_ms", "lists", "lists_auto_update", "retention_days", "retention_choices", "budget_mb", "budget_choices_mb", "auto_free", "storage", "hook_dom", "hide_selectors", "timezone", "timezone_machine", "database"],
+  "required": ["site_domain", "site_key", "script_tag", "sources", "last_seen", "route", "server_half", "refresh_ms", "lists", "lists_auto_update", "retention_days", "retention_choices", "budget_mb", "budget_choices_mb", "auto_free", "storage", "hook_dom", "hide_selectors", "timezone", "shop_product_paths", "shop_cart_paths", "shop_checkout_paths", "shop_order_paths", "timezone_machine", "database"],
   "properties": {
     "site_domain": { "type": "string" },
     "site_key": { "type": ["string", "null"], "minLength": 1 },
@@ -97,6 +97,10 @@
     "hook_dom": { "type": "boolean" },
     "hide_selectors": { "type": "string" },
     "timezone": { "description": "The IANA time zone days and times are written in; empty to follow this computer's.", "type": "string" },
+    "shop_product_paths": { "description": "The shop's product pages, by parts of their path, comma-separated (\"/product/\"); \"\" names none.", "type": "string", "pattern": "^(/[^\\s,?#]{1,200}(, /[^\\s,?#]{1,200}){0,19})?$" },
+    "shop_cart_paths": { "description": "The shop's cart, by parts of its path, comma-separated (\"/cart\"); \"\" names none.", "type": "string", "pattern": "^(/[^\\s,?#]{1,200}(, /[^\\s,?#]{1,200}){0,19})?$" },
+    "shop_checkout_paths": { "description": "The shop's checkout, by parts of its path, comma-separated (\"/checkout\"); \"\" names none.", "type": "string", "pattern": "^(/[^\\s,?#]{1,200}(, /[^\\s,?#]{1,200}){0,19})?$" },
+    "shop_order_paths": { "description": "The shop's order confirmation page, by parts of its path, comma-separated (\"/checkout/success\"): a session that opens it placed an order; \"\" counts none.", "type": "string", "pattern": "^(/[^\\s,?#]{1,200}(, /[^\\s,?#]{1,200}){0,19})?$" },
     "timezone_machine": {
       "description": "This computer's time zone: its IANA name (null when nothing names one) and what the pages call it now (PST, UTC, UTC+05:45).",
       "type": "object",

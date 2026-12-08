@@ -5,9 +5,10 @@ the sessions the collector cut from a tab id (`agentcake delete` uses it while c
 page's "Delete all data" (after its Dialog): every session in the database, each as thoroughly as one, and every
 deletion the database still keeps (one a backup or cake.log stopped: pressing Delete again finishes it, even with no
 session left); with none of either it answers {"sessions": []}. A backup or cake.log that could not be cleaned is in
-the answer (200: the database is done), and running the same deletion again finishes it. Only the local listener has
-it (routes.py), and only this computer's own pages, or a program on this computer such as `agentcake delete` (no
-Origin), may post its JSON (answers.local_only, answers.json_object).
+the answer (200: the database is done), and running the same deletion again finishes it. The public listener never
+has it (routes.py). On the local listener only this computer's own pages, or a program on this computer such as
+`agentcake delete` (no Origin), may post its JSON (answers.local_only, answers.json_object); on the dashboard at a
+web address only its own page, logged in (dashboard_server.py).
 """
 import sqlite3
 from http import HTTPStatus

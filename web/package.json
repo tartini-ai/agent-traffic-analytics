@@ -37,15 +37,12 @@
     "pixelmatch": "8.0.0",
     "playwright-core": "1.64.1",
     "pngjs": "7.0.0",
-    "shadcn": "4.23.0",
+    "shadcn": "4.23.1",
     "tailwindcss": "4.3.3",
     "typescript": "6.0.3",
     "vite": "8.3.5"
   },
   "overrides": {
-    "@ts-morph/common": {
-      "minimatch": "11.0.9"
-    },
     "cross-spawn": "7.1.2"
   }
 }

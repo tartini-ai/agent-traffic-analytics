@@ -2,12 +2,13 @@
 
     python3 -I -m unittest discover -s tests -p test_log_formats.py -v      (from the AgentCake folder)
 
-Five samples of 100 lines each, written from made-up requests the way each web server writes them (log_samples.py):
-nginx combined, nginx with the recommended log_format, Apache combined, Apache with the recommended LogFormat, and
-Caddy's JSON. Every field of every line reads back as it was written: time, address, method, target, protocol,
-status, Host, scheme and each logged header, with the servers' escaping undone. A site's own nginx log_format or
-Apache LogFormat is compiled the same way; a format without what matching needs (time, address, request, status,
-User-Agent) is refused. The recommended formats are the ones docs/*.example show.
+Seven samples of 100 lines each, written from made-up requests the way each web server writes them (log_samples.py):
+nginx combined, nginx with the recommended log_format and with the one recommended before it (no Sec-Purpose), Apache
+combined, Apache with its two, and Caddy's JSON. Every field of every line reads back as it was written: time, address,
+method, target, protocol, status, Host, scheme and each logged header, with the servers' escaping undone. A site's own
+nginx log_format or Apache LogFormat is compiled the same way; a format without what matching needs (time, address,
+request, status, User-Agent) is refused. The recommended formats are the ones docs/*.example show; the ones before
+them still read, and say they lack Sec-Purpose.
 """
 import functools
 import json
@@ -21,20 +22,22 @@ sys.path[:0] = [os.path.dirname(TESTS), TESTS]
 from agentcake import log_formats  # noqa: E402
 from agentcake.datafiles import load  # noqa: E402
 from agentcake.detect import env_rules  # noqa: E402
-from log_samples import (FORMAT_OF_SAMPLE, FORMATS, LINE_WRITERS, ROOT, nginx_escape, parsed_view,  # noqa: E402
-                         requests)
+from log_samples import (FORMAT_OF_SAMPLE, FORMATS, LINE_WRITERS, LOGGED_HEADERS, ROOT, nginx_escape,  # noqa: E402
+                         parsed_view, requests)
 
 SAMPLE_LINES = 100
 START_MS = 1794500000123
 SPEC = load("data/logs.json")
 DOCS = {"nginx": "docs/nginx.conf.example", "apache": "docs/apache.conf.example", "caddy": "docs/Caddyfile.example"}
 FIELDS = ("t_ms", "ip", "method", "target", "protocol", "status", "host", "scheme", "headers")
+SAME_REQUESTS = {"nginx-agentcake-2": "nginx-agentcake", "apache-agentcake-2": "apache-agentcake"}
 
 
 @functools.lru_cache(maxsize=None)
 def sample(name):
-    """(line, truth) of the 100 lines of one sample format; the same lines for every test."""
-    truths = requests(SAMPLE_LINES, seed=FORMATS.index(name) + 1, start_ms=START_MS)
+    """(line, truth) of the 100 lines of one sample format; the same lines for every test. A recommended format's
+    lines are the requests of the one before it, written the new way."""
+    truths = requests(SAMPLE_LINES, seed=FORMATS.index(SAME_REQUESTS.get(name, name)) + 1, start_ms=START_MS)
     return tuple((LINE_WRITERS[name](truth), truth) for truth in truths)
 
 
@@ -43,7 +46,7 @@ def read(path):
         return f.read()
 
 
-class FiveFormats(unittest.TestCase):
+class SampleFormats(unittest.TestCase):
     def test_every_field_of_every_line_reads_back(self):
         for name in FORMATS:
             log_format = log_formats.named(FORMAT_OF_SAMPLE.get(name, name))
@@ -64,6 +67,8 @@ class FiveFormats(unittest.TestCase):
             self.assertTrue(any("signature" in t.headers for t in truths), f"{name}: a signed request")
             self.assertTrue(any('"' in t.headers["user-agent"] for t in truths), f"{name}: a quote to escape")
             self.assertTrue(any(t.method == "POST" for t in truths) and any(t.status == 301 for t in truths), name)
+            if "sec-purpose" in LOGGED_HEADERS.get(name, ("sec-purpose",)):  # Caddy's JSON logs every header
+                self.assertTrue(any("sec-purpose" in parsed_view(name, t).headers for t in truths), name)
             self.assertEqual(len(lines), SAMPLE_LINES)
 
     def test_detection_names_each_samples_format(self):
@@ -91,6 +96,25 @@ class FiveFormats(unittest.TestCase):
             self.assertIsNone(nginx.parse(bad), bad)
         self.assertIsNone(log_formats.named("caddy-json").parse('{"level":"info","msg":"serving initial config"}'))
 
+    def test_a_line_of_the_recommended_format_and_of_the_one_before_it_are_told_apart(self):
+        """The recommended format has Sec-Purpose at the end of the line, so each reads only its own lines."""
+        for server in ("nginx", "apache"):
+            before, recommended = (log_formats.named(f"{server}-agentcake{suffix}") for suffix in ("", "-2"))
+            old_line, new_line = sample(f"{server}-agentcake")[0][0], sample(f"{server}-agentcake-2")[0][0]
+            self.assertIsNone(recommended.parse(old_line), server)
+            self.assertIsNone(before.parse(new_line), server)
+            self.assertIsNotNone(before.parse(old_line), server)
+            self.assertIsNotNone(recommended.parse(new_line), server)
+
+    def test_a_line_of_the_format_before_with_a_field_of_a_sites_own_added_is_not_read_as_the_recommended_one(self):
+        """A site that added a field of its own (a cookie, the Referer) at the end of the 0.6.4 format has lines as long
+        as the recommended format's: the key in front of Sec-Purpose keeps them from being read as it, so that no
+        other value goes to AgentCake as Sec-Purpose. No named format reads them; the site passes its own string."""
+        for server in ("nginx", "apache"):
+            own = [line + ' "session=example"' for line, _ in sample(f"{server}-agentcake")]
+            self.assertTrue(all(log_formats.named(f"{server}-agentcake-2").parse(line) is None for line in own), server)
+            self.assertIsNone(log_formats.detect(own), server)
+
     def test_a_line_longer_than_the_cap_is_not_read(self):
         line, _ = sample("nginx-combined")[0]
         long_line = line[:-1] + "x" * SPEC["max_line_chars"] + '"'
@@ -115,6 +139,14 @@ class FiveFormats(unittest.TestCase):
         self.assertEqual(nginx.parse('192.0.2.1 [1794500000.123] "GET / HTTP/1.1" 200 '
                                      '"Bot \\"quoted\\" café\\\\x \\u0009"').headers["user-agent"], ua)
 
+
+    def test_a_json_header_written_as_one_string_is_read_as_its_value(self):
+        """Caddy writes each header as a list of values; one written as a string is read, not taken as not sent."""
+        line, _ = sample("caddy-json")[0]
+        entry = json.loads(line)
+        entry["request"]["headers"]["Sec-Purpose"] = "prefetch"
+        record = log_formats.named("caddy-json").parse(json.dumps(entry))
+        self.assertEqual(record.headers["sec-purpose"], "prefetch")
 
     def test_a_json_time_that_is_no_finite_number_is_not_read(self):
         caddy = log_formats.named("caddy-json")
@@ -150,6 +182,27 @@ class SitesOwnFormats(unittest.TestCase):
         self.assertEqual((record.ip, record.t_ms, record.target, record.status, record.headers),
                          ("198.51.100.4", 1794509972000, "/?a=1", 304, {"user-agent": "Mozilla/5.0"}))
 
+    def test_an_apache_header_logged_only_for_some_statuses_is_read_but_not_said_to_be_logged(self):
+        """%!200{Sec-Purpose}i writes - for a 200 whatever the browser sent: its absence there says nothing, so the
+        format does not say it logs the header, and a value it did write is still read."""
+        apache = log_formats.from_apache('%a %{msec}t "%r" %>s "%{User-Agent}i" "%!200{Sec-Purpose}i" '
+                                         '"%{Sec-Fetch-Site}i"')
+        self.assertEqual(apache.headers_sent(), ["user-agent", "sec-fetch-site"])
+        self.assertIn("sec-purpose", apache.missing())
+        record = apache.parse('192.0.2.7 1794500000123 "GET / HTTP/1.1" 304 "Mozilla/5.0" "prefetch" "none"')
+        self.assertEqual(record.headers,
+                         {"user-agent": "Mozilla/5.0", "sec-purpose": "prefetch", "sec-fetch-site": "none"})
+
+    def test_a_header_is_logged_when_one_of_its_fields_is_logged_for_every_status(self):
+        """One unconditional field logs the header on every line, whatever other fields of it say; a Host logged only
+        for some statuses is missing, as a header would be."""
+        both = log_formats.from_apache('%a %{msec}t "%r" %>s "%{User-Agent}i" "%{Sec-Purpose}i" "%!200{Sec-Purpose}i"')
+        self.assertEqual(both.headers_sent(), ["user-agent", "sec-purpose"])
+        host = log_formats.from_apache('%a %{msec}t "%r" %>s "%{User-Agent}i" "%!200{Host}i"')
+        self.assertIn("host", host.missing())
+        record = host.parse('192.0.2.7 1794500000123 "GET / HTTP/1.1" 304 "Mozilla/5.0" "shop.example"')
+        self.assertEqual(record.host, "shop.example")
+
     def test_apache_path_and_query_make_the_target_and_nginx_reads_iso_time(self):
         apache = log_formats.from_apache('%a %{sec}t %m %U%q %H %>s "%{User-Agent}i" "%{Host}i"')
         record = apache.parse('192.0.2.7 1794500000 GET /search?q=x HTTP/1.1 200 "Mozilla/5.0" "shop.example:8443"')
@@ -178,8 +231,11 @@ class RecommendedFormats(unittest.TestCase):
                 self.assertIn(line, read(DOCS[spec["server"]]), f"{name}: {line}")
 
     def test_the_config_lines_compile_to_the_recommended_formats(self):
-        for name, compile_format in (("nginx-agentcake", log_formats.from_nginx),
-                                     ("apache-agentcake", log_formats.from_apache)):
+        recommended = [name for name, spec in SPEC["formats"].items() if spec.get("config") and "template" in spec]
+        self.assertEqual(recommended, ["nginx-agentcake-2", "apache-agentcake-2"])
+        for name in recommended:
+            compile_format = {"nginx": log_formats.from_nginx, "apache": log_formats.from_apache}[
+                SPEC["formats"][name]["server"]]
             config = "\n".join(SPEC["formats"][name]["config"][:-1])  # without access_log / CustomLog
             ours = compile_format(config)
             for line, truth in sample(name):
@@ -188,37 +244,56 @@ class RecommendedFormats(unittest.TestCase):
     def test_what_each_format_lacks_of_the_recommended_fields(self):
         recommended = list(SPEC["recommended"]["fields"])
         self.assertEqual(log_formats.named("combined").missing(), [f for f in recommended if f != "user-agent"])
-        for name in ("nginx-agentcake", "apache-agentcake", "caddy-json"):
+        for name in ("nginx-agentcake-2", "apache-agentcake-2", "caddy-json"):
             self.assertEqual(log_formats.named(name).missing(), [], name)
+        for name in ("nginx-agentcake", "apache-agentcake"):  # recommended up to 0.6.4: still read
+            self.assertEqual(log_formats.named(name).missing(), ["sec-purpose"], name)
 
-    def test_logged_headers_for_named_formats_and_env_rule_coverage(self):
+    def test_a_recommended_format_replaces_the_one_before_it_within_one_log(self):
+        """A web server's format is changed in place, so one log can hold lines of both until it is rotated."""
+        for before, after in (("nginx-agentcake", "nginx-agentcake-2"), ("apache-agentcake", "apache-agentcake-2")):
+            self.assertEqual(log_formats.related(log_formats.named(before)), [log_formats.named(after)])
+            self.assertEqual(log_formats.related(log_formats.named(after)), [log_formats.named(before)])
+        for name in ("combined", "caddy-json"):
+            self.assertEqual(log_formats.related(log_formats.named(name)), [], name)
+        self.assertEqual(log_formats.related(log_formats.from_nginx(SPEC["formats"]["combined"]["template"])), [])
+
+    def test_headers_sent_says_what_a_format_logs_and_every_header_a_rule_reads_is_in_the_recommended_ones(self):
+        """What `logs import` tells /edge its format logs (fields.logged): every header the environment rules read
+        is in each recommended format and in Caddy's JSON, Sec-Purpose too (env.auto.referrer-on-direct-open)."""
         send = SPEC["send_headers"]["names"]
-        self.assertEqual(log_formats.logged_headers("caddy-json"), send)
+        self.assertEqual(log_formats.named("caddy-json").headers_sent(), send)
+        self.assertEqual(log_formats.named("combined").headers_sent(), ["user-agent"])
+        network = set(env_rules.load_rules().signals["network_headers"])
+        self.assertIn("sec-purpose", network)
+        for name in ("nginx-agentcake-2", "apache-agentcake-2", "caddy-json"):
+            sent = log_formats.named(name).headers_sent()
+            self.assertLessEqual(network, set(sent), name)
+            self.assertEqual(sent, [h for h in send if h in sent], name)  # in send_headers' order
+        for name in ("nginx-agentcake", "apache-agentcake"):
+            self.assertEqual(log_formats.named(name).headers_sent(),
+                             [h for h in log_formats.named(f"{name}-2").headers_sent() if h != "sec-purpose"], name)
+        custom = log_formats.from_nginx('$remote_addr [$msec] "$request" $status "$http_user_agent" '
+                                        '"$http_sec_purpose" "$http_sec_ch_ua_platform" "$http_x_forwarded_for"')
+        self.assertEqual(custom.headers_sent(), ["user-agent", "sec-ch-ua-platform", "sec-purpose"])
+
+    def test_logged_headers_infers_for_an_import_that_sent_no_list_without_what_it_never_sent(self):
+        """An import before 0.6.5 sent no fields.logged, and never sent Sec-Purpose (send_headers
+        "unsent_by_earlier_imports"): the format it names cannot make that header known, so the rule stays unknown."""
+        send, unsent = SPEC["send_headers"]["names"], SPEC["send_headers"]["unsent_by_earlier_imports"]
+        self.assertEqual(unsent, ["sec-purpose"])
+        earlier = [h for h in send if h not in unsent]
+        self.assertEqual(log_formats.logged_headers("caddy-json"), earlier)
         self.assertEqual(log_formats.logged_headers("combined"), ["user-agent"])
         self.assertEqual(log_formats.logged_headers("combined", []), ["user-agent"])
-        table = env_rules.load_rules()
-        network = set(table.signals["network_headers"])
-        # No log format records Sec-Purpose. A rule may read it only as a header known to be missing ("eq": null),
-        # so on a page request from an imported log, where an unlogged header stays absent, the rule stays unknown:
-        # env.auto.referrer-on-direct-open needs the server middleware's token. Every other header a rule reads, each
-        # recommended format logs.
-        unlogged = {"sec-purpose"}
-        self.assertLessEqual(unlogged, network)
-        reads = json.dumps([rule.match for rule in table.rules])
-        for header in unlogged:
-            conditions = re.findall(r'\{"path": "nav\.headers\.%s"[^}]*\}' % re.escape(header), reads)
-            self.assertTrue(conditions, header)
-            self.assertEqual(set(conditions), {'{"path": "nav.headers.%s", "eq": null}' % header}, header)
-        for name in ("nginx-agentcake", "apache-agentcake", "caddy-json"):
-            logged = log_formats.logged_headers(name)
-            self.assertTrue(network - unlogged <= set(logged), name)
-            self.assertFalse(unlogged & set(logged), name)
-            if name != "caddy-json":
-                self.assertEqual(logged, [h for h in send if h in log_formats.named(name).logged])
+        for name in ("nginx-agentcake", "apache-agentcake"):
+            self.assertEqual(log_formats.logged_headers(name), log_formats.named(name).headers_sent(), name)
+        for name in ("nginx-agentcake-2", "apache-agentcake-2", "caddy-json", "nginx-custom"):
+            self.assertNotIn("sec-purpose", log_formats.logged_headers(name, []) or [], name)
 
     def test_logged_headers_for_custom_and_unknown_formats(self):
         send, recommended = SPEC["send_headers"]["names"], SPEC["recommended"]["fields"]
-        full_custom = [h for h in send if h in recommended]
+        full_custom = [h for h in send if h in recommended and h != "sec-purpose"]
         self.assertEqual(log_formats.logged_headers("nginx-custom", []), full_custom)
         self.assertEqual(log_formats.logged_headers("nginx-custom", ["host", "sec-fetch-user", "Sec-CH-UA"]),
                          [h for h in full_custom if h not in ("sec-fetch-user", "sec-ch-ua")])
