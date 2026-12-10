@@ -1,9 +1,10 @@
-// Visual regression: screenshot the component overview + 10 pages (shots.mjs ROUTES, the one table of the pages both
+// Visual regression: screenshot the component overview + 11 pages (shots.mjs ROUTES, the one table of the pages both
 // scripts take; light, 1280 wide) in both styles (Cake <page>.png,
 // Minimal <page>-minimal.png: shots.mjs STYLES) and compare pixel by pixel with visual/baseline/. Any changed pixel
 // fails; the diff images go to visual/diff/. The dashboard and the session list show cake's own answers on the fixed
 // test library at a fixed moment (shots.mjs LIBRARY_PAGES);
-// the registration card is a fresh AgentCake's first page (shots.mjs PAGE_ANSWERS). Both ways it also draws the favicon
+// the registration card is a fresh AgentCake's first page, the login page that of a dashboard at a web address
+// (shots.mjs PAGE_ANSWERS, opened at its own name: DASHBOARD_NAME). Both ways it also draws the favicon
 // from the same build and fails while public/favicon.ico is not that file (scripts/favicon.mjs writes it).
 // Usage: npm run build && npm run visual            (compare)
 //        npm run build && npm run visual:update     (accept the current look as the new baseline; commit it with the change)
@@ -15,7 +16,7 @@ import { PNG } from "pngjs"
 import pixelmatch from "pixelmatch"
 import { drawFavicon, staleFavicon } from "./favicon.mjs"
 import { LIBRARY } from "./fixture-api.mjs"
-import { LIBRARY_PAGES, PAGE_ANSWERS, ROUTES, STYLES, launch, pickStyle, serve, shoot, withAnswers } from "./shots.mjs"
+import { LIBRARY_PAGES, PAGE_ANSWERS, ROUTES, STYLES, launch, pageAddress, pickStyle, serve, shoot, withAnswers } from "./shots.mjs"
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 const root = path.join(here, "..", "visual")
@@ -26,7 +27,7 @@ const srv = await serve(), lib = await serve(undefined, { fixtures: LIBRARY })
 const origin = `http://127.0.0.1:${srv.address().port}/`, libOrigin = `http://127.0.0.1:${lib.address().port}/`
 const browser = await launch()
 let failed = 0
-const shots = Object.entries(ROUTES).map(([name, route]) => [name, () => (LIBRARY_PAGES.includes(name) ? libOrigin : origin) + "index.html" + route])
+const shots = Object.keys(ROUTES).map((name) => [name, () => pageAddress(name, LIBRARY_PAGES.includes(name) ? libOrigin : origin)])
 for (const style of STYLES) {
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 }, colorScheme: "light", reducedMotion: "reduce", deviceScaleFactor: 1 })
   await pickStyle(ctx, style)

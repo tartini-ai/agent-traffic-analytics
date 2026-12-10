@@ -1,0 +1,5 @@
+{
+  "logged_in": false,
+  "password_set": true,
+  "reset": "Forgot your password, or didn't set up this account yourself? Set a new password on the server. The command also asks for the email address. With Docker Compose, run docker compose exec agentcake python3 -I -m agentcake dashboard password in the release folder. With systemd, run sudo -u cake env CAKE_HOME=/var/lib/cake python3 -I /opt/cake/app/agentcake/__main__.py dashboard password. A new password logs out everyone who's logged in."
+}

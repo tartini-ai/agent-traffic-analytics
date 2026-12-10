@@ -1,0 +1,9 @@
+{
+  "about": "How the listeners (agentcake/server.py) wait for a client and close a connection. Not settings. A request's line and headers are due within header_s of when they began to be read: nginx's client_header_timeout and Caddy's read_header, both a minute by default. Its body is due within body_idle_s of when its reading began, plus a second for every body_min_rate_bytes_per_s bytes it has sent since, so that a slow but steady client is read whole and one that sends a byte now and then (slowloris) is not: Caddy's read_body_idle (a minute) with its min_rate, and Apache httpd mod_reqtimeout's MinRate (500 bytes a second, its default for bodies). No read on the connection waits longer than wait_s, and the client must take each answer within wait_s: nginx's client_body_timeout and send_timeout, a minute each. nginx counts send_timeout between two writes; an answer here goes out in one write, so wait_s counts for the whole answer, which goes to this computer or to Caddy. A client that misses one of these is dropped without an answer, as http.server drops a connection whose read timed out. RFC 9112 9.6: closed at once with the body unread, a connection would be reset, and the client could lose the answer before reading it (Windows drops what it has not read yet). The listener closes its sending half, then reads and drops what the client still sends, linger_read_bytes at a time, until the client closes or linger_s seconds have passed: Apache httpd's 2 s when it guards against floods of such connections (SECONDS_TO_LINGER, server/connection.c, 2.4).",
+  "header_s": 60,
+  "body_idle_s": 60,
+  "body_min_rate_bytes_per_s": 500,
+  "wait_s": 60,
+  "linger_s": 2,
+  "linger_read_bytes": 65536
+}

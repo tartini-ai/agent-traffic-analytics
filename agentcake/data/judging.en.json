@@ -9,7 +9,7 @@
   },
   "unsure": {"label": "Unknown", "about": "The behavior model couldn't classify the actions in this part of the session. This part isn't counted in the session's classification."},
   "evidence": {
-    "thin": {"label": "Limited evidence", "about": "This session is counted as Human, but the evidence is limited. For example, it has too few actions, comes from a phone or tablet that can't be confirmed, or has conflicting signals. Its reasons show which one applies."}
+    "thin": {"label": "Limited evidence", "about": "This session is counted as Human, but the evidence is limited. For example, it has too few actions, comes from a phone or tablet that can't be confirmed, or has conflicting signals. Its reasons show which one applies. No layer found evidence that counts, so the session doesn't show a percent."}
   },
   "turns": {
     "agent_only": {"label": "Agent only", "about": "An agent acted from start to finish."},
@@ -25,7 +25,7 @@
       "extension": {"label": "Browser extension", "about": "The page shows signs of a browser extension, but not which one. It can be an AI agent working for a human, or a script."}
     },
     "operator": {"about": "The IP address is in a range that {operator} publishes for its agents. Which of its products acted isn't known."},
-    "forms": {"products": ["Muse", "Instinct"], "kinds": {"cloud-agent": "cloud_browser", "ai-browser-extension": "extension"}},
+    "forms": {"products": ["Muse", "Instinct", "ChatGPT"], "kinds": {"cloud-agent": "cloud_browser", "ai-browser-extension": "extension"}},
     "separator": " · "
   },
   "classes": {

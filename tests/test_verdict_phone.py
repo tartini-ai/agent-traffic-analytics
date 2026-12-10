@@ -18,6 +18,7 @@ sys.path.insert(0, os.path.join(ROOT, "tests"))
 
 from test_env_rules import load_cases, merge  # noqa: E402
 from verdict_cases import evidence, hit, too_little  # noqa: E402
+import cake_home  # noqa: E402
 from agentcake.detect import env_rules, verdict  # noqa: E402
 
 PIXEL = ("Mozilla/5.0 (Linux; Android 14; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/157.0.0.0 "
@@ -40,6 +41,10 @@ def phone(*rule_ids):
 
 def ids(result):
     return [r["id"] for r in result["reasons"]]
+
+
+def setUpModule():
+    cake_home.scratch(unittest.addModuleCleanup)  # the lists in use are read from the data folder
 
 
 class OneKindOfEvidence(unittest.TestCase):

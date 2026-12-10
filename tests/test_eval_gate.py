@@ -10,6 +10,7 @@ import copy
 import io
 import json
 import os
+import shutil
 import socket
 import sys
 import tempfile
@@ -21,6 +22,7 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if REPO not in sys.path:
     sys.path.insert(0, REPO)
 
+import cake_home  # noqa: E402
 from agentcake import cli  # noqa: E402
 from agentcake.evaluation import gate, report  # noqa: E402
 
@@ -93,6 +95,7 @@ class Judge(unittest.TestCase):
 
     def test_a_malformed_thresholds_file_is_refused_on_loading(self):
         folder = tempfile.mkdtemp(prefix="cake-eval-")
+        self.addCleanup(shutil.rmtree, folder, True)
         for bad in ({"thresholds": []}, {"thresholds": [entry(op="~")]}, {"thresholds": [entry(unit="days")]},
                     {"thresholds": [entry(), entry()]}, {"thresholds": [{"id": "A1"}]},
                     {"thresholds": [entry(value="5%")]}, {"thresholds": [entry(data={"gated": "a"})]}):
@@ -139,6 +142,7 @@ class Command(unittest.TestCase):
 
     def setUp(self):
         self.folder = tempfile.mkdtemp(prefix="cake-eval-")
+        self.addCleanup(shutil.rmtree, self.folder, True)
         with open(THRESHOLDS, encoding="utf-8") as f:
             real = gate.by_id(json.load(f))
         a5 = dict(real["A5"], measured_by="elsewhere", data={"gated": [], "reference": []})
@@ -146,7 +150,7 @@ class Command(unittest.TestCase):
         self.with_a1 = self.write("thresholds_a1.json", {"thresholds": [copy.deepcopy(real["A7"]), a5,
                                                                          copy.deepcopy(real["A1"])]})
         self.sources = self.write("sources.json", {})
-        os.environ["CAKE_HOME"] = os.path.join(self.folder, "home")
+        cake_home.home_at(self.addCleanup, os.path.join(self.folder, "home"))  # in the folder no output may name
 
     def write(self, name, data):
         path = os.path.join(self.folder, name)

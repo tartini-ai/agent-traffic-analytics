@@ -13,14 +13,16 @@ from test_install_docs import INSTALL_MD, part, section
 # Step 5's rule for changing an approved plan, and step 3's for asking about visitors.
 APPROVED_PLAN_RULE = ("To change your approved plan, send the site owner the new plan. Wait for their explicit "
                       "approval before you make any changes.")
-VISITORS_RULE = ("For a live website, ask the site owner whether to start with a trial on this computer or with public "
-                 "visitors. If the site owner already answered a question, skip it.")
+VISITORS_RULE = ("For a live website, ask the site owner where AgentCake runs: on a server (recommended), which receives "
+                 "the visits of all the website's visitors, or only on this computer, which records only the visits made "
+                 "on this computer and receives none of the website's visits. Leave costs out of this question: your "
+                 "plan in step 4 lists them. If the site owner already answered a question, skip it.")
 # The language of the updates between commands, which opens each part of step 5 (step 5 itself opens with "Write your
 # updates in the site owner's language."), and step 4's default for a site with a consent banner, as (choice, default).
 UPDATES_RULE = "Use the site owner's language in your updates."
 CONSENT_DEFAULT = ("Consent banner", "`data-consent=\"required\"` on the script tag, with `window.cake.start()` when the "
                    "visitor agrees and `window.cake.stop()` when they refuse")
-STEP5_PARTS = 7  # this computer's five parts, the server's and the website's
+STEP5_PARTS = 8  # this computer's five parts, the server's, the website's and the shop's pages
 
 
 class InstallTrials(unittest.TestCase):
@@ -55,7 +57,8 @@ class InstallTrials(unittest.TestCase):
                 ("Step 5. Install", "Write your updates in the site owner's language."),
                 ("Step 5. Install", "| New resources | Listed in your approved plan |"),
                 ("Step 7. Finish the setup",
-                 "For a trial on this computer, deploy the website's changes only after AgentCake runs on a server.")):
+                 "If AgentCake runs only on this computer, deploy the website's changes only after it runs on a "
+                 "server.")):
             self.assertIn(words, " ".join(section(self.install, name).split()))
         for branch in (section(self.install, "Step 5. Install").split("\n### ", 1)[0],
                        part(self.install, "Set up the server"), part(self.install, "Connect the website")):
@@ -120,7 +123,7 @@ class InstallTrials(unittest.TestCase):
         step7 = " ".join(section(self.install, "Step 7. Finish the setup").split())
         self.assertIn("The page script, collecting visits and the command line work without registering. After they "
                       "register, the local page shows how to connect their website until the website sends its first "
-                      "visit. 8. A list of the files that you changed", step7)
+                      "visit. 9. A list of the files that you changed", step7)
 
     def test_the_install_question_goes_into_the_plan_as_an_item_of_its_own(self):
         """0.6.1's round (11/23, a WordPress site): once the owner named Google Cloud, the agent asked whether to

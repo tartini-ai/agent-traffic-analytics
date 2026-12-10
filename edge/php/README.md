@@ -97,7 +97,8 @@ and a test keeps them the same.
 | `warn` | `error_log` | Where warnings go: an unknown option, a value of the wrong kind, a secret that is too short. |
 
 A mistake in the setup costs the token, never the page: an unknown option or a value of the wrong kind is named once
-and the default kept, and a missing `cake_edge.json` turns the middleware off with one line in the error log.
+and the default kept, and a missing `cake_edge.json`, or one from an earlier release, turns the middleware off with a
+line in the error log.
 
 ## Which requests get a token
 

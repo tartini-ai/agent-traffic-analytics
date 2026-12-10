@@ -1,14 +1,18 @@
 """The ordered page-path report on the dashboard.
 
 A visit advances through the chosen paths in time order, even when its views are in different tabs. Each step
-counts the visit once, using the same eligible tabs and merged verdict as the dashboard's Paths table.
+counts the visit once, using the same eligible tabs and merged verdict as the dashboard's Paths table. The first step
+counts every visit the Paths table counts at its path, also one whose records this Python can no longer read (an
+AgentCake before 0.6.5 stored them with zstd; lzma, on a Python built without it); the later ones follow its page
+history from a view of the first step, and the answer says how many of the first step's visits cannot be followed so
+(unreadable: one of their tabs has page records in such a codec), so its conversions can be read for what they are.
 """
 from heapq import merge
 from http import HTTPStatus
 from itertools import groupby
 from operator import itemgetter
 
-from agentcake import config, judging, timezone, web_time
+from agentcake import config, judging, streams, timezone, web_time
 from agentcake.api import answers, periods, visits, web
 
 MIN_STEPS = 2  # protocol: the report compares at least two steps
@@ -27,25 +31,32 @@ def view(request):
     try:
         web.fill(con, scope)
         with visits.snapshot(con):
-            return answers.ok({"steps": report(con, scope, steps)})
+            return answers.ok(report(con, scope, steps))
     finally:
         con.close()
 
 
 def report(con, scope, steps):
-    """Counts by step and verdict; a view can advance the visit by at most one step."""
+    """{"steps": counts by step and verdict, "unreadable": how many of the first step's visits cannot be followed}
+    (see the module docstring); a view can advance the visit by at most one step."""
     counts = [{"path": path, **dict.fromkeys(web.COUNTED, 0)} for path in steps]
+    unreadable = 0
     candidates = web.visiting(scope, steps[0])
     for (_, verdict), tabs in groupby(_tabs(con, candidates), key=itemgetter(0, 1)):
-        histories = [web_time.page_history(con, tab, url, start) for _, _, tab, url, start in tabs]
+        tabs = list(tabs)
+        counts[0][verdict] += 1  # a view of the first step, as the Paths table counts it (see the module docstring)
+        unreadable += any(streams.unreadable(con, tab, web_time.SIGNALS) for _, _, tab, _, _ in tabs)
+        histories = [web_time.page_history(con, tab, url, start, skip_missing=True)  # what can be read: a copy too
+                     for _, _, tab, url, start in tabs]
         step = 0
         for _, path in merge(*histories, key=itemgetter(0)):
             if path == steps[step]:
-                counts[step][verdict] += 1
+                if step:
+                    counts[step][verdict] += 1
                 step += 1
                 if step == len(steps):
                     break
-    return counts
+    return {"steps": counts, "unreadable": unreadable}
 
 
 def _tabs(con, candidates):

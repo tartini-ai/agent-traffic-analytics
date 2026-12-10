@@ -20,6 +20,18 @@ export function chunkAt(chunks: Chunks, ms: number): number {
   return found
 }
 
+/** Where a moment would go in a sorted list of moments: the index of the first one after it (the list's length when
+ *  none is). */
+export function firstAfter(sorted: readonly number[], ms: number): number {
+  let low = 0, high = sorted.length
+  while (low < high) {
+    const mid = (low + high) >> 1
+    if (sorted[mid] <= ms) low = mid + 1
+    else high = mid
+  }
+  return low
+}
+
 /** The last chunk the player must have to show a moment and play on from it: the chunk the moment falls in and the
  *  next one, so the next chunk is there before playback reaches it; never the whole replay at once. -1: no chunks. */
 export const lastChunkFor = (chunks: Chunks, ms: number) => Math.min(chunks.length - 1, chunkAt(chunks, ms) + 1)
@@ -84,3 +96,12 @@ export function addressAt(metas: readonly PageAt[], ms: number, fallback: string
 
 /** A moment kept inside the session: 0 … duration. */
 export const clampMs = (ms: number, durationMs: number) => Math.min(Math.max(0, ms), durationMs)
+
+/** Where playback ends, on the session's clock, after the replay's last event so far (lastMs): in a replay that is all
+ *  there, the later of that event and the start of the tab's last page (a route's path record can be timed a clock step
+ *  after the event that showed it; a page start counts up to the session's length, the last event wherever it is, as in
+ *  a session that grew after its page was read); in a replay cut short, its last event (what came after it was not
+ *  recorded). */
+export function playbackEnd(lastMs: number, cutShort: boolean, pages: readonly Pick<SessionPage, "at_ms">[], durationMs: number) {
+  return cutShort ? lastMs : pages.reduce((end, page) => Math.max(end, clampMs(page.at_ms, durationMs)), lastMs)
+}

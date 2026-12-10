@@ -8,8 +8,6 @@ As PostHog's do: Last 24 hours run from the start of the hour 24 hours ago, the 
 and 30 days ago (8 and 31 days, today's included), and each is compared with its previous period, as long as the
 range is to the end of the current hour or day, right before it: 25 hours, 8 days, 31 days. All time has none.
 """
-import os
-import time
 import unittest
 from unittest import mock
 
@@ -17,6 +15,7 @@ import visit_rows
 from api_client import Client, contract_problems
 from web_uploads import MINUTE_MS, WebCase, upload
 from agentcake.api import periods
+from zones import computer_in
 
 HOUR_MS = 60 * MINUTE_MS
 DAY_MS = 24 * HOUR_MS
@@ -32,13 +31,11 @@ HUMAN_AGO = 2 * HOUR_MS
 
 
 class Ranges(WebCase):
+    """This computer in America/Los_Angeles (made up, the same on every system: tests/zones.py), the timezone unset."""
+
     def setUp(self):
         super().setUp()
-        zone = mock.patch.dict(os.environ, {"TZ": "America/Los_Angeles"})
-        zone.start()
-        self.addCleanup(zone.stop)
-        self.addCleanup(time.tzset)
-        time.tzset()
+        computer_in(self, "America/Los_Angeles")
         tabs = (f"{n:032x}" for n in range(1, 100))
         for ago in AGENT_AGO.values():
             self.visit(next(tabs), "agent", ago)

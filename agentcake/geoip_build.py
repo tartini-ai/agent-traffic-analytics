@@ -34,7 +34,7 @@ import urllib.request
 import uuid
 import zlib
 
-from agentcake import config, downloads, geoip
+from agentcake import config, downloads, files, geoip
 from agentcake.datafiles import sizes
 
 SETTINGS = geoip.SETTINGS
@@ -69,15 +69,23 @@ def http_fetch(settings=FETCH):
 
 
 def _copy(url, path, settings):
+    """The download into path. Its writes and its close (what is left in the buffer) name path when they fail; the
+    answer's reads, in the same loop, are not the file's."""
     request = urllib.request.Request(url, headers={"User-Agent": settings["user_agent"]})
-    with downloads.urlopen(request, timeout=settings["timeout_s"]) as answer, open(path, "wb") as out:
-        copied = 0
-        for chunk in iter(lambda: answer.read(settings["chunk_bytes"]), b""):
-            copied += len(chunk)
-            if copied > settings["max_bytes"]:
-                raise BuildError(f"{url}: larger than {settings['max_bytes']} bytes")
-            out.write(chunk)
-        downloads.check_whole(answer, copied)
+    with downloads.urlopen(request, timeout=settings["timeout_s"]) as answer:
+        out = open(path, "wb")
+        try:
+            copied = 0
+            for chunk in iter(lambda: answer.read(settings["chunk_bytes"]), b""):
+                copied += len(chunk)
+                if copied > settings["max_bytes"]:
+                    raise BuildError(f"{url}: larger than {settings['max_bytes']} bytes")
+                with files.naming(path):
+                    out.write(chunk)
+            downloads.check_whole(answer, copied)
+        finally:
+            with files.naming(path):
+                out.close()
 
 
 def months(now):
@@ -166,8 +174,8 @@ class _Records:
     """One record file as it is written: a record where a place begins, and one of no place for a gap or for the
     addresses after the last range (a record's range runs to the next record)."""
 
-    def __init__(self, out):
-        self.out, self.end, self.number, self.count, self.width = out, None, None, 0, None
+    def __init__(self, out, path):
+        self.out, self.path, self.end, self.number, self.count, self.width = out, path, None, None, 0, None
 
     def add(self, first, last, number):
         start = int.from_bytes(first, geoip.BYTE_ORDER)
@@ -190,7 +198,10 @@ class _Records:
         self._write((self.end + 1).to_bytes(self.width, geoip.BYTE_ORDER), geoip.NO_PLACE)
 
     def _write(self, first, number):
-        self.out.write(first + number.to_bytes(FORMAT["place_bytes"], geoip.BYTE_ORDER))
+        try:
+            self.out.write(first + number.to_bytes(FORMAT["place_bytes"], geoip.BYTE_ORDER))
+        except OSError as error:  # a write names no file; one a row (millions of them): no context manager each
+            raise files.name(error, self.path)
         self.number, self.count = number, self.count + 1
 
 
@@ -228,12 +239,28 @@ def _place_number(places, row):
     return number
 
 
+def _close_each(outs, targets):
+    """Close every file of outs (each writes what is left in its buffer), the others too when one fails, so that none
+    keeps its folder from being removed on Windows; the first failure, naming its file, is raised once all are
+    closed."""
+    failures = []
+    for name, out in outs.items():
+        try:
+            with files.naming(targets[name]):
+                out.close()
+        except OSError as error:
+            failures.append(error)
+    if failures:
+        raise failures[0]
+
+
 def convert(gz_path, folder, month, url, now):
     """Write the database's files into folder from one downloaded file; about.json last, with what was read."""
     places, digest, rows = {}, hashlib.sha1(), 0
-    outs = {name: open(os.path.join(folder, FILES[name]), "wb") for name in FAMILIES.values()}
+    targets = {name: os.path.join(folder, FILES[name]) for name in FAMILIES.values()}
+    outs = {name: open(path, "wb") for name, path in targets.items()}
     try:
-        records = {name: _Records(out) for name, out in outs.items()}
+        records = {name: _Records(out, targets[name]) for name, out in outs.items()}
         columns = SOURCE["columns"]
         for row in csv.reader(_lines(gz_path, digest)):
             rows += 1
@@ -244,8 +271,7 @@ def convert(gz_path, folder, month, url, now):
     except (OSError, EOFError, zlib.error, csv.Error, UnicodeDecodeError, IndexError, ValueError) as error:
         raise BuildError(f"{url}, row {rows}: {error}") from error
     finally:
-        for out in outs.values():
-            out.close()
+        _close_each(outs, targets)
     if not rows:
         raise BuildError(f"{url}: no rows")
     _write_places(places, os.path.join(folder, FILES["places"]))
@@ -264,7 +290,7 @@ def _write_places(places, path):
     """places.bin: the offsets, then the texts (data/geo.json "format"); places are numbered as they were added."""
     texts = [FORMAT["separator"].join(key).encode("utf-8") for key in places]
     width, at = FORMAT["offset_bytes"], 0
-    with open(path, "wb") as out:
+    with files.naming(path), open(path, "wb") as out:
         out.write(at.to_bytes(width, geoip.BYTE_ORDER))
         for encoded in texts:
             at += len(encoded)
@@ -274,5 +300,5 @@ def _write_places(places, path):
 
 
 def _write_text(path, content):
-    with open(path, "w", encoding="utf-8", newline="\n") as f:
+    with files.naming(path), open(path, "w", encoding="utf-8", newline="\n") as f:
         f.write(content)

@@ -10,7 +10,7 @@ request's Signature-Agent; a phone or tablet, and whether its records fit a real
 out; a cake 0.3.4 visit's User-Agent and
 server half. The addresses are the first of a published range (as a load balancer would give them).
 """
-import http.client, json, os, sys, tempfile, time, unittest
+import http.client, json, os, sys, time, unittest
 from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -20,6 +20,7 @@ sys.path.insert(0, os.path.join(ROOT, "tests"))
 import geo_fixtures  # noqa: E402
 from test_lists_overlap import shared_address  # noqa: E402
 from verdict_cases import GOOGLEBOT, IPHONE, first_address  # noqa: E402
+import cake_home  # noqa: E402
 from agentcake import (collect, config, edge_secret, edge_token, evidence, geoip, log_match, logs, store,  # noqa: E402
                        streams)
 from agentcake.datafiles import load  # noqa: E402
@@ -53,7 +54,7 @@ def page_batch(pv, n, at_ms, sid=SID, prerendering=False, shown=True, env=None, 
 
 class EvidenceCase(unittest.TestCase):
     def setUp(self):
-        os.environ["CAKE_HOME"] = tempfile.mkdtemp(prefix="cake-test-")
+        cake_home.scratch(self.addCleanup)
         os.environ.pop("CAKE_PORT", None)
         config.save_user(site_key=KEY, disk_min_free_mb=0)
         self.con = store.db()

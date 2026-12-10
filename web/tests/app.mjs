@@ -33,7 +33,13 @@ export async function startApp() {
   const out = mkdtempSync(path.join(os.tmpdir(), "cake-web-test-"))
   await build({ root: web, configFile: path.join(web, "vite.config.ts"), logLevel: "silent", build: { outDir: out, emptyOutDir: true } })
   const server = await serve(out)
-  const browser = await launch()
+  // A browser that cannot start fails the tests with its error, once the server is closed and the build removed: a
+  // server left listening keeps the test file's process alive, and node --test waits for it with no time limit.
+  const browser = await launch().catch((error) => {
+    server.close()
+    rmSync(out, { recursive: true, force: true })
+    throw error
+  })
   const origin = `http://127.0.0.1:${server.address().port}`
   return {
     origin,
@@ -74,6 +80,10 @@ export async function openTab(app, { width = 1280, style } = {}) {
   const context = await app.browser.newContext({ viewport: { width, height: 900 }, colorScheme: "light", reducedMotion: "reduce" })
   if (style) await pickStyle(context, style)
   const page = await context.newPage()
+  // CAKE_CPU_THROTTLE=<rate>: the page runs on a CPU that many times slower (Chrome's CPU throttling), as on a busy
+  // machine, where frames come far apart: the replay tests' clocks hold at 12 (player.mjs frameClock)
+  const rate = Number(process.env.CAKE_CPU_THROTTLE || 1)
+  if (rate > 1) await (await context.newCDPSession(page)).send("Emulation.setCPUThrottlingRate", { rate })
   const requests = []
   page.on("request", (request) => requests.push(request.url()))
   return { page, requests, close: () => context.close() }

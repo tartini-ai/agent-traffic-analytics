@@ -187,7 +187,8 @@ class AgentcakeEdgeToken(unittest.TestCase):
             node_headers = json.load(f)
         edge = edge_token.EDGE
         for key in ("token_prefix", "payload_version", "entry_name", "token_id_bytes", "page_method", "page_dest", "page_type",
-                    "markdown_type", "verdict_types", "verdict_id_max", "verdict_reasons_max", "version_max"):
+                    "markdown_type", "verdict_types", "verdict_id_max", "verdict_reasons_max", "version_max",
+                    "secret_trim_chars"):  # what is taken off around a secret: one secret, one key on both sides
             self.assertEqual(edge[key], node["fixed"][key], key)
         for key in ("cut", "max_header_names", "skip_extensions"):
             self.assertEqual(edge[key], node["options"][key], key)
@@ -258,7 +259,8 @@ class CrossLanguage(unittest.TestCase):
             c["secret"] = VECTORS["secrets"][c["secret"]]
         self.assertGreater(sum(1 for c in cases if c["token"]), 80, "enough of them are pages (97 with this seed)")
         script = os.path.join(ROOT, "edge", "node", "scripts", "cross-check.js")
-        run = subprocess.run(["node", script], input=json.dumps(cases), capture_output=True, text=True, timeout=120)
+        run = subprocess.run(["node", script], input=json.dumps(cases), capture_output=True, text=True,
+                             encoding="utf-8", timeout=120)
         self.assertEqual(run.returncode, 0, run.stderr)
         for c, node in zip(cases, json.loads(run.stdout)):
             with self.subTest(c["id"]):

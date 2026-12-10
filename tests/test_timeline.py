@@ -16,6 +16,7 @@ TESTS = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [os.path.dirname(TESTS), TESTS]
 
 import judge_0_3_4  # noqa: E402
+import cake_home  # noqa: E402
 from agentcake.detect import timeline  # noqa: E402
 
 RRWEB_INCREMENTAL, MOUSE_MOVE, MOUSE_INTERACTION, INPUT, CLICK = 3, 1, 2, 5, 2
@@ -85,6 +86,10 @@ def agent_then_human(agent_clicks=5, human_clicks=5, gap_ms=6000):
         events += hand_click(t)
     return events, handoff
 
+
+
+def setUpModule():
+    cake_home.scratch(unittest.addModuleCleanup)  # the lists in use are read from the data folder
 
 
 class ActionTest(unittest.TestCase):

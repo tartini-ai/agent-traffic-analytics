@@ -5,12 +5,18 @@
 The command deletes in its own process when no cake runs on the data folder, and asks the running cake otherwise (a
 real `agentcake serve` here, whose output goes to cake.log as `agentcake start` sets it up); --session and --visitor
 name the same rows; --dry-run changes nothing; ids cake never makes, and a pid file of a live process that does not
-answer, stop it. The endpoint deletes only for this computer's own pages, and only the local listener has it.
+answer, stop it (on Windows too, where the process is opened, not signalled), the dry run with the run's own words (a
+check of Claude's review of job W1: it may be an AgentCake from before 0.6.5 that this command cannot reach, whose
+database a dry run would set up under it). The endpoint deletes only for this computer's own pages, and only the local
+listener has it. A deletion that stops at a file it cannot change is test_delete_in_use.py's.
 """
 import json
 import os
+import shutil
+import sqlite3
 import subprocess
 import sys
+import tempfile
 import unittest
 from http import HTTPStatus
 from unittest import mock
@@ -19,9 +25,12 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 from cake_server import START_TIMEOUT_S, free_port  # noqa: E402
 from delete_fixtures import ROOT, Planted, chunk_texts, every_cell, http_status, read_text, run, wait_for  # noqa: E402
-from agentcake import cli, config, delete_command, paths, routes, store, streams, wording  # noqa: E402
+from test_owner_lock import owned_elsewhere, waits_in_no_time  # noqa: E402
+from winapi_stand_in import RUNNING, Winapi  # noqa: E402
+from agentcake import cli, config, delete_command, paths, processes, routes, store, streams, wording  # noqa: E402
 from agentcake.api import answers, deletion  # noqa: E402
 from agentcake.responses import Request  # noqa: E402
+
 
 class DeleteCommand(Planted):
     def test_session_and_visitor_name_the_same_rows(self):
@@ -50,20 +59,95 @@ class DeleteCommand(Planted):
     def test_a_running_cake_is_asked_to_delete(self):
         answer = {"sessions": [{"id": self.gone, "found": True, "rows": {"sessions": 1}, "chunks": 3, "chunk_bytes": 99}],
                   "reclaim": None, "database": {"vacuumed": True, "log_cleared": True}, "backups": [], "log_lines": 0}
-        with mock.patch("agentcake.daemon.running", return_value={"home": self.home}), \
+        with mock.patch("agentcake.daemon.running", return_value={"ok": True, "home": self.home, "pid": 4242}), \
                 mock.patch("agentcake.delete_command.ask_running_cake", return_value=answer) as ask:
             code, out = run("--session", self.gone)
         self.assertEqual(code, 0, out)
         ask.assert_called_once()
         self.assertIn(self.gone, every_cell(paths.db_file()), "the running cake deletes, not this process")
 
+    def test_the_cake_asked_is_the_one_checked(self):
+        """The settings are read once: a port changed meanwhile would send the request to another folder's cake."""
+        checked = []
+
+        def running(c=None):
+            checked.append(c)
+            return {"ok": True, "home": self.home, "pid": 4242}  # a cake's answer, as /api/health gives it
+        deleted = {"id": self.gone, "found": True, "rows": {"sessions": 1}, "chunks": 3, "chunk_bytes": 99}
+        answer = {"sessions": [deleted], "reclaim": None, "database": {"vacuumed": True, "log_cleared": True},
+                  "backups": [], "log_lines": 0}
+        with mock.patch("agentcake.daemon.running", side_effect=running), \
+                mock.patch("agentcake.delete_command.ask_running_cake", return_value=answer) as ask:
+            run("--session", self.gone)
+        self.assertEqual(len(checked), 1)
+        self.assertIsNotNone(checked[0], "the health check read the settings again")
+        self.assertEqual(ask.call_args.args[0], config.base_url(checked[0]))
+
     def test_a_pid_file_of_a_live_process_that_does_not_answer_stops_the_command(self):
-        with open(paths.pid_file(), "w") as f:
+        with open(paths.pid_file(), "w", encoding="utf-8") as f:
             f.write(str(os.getpid()))
         code, out = run("--session", self.gone)
         self.assertEqual(code, 1)
         self.assertIn(str(os.getpid()), out)
         self.assertIn(self.gone, every_cell(paths.db_file()), "nothing was deleted")
+        look = "Get-CimInstance Win32_Process" if os.name == "nt" else f"ps -p {os.getpid()} -o command="
+        self.assertIn(look, out, "how to see what the process is: it may be another program by now")
+
+    def test_a_dry_run_stops_there_too_and_says_what_the_run_says(self):
+        """That process may be an AgentCake from before 0.6.5 that this command cannot reach here (connections blocked,
+        another port, still starting): it takes no owner.lock, and setting its database up for this release would
+        write it under it. The dry run looks at nothing, and says what the run itself would."""
+        with open(paths.pid_file(), "w", encoding="utf-8") as f:
+            f.write(str(os.getpid()))
+        run_code, run_out = run("--session", self.gone)
+        with mock.patch.object(delete_command.delete, "preview", side_effect=AssertionError("looked at here")):
+            code, out = run("--session", self.gone, "--dry-run")
+        self.assertEqual((code, out), (1, run_out))
+        self.assertEqual(run_code, 1)
+
+    def test_a_process_that_owns_the_data_folder_stops_the_command_and_is_named(self):
+        with owned_elsewhere() as holder, waits_in_no_time():
+            code, out = run("--session", self.gone)
+        self.assertEqual(code, 1)
+        self.assertIn(f"process {holder.pid} is using the data folder {paths.tilde(self.home)}", out)
+        self.assertIn(self.gone, every_cell(paths.db_file()), "nothing was deleted")
+
+    def test_a_dry_run_reads_at_once_while_another_process_owns_the_data_folder(self):
+        """The running cake owns the folder and has set the database up: a dry run only reads it."""
+        with owned_elsewhere(), mock.patch("agentcake.locks.sleep", side_effect=AssertionError("waited")):
+            code, out = run("--session", self.gone, "--dry-run")
+        self.assertEqual(code, 0, out)
+        self.assertIn("would delete", out)
+
+    def test_a_dry_run_that_must_set_up_an_older_database_waits_for_the_owner_then_names_it(self):
+        """Setting up a database an older cake made writes it: while another process owns the folder, the dry run
+        waits for it, then stops and names it, the database as it was."""
+        con = sqlite3.connect(paths.db_file())
+        try:
+            con.execute("PRAGMA user_version = 0")  # as a cake before this schema leaves it
+        finally:
+            con.close()
+        before = every_cell(paths.db_file())
+        with owned_elsewhere() as holder, waits_in_no_time():
+            code, out = run("--session", self.gone, "--dry-run")
+        self.assertEqual(code, 1, out)
+        self.assertIn(f"process {holder.pid} is using the data folder {paths.tilde(self.home)}", out)
+        con = sqlite3.connect(paths.db_file())
+        try:
+            self.assertEqual(con.execute("PRAGMA user_version").fetchone()[0], 0, "not set up")
+        finally:
+            con.close()
+        self.assertEqual(every_cell(paths.db_file()), before)
+
+    def test_on_windows_that_message_says_how_to_see_the_process_there(self):
+        with open(paths.pid_file(), "w", encoding="utf-8") as f:
+            f.write("4242")
+        with mock.patch.object(paths, "windows", return_value=True), \
+                mock.patch.object(processes, "_windows_calls", return_value=Winapi({4242: RUNNING})):
+            code, out = run("--session", self.gone)
+        self.assertEqual(code, 1)
+        self.assertIn('(Get-CimInstance Win32_Process -Filter "ProcessId=4242").CommandLine', out)
+        self.assertNotIn("ps -p", out)
 
 
 class DeleteWhileRunning(Planted):
@@ -75,7 +159,7 @@ class DeleteWhileRunning(Planted):
         os.environ["CAKE_PORT"] = port  # restored by Planted's patch of os.environ
         config.save_user(lists_auto_update=False)  # a test never goes online (agentcake/updates.py)
         command = [sys.executable, "-I", os.path.join(ROOT, "agentcake", "__main__.py"), "serve"]
-        with open(paths.log_file(), "a") as log:
+        with open(paths.log_file(), "a", encoding="utf-8") as log:
             server = subprocess.Popen(command, env=dict(os.environ), stdout=log, stderr=log)
         self.addCleanup(server.wait, START_TIMEOUT_S)
         self.addCleanup(server.terminate)
@@ -156,6 +240,39 @@ class DeleteEndpoint(Planted):
         self.assertIs(routes.resolve(routes.LOCAL, "GET", "/api/delete"), answers.no_route)  # a JSON 404
 
 
+class LivePid(unittest.TestCase):
+    """Whether cake.pid names a live process: then `delete` asks the cake, or stops, instead of writing itself."""
+
+    def setUp(self):
+        home = tempfile.mkdtemp(prefix="agentcake-delete-pid-")
+        self.addCleanup(shutil.rmtree, home, True)
+        patch = mock.patch.dict(os.environ, {"CAKE_HOME": home})
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def naming(self, content):
+        with open(paths.pid_file(), "w", encoding="utf-8") as f:
+            f.write(content)
+
+    def test_on_windows_the_process_is_opened_never_signalled(self):
+        """os.kill(pid, 0) sends a Ctrl+C on Windows."""
+        calls = Winapi({4242: RUNNING})
+        with mock.patch.object(paths, "windows", return_value=True), \
+                mock.patch.object(processes, "_windows_calls", return_value=calls), \
+                mock.patch("os.kill", side_effect=AssertionError("a signal on Windows")):
+            self.naming("4242")
+            self.assertEqual(delete_command._live_pid(), 4242)
+            self.naming("4243")
+            self.assertIsNone(delete_command._live_pid())
+        self.assertTrue(calls.all_closed())
+
+    def test_a_pid_file_that_names_a_process_group_names_no_live_process(self):
+        with mock.patch("os.kill", side_effect=AssertionError("a process group was signalled")):
+            for content in ("0", "-1"):
+                self.naming(content)
+                self.assertIsNone(delete_command._live_pid(), content)
+
+
 class Report(unittest.TestCase):
     def printed(self, result):
         with mock.patch("builtins.print") as said:
@@ -188,6 +305,14 @@ class Report(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn(wording.text("delete_backup_failed", file="backups/cake-1.db", error="database is locked"), lines)
         self.assertIn(wording.text("delete_log_failed", log=paths.tilde(paths.log_file()), error="Permission denied"), lines)
+
+    def test_a_run_that_finished_an_earlier_deletion_and_found_nothing_else_ends_with_0(self):
+        """The rows, the backups and the log were clean before; the database still kept the deletion (a reader kept
+        its write-ahead log, say): finishing that is what the run did."""
+        result = {"sessions": [{"id": "a1", "found": False, "rows": {}, "chunks": 0, "chunk_bytes": 0}],
+                  "reclaim": None, "database": {"vacuumed": True, "log_cleared": True, "error": None}, "backups": [],
+                  "log_lines": 0, "log_error": None, "finished": ["a1"]}
+        self.assertEqual(self.printed(result), (0, [wording.text("delete_finished", id="a1")]))
 
 
 if __name__ == "__main__":

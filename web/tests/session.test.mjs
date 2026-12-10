@@ -1,14 +1,18 @@
 // The session page around the replay in Chromium, against the built app and the samples: an unnamed agent's header
 // names it by what its evidence shows (Unnamed · Automated browser) with the one grey avatar, every reason layer is shown and one that is off says why, a replay
 // deleted to make room says so while the verdict and timeline stay, a replay cut short says so and still plays, the
-// server half has a row per page request, and Pages visited names the entry and exit page, then each page in order (at
-// 485 px without scrolling sideways). Usage: node --test tests/
+// server half has a row per page request, Pages visited names the entry and exit page, then each page in order (at
+// 485 px without scrolling sideways), and the session's likely intent comes with its reasons beside the classification.
+// Usage: node --test tests/
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import { after, before, test } from "node:test"
+import { WORDS } from "../src/lib/words.ts"
 import { avatarLooks, openTab, sessionSample, startApp, unsureGrey } from "./app.mjs"
 
 const judging = JSON.parse(readFileSync(new URL("../../agentcake/data/judging.en.json", import.meta.url), "utf8"))
+/** What the API says of a likely intent (agentcake/data/intent.json): the note on a page type it guessed. */
+const INTENT_WORDS = JSON.parse(readFileSync(new URL("../../agentcake/data/intent.json", import.meta.url), "utf8")).words
 const MIXED = "7f3a-c1", FREED = "2b9e-c4", UNNAMED_AGENT = "19fc-90"
 /** The server half's table: the first table outside Pages visited, which comes earlier on the page. */
 const SERVER_HALF = "table:not([data-pages] *) >> nth=0"
@@ -60,7 +64,7 @@ test("all four layers are shown, and the layer that is off shows the reason cake
   } finally { await tab.close() }
 })
 
-test("the verdict and each layer that judged say how sure cake is, bold on the highlighter; thin evidence is marked", async () => {
+test("the verdict and each layer that judged say how sure cake is, bold on the highlighter; thin evidence is marked, with no percent", async () => {
   const d = sessionSample(MIXED), tab = await open(MIXED)
   try {
     const verdict = tab.page.locator("h1").locator("xpath=..").locator('[data-slot="badge"]').first()
@@ -72,12 +76,50 @@ test("the verdict and each layer that judged say how sure cake is, bold on the h
       else assert.ok(badge.endsWith(`· ${layer.percent}%`), `${layer.layer}: ${badge}`)
     }
   } finally { await tab.close() }
-  const thin = await open(MIXED, { ...d, session: { ...d.session, verdict: "human", evidence: "thin", agent_turns: null, agent: null, certainty: null }, percent: 55 })
+  const thin = await open(MIXED, { ...d, session: { ...d.session, verdict: "human", evidence: "thin", agent_turns: null, agent: null, certainty: null }, percent: null })
   try {
     const badges = thin.page.locator("h1").locator("xpath=..").locator('[data-slot="badge"]')
-    assert.equal((await badges.first().innerText()).replace(/\s+/g, " "), "Human · 55%")
+    assert.equal((await badges.first().innerText()).replace(/\s+/g, " ").trim(), "Human")
     assert.equal((await badges.nth(1).innerText()).trim(), "Limited evidence")
   } finally { await thin.close() }
+})
+
+/** The Likely intent card of a session page. */
+const intentCard = (page) => page.locator('[data-slot="card"]').filter({ has: page.locator('[data-slot="card-title"]', { hasText: new RegExp(`^${WORDS.intent.name}$`) }) })
+
+test("beside the classification the page gives the session's likely intent with its reasons, and no percent", async () => {
+  const d = sessionSample(MIXED), tab = await open(MIXED)
+  try {
+    const card = intentCard(tab.page)
+    await card.waitFor({ timeout: WAIT_MS })
+    assert.equal(await card.count(), 1)
+    assert.equal((await card.locator('[data-intent]').innerText()).trim(), d.intent.label)
+    assert.deepEqual(await card.locator("li").allInnerTexts(), d.intent.reasons.map((r) => r.text))
+    assert.doesNotMatch(await card.innerText(), /%/, "a likely intent has no percent")
+    const titles = await tab.page.locator('[data-slot="card-title"]').allInnerTexts()
+    assert.equal(titles.indexOf(WORDS.intent.name), titles.indexOf("Why this classification") - 1, "first in the classification's column")
+  } finally { await tab.close() }
+})
+
+test("when a reason rests on a page type guessed from common addresses, the note that says so is small print under the reasons", async () => {
+  const d = sessionSample(MIXED), note = INTENT_WORDS.guessed.shop
+  const tab = await open(MIXED, { ...d, intent: { ...d.intent, reasons: [...d.intent.reasons, { text: note }], guessed: true } })
+  try {
+    const card = intentCard(tab.page)
+    const small = card.locator("ul + p", { hasText: note })
+    await small.waitFor({ timeout: WAIT_MS })
+    assert.deepEqual(await card.locator("li").allInnerTexts(), d.intent.reasons.map((r) => r.text), "the note is no reason")
+    const size = (locator) => locator.evaluate((el) => parseFloat(getComputedStyle(el).fontSize))
+    assert.ok(await size(small) < await size(card.locator("li").first()), "the note is smaller than the reasons, after them")
+  } finally { await tab.close() }
+})
+
+test("a session whose likely intent isn't worked out has no Likely intent card", async () => {
+  const d = sessionSample(MIXED), tab = await open(MIXED, { ...d, intent: null, session: { ...d.session, intent: null } })
+  try {
+    await tab.page.getByText("Why this classification", { exact: true }).waitFor({ timeout: WAIT_MS })
+    assert.equal(await intentCard(tab.page).count(), 0)
+  } finally { await tab.close() }
 })
 
 test("a layer that is off with no reason given still says it didn't run", async () => {
@@ -104,6 +146,30 @@ test("a replay deleted to make room says so, reads no chunk, and keeps the verdi
     assert.equal(await tab.page.getByRole("button", { name: "Play" }).count(), 0)
     const rows = tab.page.locator(SERVER_HALF).locator("tbody tr")
     assert.equal(await rows.count(), d.server.pages.length)
+  } finally { await tab.close() }
+})
+
+test("a replay this Python can't read says which Python reads it, reads no chunk, and keeps the verdict and timeline", async () => {
+  const d = sessionSample(FREED), tab = await open(FREED, { ...d, replay: { ...d.replay, missing: "unreadable" } })
+  try {
+    const stage = tab.page.locator("[data-replay]")
+    assert.equal(await stage.getAttribute("data-replay"), "missing")
+    assert.match(await stage.innerText(), /An earlier version of AgentCake saved this replay in a format this Python installation can't read\. To watch it, run AgentCake with a Python 3\.14 or later that includes the compression\.zstd module\. You can still see the session's classification and timeline\./)
+    assert.equal(tab.requests.filter((u) => u.includes("/replay?chunk=")).length, 0)
+    assert.equal(await tab.page.locator("[data-segment]").count(), d.timeline.segments.length)
+    assert.equal(await tab.page.getByRole("button", { name: "Play" }).count(), 0)
+  } finally { await tab.close() }
+})
+
+test("a replay saved with lzma, on a Python built without it, says what reads it, reads no chunk, and keeps the timeline", async () => {
+  const d = sessionSample(FREED), tab = await open(FREED, { ...d, replay: { ...d.replay, missing: "no_lzma" } })
+  try {
+    const stage = tab.page.locator("[data-replay]")
+    assert.equal(await stage.getAttribute("data-replay"), "missing")
+    assert.match(await stage.innerText(), /This replay was saved in a format this Python installation can't read, because it was built without the lzma module\. To watch it, run AgentCake with a Python that includes the lzma module\. You can still see the session's classification and timeline\./)
+    assert.equal(tab.requests.filter((u) => u.includes("/replay?chunk=")).length, 0)
+    assert.equal(await tab.page.locator("[data-segment]").count(), d.timeline.segments.length)
+    assert.equal(await tab.page.getByRole("button", { name: "Play" }).count(), 0)
   } finally { await tab.close() }
 })
 

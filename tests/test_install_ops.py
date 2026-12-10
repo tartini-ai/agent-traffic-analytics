@@ -147,7 +147,7 @@ class TasksTable(unittest.TestCase):
 
     def test_the_secret_is_the_one_exception_to_one_command_per_step(self):
         rule, = [item for item in section(self.install, HOW_TO_WORK).split("\n- ") if "One command per step" in item]
-        self.assertRegex(flat(rule), r"only exception is the command for the secret[^.]*pipe")
+        self.assertRegex(flat(rule), r"only exception is the command for the secret[^.]*passes it on")
         instructions = flat(section(self.install, HOW_TO_WORK))
         self.assertIn("sign-in credentials in their own terminal or browser", instructions)
         self.assertIn("For the middleware secret, follow [Set the variables](#set-the-variables)", instructions)
@@ -239,7 +239,7 @@ class CreatingAndChanging(unittest.TestCase):
         for record_type in ("A", "AAAA"):
             self.assertIn(f"dig @RESOLVER HOSTNAME {record_type} +noall +comments +answer", dns)
         self.assertIn("Count a lookup as empty only if its status is `NOERROR` or `NXDOMAIN` and it has zero answers.", dns)
-        self.assertIn("Add only the record for the new subdomain.", dns)
+        self.assertIn("Add only the records for the new subdomains:", dns)  # the dashboard's name can be a second
         self.assertIn("dig +short A HOSTNAME", self.server)
         listing, = gcloud_blocks(self.server, "dns", "record-sets", "list")
         added, = gcloud_blocks(self.server, "dns", "record-sets", "create")
@@ -364,15 +364,15 @@ class Handover(unittest.TestCase):
         for task in ("Sign in for the site owner", "Type a password, token, or code",
                      "Pay, upgrade a plan, or accept terms"):
             self.assertEqual(never[task], "Ask the site owner")
-        for task in ("Create resources before approval", "Change resources that aren't in your plan",
-                     "Print or paste the secret", "Force-push", "Delete resources that you didn't create",
-                     "Transfer a domain", "Use sudo on this computer", "Commit the site owner's own changes",
-                     "Overwrite a file of the same name", "Leave created resources out of a new plan",
-                     "Change name servers or DNSSEC", "Create a DNS zone", "Change IAM permissions",
+        for task in ("Create resources before approval", "Overwrite a file of the same name", "Change IAM permissions",
+                     "Change resources that aren't in your plan", "Publish a builder's other unpublished changes",
+                     "Print or paste the secret", "Change name servers or DNSSEC",
+                     "Force-push", "Change a file that already has changes", "Send the site key or any data elsewhere",
+                     "Delete resources that you didn't create", "Leave created resources out of a new plan",
+                     "Transfer a domain", "Use sudo on this computer, or a PowerShell run as administrator on Windows",
+                     "Commit the site owner's own changes", "Create a DNS zone", "Deploy a folder with other changes",
                      "Store the secret as a plain variable", "Replace a variable with the same name",
-                     "Change a file that already has changes", "Push commits from outside this install",
-                     "Deploy a folder with other changes", "Publish a builder's other unpublished changes",
-                     "Reuse resources from before this setup", "Send the site key or any data elsewhere"):
+                     "Push commits from outside this install", "Reuse resources from before this setup"):
             self.assertIn(task, never)
         self.assertEqual(never["Stop or change other services"], "Keep other services running")
         self.assertEqual(never["Change IAM permissions"], "Let the site owner make IAM changes")
@@ -392,8 +392,8 @@ class AgentsMd(unittest.TestCase):
         self.assertRegex(agents, r"approv[^.]*create the server[^.]*DNS record")
         self.assertRegex(agents, r"The user signs in[^.]*passwords, tokens and codes[^.]*pays[^.]*upgrades plans"
                                  r"[^.]*accepts terms")
-        self.assertIn("The pipe that sends the middleware secret to the platform is the only exception to one command "
-                      "per step.", agents)
+        self.assertIn("The command that sends the middleware secret to the platform is the only exception to one "
+                      "command per step.", agents)
 
 
 if __name__ == "__main__":

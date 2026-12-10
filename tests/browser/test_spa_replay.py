@@ -19,11 +19,9 @@ Skipped, saying what is missing, without node, playwright-core, Chromium (harnes
 import http.server
 import json
 import os
-import shutil
 import socket
 import sqlite3
 import subprocess
-import tempfile
 import threading
 import time
 import unittest
@@ -31,12 +29,13 @@ import urllib.parse
 import urllib.request
 
 from . import harness
+import cake_home  # noqa: E402  (tests/ is on the path when the suite runs)
 from agentcake import config, register, server, store  # noqa: E402
 from agentcake.api import periods  # noqa: E402
 
 DRIVER = os.path.join(harness.HERE, "spa_replay.mjs")
 PAGES = os.path.join(harness.ROOT, "web", "dist")
-SETTINGS = ("CAKE_HOME", "CAKE_PORT", "CAKE_WEB_DIR")
+SETTINGS = ("CAKE_PORT", "CAKE_WEB_DIR")  # and CAKE_HOME, which cake_home.scratch() puts back
 LOOPBACK = "127.0.0.1"
 SITE_KEY = "ck_spa_replay"
 SPA_ROUTES = ("/", "/pricing", "/signup", "/checkout")
@@ -150,9 +149,8 @@ class SpaReplayEndToEnd(unittest.TestCase):
 
     def setUp(self):
         self.addCleanup(restore, {name: os.environ.get(name) for name in SETTINGS})
-        self.home = tempfile.mkdtemp(prefix="cake-spa-test-")
-        self.addCleanup(shutil.rmtree, self.home, ignore_errors=True)
-        os.environ.update(CAKE_HOME=self.home, CAKE_PORT=str(free_port()), CAKE_WEB_DIR=PAGES)
+        self.home = cake_home.scratch(self.addCleanup, prefix="cake-spa-test-")
+        os.environ.update(CAKE_PORT=str(free_port()), CAKE_WEB_DIR=PAGES)
         config.save_user(site_key=SITE_KEY, disk_min_free_mb=0, lists_auto_update=False)
         con = store.db()
         try:
@@ -172,7 +170,7 @@ class SpaReplayEndToEnd(unittest.TestCase):
             ["node", DRIVER, *args],
             check=True,
             capture_output=True,
-            text=True,
+            text=True, encoding="utf-8",
             timeout=harness.DRIVE_TIMEOUT_S,
             env=dict(os.environ, CAKE_PLAYWRIGHT=harness.playwright_dir()),
         )

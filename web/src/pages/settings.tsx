@@ -1,13 +1,17 @@
 // Settings, like PostHog 1.0's setup page, in rows of two cards: your website's domain (the project: the top bar shows
-// it) and the line to add to its pages, beside the page script's two settings; where visits come from and when each
+// it) and the line to add to its pages, beside the page script's two settings and your shop's pages (what Likely
+// intent reads); where visits come from and when each
 // last arrived (asked again every refresh_ms), with what the server middleware says about your site's server, beside how
 // AgentCake decides (the four layers and the lists' age, which are not settings, and the monthly update of the lists,
 // which is: lists_auto_update, with its last run and a warning once updates fail in a row); keeping data (as cake 0.3.4: keep
 // everything by default, a budget whose cleanup deletes the oldest replays of every kind of session, and the disk's
-// floor), beside the registration and deleting everything. Data: GET /api/settings and GET /api/register; each change is saved at once with POST /api/settings,
-// which answers the new state; "Delete all data" posts /api/delete after its Dialog.
-import { useEffect, useState } from "react"
-import { Code, Database, Fingerprint, Globe, HardDrive, Plug, Server, ShieldCheck, Trash2 } from "lucide-react"
+// floor), beside the registration and deleting everything. On the dashboard at a web address, "Your account" under your
+// website: the account's email address and Change password (the local page has no login, so no account). Data: GET
+// /api/settings and GET /api/register (and GET /api/login at a web address); each change is saved at once with POST
+// /api/settings, which answers the new state; "Delete all data" posts /api/delete after its Dialog; Change password
+// posts /api/password.
+import { useEffect, useState, type FormEvent } from "react"
+import { Code, Database, Fingerprint, Globe, HardDrive, Plug, Server, ShieldCheck, Store, Trash2 } from "lucide-react"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -18,17 +22,19 @@ import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Switch } from "@/components/ui/switch"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
+import { AccountCard, type AccountOutcome } from "@/components/cake/account-card"
 import { BudgetWarning, Columns, CopyBlock, DocumentLink, PageHeader, SettingRow, Status, StorageUse } from "@/components/cake/bits"
 import { Loaded } from "@/components/cake/page-state"
 import { LAYERS } from "@/components/cake/reasons"
 import { TimezonePicker, type ZoneChoice } from "@/components/cake/timezone-picker"
 import { api, asApiError, useApi } from "@/data/api"
 import { cleanupLeft, deletionFailure } from "@/data/deletion"
-import type { Connection, LayerId, Registration, Settings, SettingsUpdate } from "@/data/types"
+import type { Connection, LayerId, LoginState, Registration, Settings, SettingsUpdate } from "@/data/types"
 import { NO_VALUE, PERCENT, bytes, integer, mbToBytes, percent } from "@/lib/format"
 import { PRODUCT_NAME } from "@/lib/product"
 import { sessionCount } from "@/lib/counts"
 import { WORDS } from "@/lib/words"
+import { useLoginView } from "@/pages/login"
 import { useSetProjectDomain } from "@/pages/project"
 
 const CONNECTION: Record<Connection, { tone: "ok" | "warn" | "off"; label: string }> = {
@@ -48,13 +54,35 @@ const LAYER_WORDS: Record<LayerId, string> = {
 }
 
 export function SettingsPage() {
-  const data = useApi((signal) => Promise.all([api.settings(signal), api.registration(signal), api.timezones(signal)]), [])
+  // the dashboard at a web address, logged in (its "Log out" is there): the account too
+  const withAccount = useLoginView().logOut !== null
+  const data = useApi((signal) => Promise.all([api.settings(signal), api.registration(signal), api.timezones(signal),
+    withAccount ? api.loginState(signal) : Promise.resolve(null)]), [withAccount])
   return (
     <div className="flex flex-col gap-5">
       <PageHeader title="Settings" lead={`All settings and data are stored on the server or computer where ${PRODUCT_NAME} runs.`} />
-      <Loaded state={data} what="settings">{([s, r, t]) => <SettingsForm initial={s} registration={r} zones={t.zones} />}</Loaded>
+      <Loaded state={data} what="settings">{([s, r, t, login]) => <SettingsForm initial={s} registration={r} zones={t.zones} login={login} />}</Loaded>
     </div>
   )
+}
+
+/** Answers to Change password that mean "try later": the address waits, or logging in is closed; 0: no answer. */
+const WAITS = 429, CLOSED = 403, UNREACHED = 0
+/** The login has ended (api.ts brings the login page back). */
+const ENDED = 401
+
+/** "Your account": the email address of the login (GET /api/login) and Change password. */
+function YourAccount({ login }: { login: LoginState }) {
+  const [outcome, setOutcome] = useState<AccountOutcome>({ state: "ready" })
+  const change = (current: string, password: string) => {
+    setOutcome({ state: "sending" })
+    api.changePassword(current, password).then(() => setOutcome({ state: "done" }), (e: unknown) => {
+      const { status, message } = asApiError(e)
+      if (status === ENDED) return
+      setOutcome({ state: status === WAITS || status === CLOSED || status === UNREACHED ? "later" : "refused", message })
+    })
+  }
+  return <AccountCard email={login.email ?? ""} reset={login.reset} outcome={outcome} onChange={change} />
 }
 
 /** A CSS selector list this browser can read (an empty list is fine): what cake.js will be able to use. */
@@ -67,7 +95,7 @@ function readable(selectors: string) {
   }
 }
 
-function SettingsForm({ initial, registration, zones }: { initial: Settings; registration: Registration; zones: ZoneChoice[] }) {
+function SettingsForm({ initial, registration, zones, login }: { initial: Settings; registration: Registration; zones: ZoneChoice[]; login: LoginState | null }) {
   const [s, setS] = useState(initial)
   const [error, setError] = useState<string | null>(null)
   const [domain, setDomain] = useState(initial.site_domain)
@@ -91,28 +119,32 @@ function SettingsForm({ initial, registration, zones }: { initial: Settings; reg
   const selectorsOk = readable(hidden)
   const places = s.lists.city_database, updated = s.lists.last_update
   const command = <code key="command" className="font-mono wrap-anywhere">{s.lists.update_command}</code>
+  const website = (
+    <Card>
+      <CardHeader><CardTitle icon={Globe}>Your website</CardTitle></CardHeader>
+      <CardContent className="flex flex-col gap-3">
+        <Label htmlFor="site-domain">Your website's domain</Label>
+        <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); void save({ site_domain: domain }).then((saved) => { if (saved) { setDomain(saved.site_domain); setProjectDomain(saved.site_domain) } }) }}>
+          <Input id="site-domain" value={domain} placeholder="shop.example.com" onChange={(e) => setDomain(e.target.value)} aria-describedby="site-domain-about" />
+          <Button type="submit" variant="outline" disabled={domain === s.site_domain}>Save</Button>
+        </form>
+        <p id="site-domain-about" className="text-xs text-muted-foreground">Visits from other domains are stored but not included in dashboard metrics.</p>
+        <SettingRow title="Site key" desc="The public site key is included in each page's source code and sent with every visit." control={<code className="font-mono text-sm">{s.site_key ?? NO_VALUE}</code>} />
+        <p className="text-sm">{WORDS.scriptWhere}</p>
+        <CopyBlock text={s.script_tag} />
+        <Label htmlFor="time-zone">{WORDS.timeZone}</Label>
+        <TimezonePicker id="time-zone" zones={zones} value={s.timezone} onPick={(name) => void save({ timezone: name })}
+          follow={WORDS.followMachine(s.route === "server" ? "This server" : "This computer", s.timezone_machine.name, s.timezone_machine.short)} />
+        <p className="text-xs text-muted-foreground">{WORDS.timeZoneAbout}</p>
+      </CardContent>
+    </Card>
+  )
   return (
     <>
       {error && <Alert variant="destructive"><AlertDescription>{`Your change couldn't be saved. ${error}`}</AlertDescription></Alert>}
       <Columns ratio="1-1" equalHeight>
-        <Card>
-          <CardHeader><CardTitle icon={Globe}>Your website</CardTitle></CardHeader>
-          <CardContent className="flex flex-col gap-3">
-            <Label htmlFor="site-domain">Your website's domain</Label>
-            <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); void save({ site_domain: domain }).then((saved) => { if (saved) { setDomain(saved.site_domain); setProjectDomain(saved.site_domain) } }) }}>
-              <Input id="site-domain" value={domain} placeholder="shop.example.com" onChange={(e) => setDomain(e.target.value)} aria-describedby="site-domain-about" />
-              <Button type="submit" variant="outline" disabled={domain === s.site_domain}>Save</Button>
-            </form>
-            <p id="site-domain-about" className="text-xs text-muted-foreground">Visits from other domains are stored but not included in dashboard metrics.</p>
-            <SettingRow title="Site key" desc="The public site key is included in each page's source code and sent with every visit." control={<code className="font-mono text-sm">{s.site_key ?? NO_VALUE}</code>} />
-            <p className="text-sm">{WORDS.scriptWhere}</p>
-            <CopyBlock text={s.script_tag} />
-            <Label htmlFor="time-zone">{WORDS.timeZone}</Label>
-            <TimezonePicker id="time-zone" zones={zones} value={s.timezone} onPick={(name) => void save({ timezone: name })}
-              follow={WORDS.followMachine(s.route === "server" ? "This server" : "This computer", s.timezone_machine.name, s.timezone_machine.short)} />
-            <p className="text-xs text-muted-foreground">{WORDS.timeZoneAbout}</p>
-          </CardContent>
-        </Card>
+        {login ? <div className="flex flex-col gap-5">{website}<YourAccount login={login} /></div> : website}
+        <div className="flex flex-col gap-5">
         <Card>
           <CardHeader><CardTitle icon={Code}>Page script</CardTitle></CardHeader>
           <CardContent className="flex flex-col gap-3">
@@ -131,6 +163,8 @@ function SettingsForm({ initial, registration, zones }: { initial: Settings; reg
             </p>
           </CardContent>
         </Card>
+        <ShopCard s={s} save={save} />
+        </div>
       </Columns>
       <Columns ratio="1-1" equalHeight>
         <Card>
@@ -203,6 +237,41 @@ function SettingsForm({ initial, registration, zones }: { initial: Settings; reg
         </div>
       </Columns>
     </>
+  )
+}
+
+type ShopKey = keyof typeof WORDS.shop.fields
+const SHOP_KEYS = Object.keys(WORDS.shop.fields) as ShopKey[]
+const shopPaths = (s: Settings) => Object.fromEntries(SHOP_KEYS.map((key) => [key, s[key]])) as Record<ShopKey, string>
+
+/** The shop's pages by parts of their path (the settings shop_*_paths), which Likely intent reads. One Save sends the
+ *  paths that changed; a refusal shows above the cards, as every setting's does. */
+function ShopCard({ s, save }: { s: Settings; save: (update: SettingsUpdate) => Promise<Settings | null> }) {
+  const saved = shopPaths(s)
+  const [paths, setPaths] = useState(saved)
+  const changed = SHOP_KEYS.filter((key) => paths[key].trim() !== saved[key])
+  const submit = (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault()
+    void save(Object.fromEntries(changed.map((key) => [key, paths[key].trim()]))).then((now) => now && setPaths(shopPaths(now)))
+  }
+  return (
+    <Card className="flex-1">
+      <CardHeader><CardTitle icon={Store}>{WORDS.shop.title}</CardTitle></CardHeader>
+      <CardContent className="flex flex-col gap-3">
+        <p className="text-sm text-muted-foreground">{WORDS.shop.about}</p>
+        <form className="flex flex-col gap-3" onSubmit={submit}>
+          {SHOP_KEYS.map((key) => (
+            <div key={key} className="flex flex-col gap-2">
+              <Label htmlFor={key}>{WORDS.shop.fields[key].label}</Label>
+              <Input id={key} value={paths[key]} placeholder={WORDS.shop.fields[key].example} aria-describedby="shop-parts"
+                onChange={(e) => setPaths({ ...paths, [key]: e.target.value })} />
+            </div>
+          ))}
+          <div><Button type="submit" variant="outline" disabled={changed.length === 0}>Save</Button></div>
+        </form>
+        <p id="shop-parts" className="text-xs text-muted-foreground">{WORDS.shop.parts}</p>
+      </CardContent>
+    </Card>
   )
 }
 

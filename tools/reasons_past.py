@@ -29,7 +29,7 @@ COMMENT = ("Every wording a reason had before verdicts kept their facts (tools/r
 
 
 def _git(*args):
-    return subprocess.run(["git", *args], cwd=ROOT, check=True, capture_output=True, text=True).stdout
+    return subprocess.run(["git", *args], cwd=ROOT, check=True, capture_output=True, text=True, encoding="utf-8").stdout
 
 
 def _versions(path, until):

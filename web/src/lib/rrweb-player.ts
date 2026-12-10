@@ -12,15 +12,26 @@ const STYLES = "static/rrweb-player.css"
 export type Replayer = {
   play(offsetMs?: number): void
   pause(offsetMs?: number): void
-  getCurrentTime(): number
   setConfig(config: { speed?: number; mouseTail?: MouseTail }): void
-  on(event: "finish" | "resize" | "fullsnapshot-rebuilded", handler: () => void): void
-  /** Each event as the replayer casts it; casting its last one sets off "finish" 50 ms later (rrweb's cast function). */
-  on(event: "event-cast", handler: (event: ReplayEvent) => void): void
+  /** "finish": 50 ms after it casts its last event (plus, for a last MouseMove, how far before its timestamp its first
+   *  position was), the replayer stops and says so, unless events were added since (rrweb's cast function). "start":
+   *  it plays from a moment: play(), pause() at a moment, or by itself, a task after it paused as it built a page whose
+   *  <link> stylesheet still loads, from where its timer stood (its waitForStylesheetLoad). "load-stylesheet-start": it
+   *  built such a page and stopped its timer, which drops every other event due in that frame: it casts them as it next
+   *  plays or pauses at a moment, but for those of that page's own millisecond (it skips up to the last event it cast). */
+  on(event: "finish" | "start" | "resize" | "fullsnapshot-rebuilded" | "load-stylesheet-start", handler: () => void): void
   addEvent(event: ReplayEvent): void
+  /** Where it is, from its first event: the time its timer counted since it last played from a moment (only on its
+   *  frames, and not once it has nothing left to cast), plus that moment. */
+  getCurrentTime(): number
+  /** Its timer: the page's time it read for the last frame it drew in (or as it last started), and clear(), which stops
+   *  it and drops what it had left to cast. */
+  readonly timer: { readonly lastTimestamp: number; clear(): void }
   readonly wrapper: HTMLElement
+  /** The frame the recorded page is built in. */
+  readonly iframe: HTMLIFrameElement
 }
-/** The trail the cursor leaves; its colour comes from a token (replay-engine.ts reads it from the page). */
+/** The trail the cursor leaves; its colour comes from a token (replay-cursor.ts reads it from the page). */
 export type MouseTail = { strokeStyle: string }
 
 export type PlayerProps = {
@@ -33,6 +44,9 @@ export type PlayerProps = {
   speedOption: number[]
   speed: number
   mouseTail: MouseTail
+  /** rrweb's own option (the player hands its props on to rrweb): whether casting a recorded focus event focuses that
+   *  field in the frame, which takes the page's focus into the recorded page. */
+  triggerFocus: boolean
 }
 /** rrweb-player's Svelte component: the frame that scales the replay into width × height. */
 export type Player = {

@@ -9,7 +9,8 @@ over the sessions that count (visits.py) in the range (no range: every session):
     agents_seen             sessions per agent as the pages call it (label: the name, or what the evidence shows of
                             one no name fits: "Unnamed · Automated browser", "OpenAI", "Unnamed"; name null and its
                             category then; operator and form, the label's other parts), Agent sessions only; a
-                            session whose tabs had two agents counts for each, so the agents can add up to more
+                            session whose tabs had two agents counts for each, so the agents can add up to more; an
+                            agent judged before its list entry was renamed and since is one (agent_entries.agents)
     page_views              the range's page views as PostHog counts $pageview (web_time.py: each page load and each
                             new path within it, not a new query string alone), in every tab of a session; all of them,
                             and by the session's verdict; the sessions recorded before these were counted are filled
@@ -28,7 +29,7 @@ over the sessions that count (visits.py) in the range (no range: every session):
                             and what it waits for (visit_upgrade.progress); null otherwise
 """
 from agentcake import address_check, config, judging, timezone, visit_upgrade
-from agentcake.api import answers, coverage, periods, settings, visits, web
+from agentcake.api import agent_entries, answers, coverage, periods, settings, visits, web
 from agentcake.api.visits import AGENT_VERDICT, VERDICT
 
 ALL = "all"
@@ -45,20 +46,22 @@ def view(request):
     scope = everywhere.between(start)
     con = visits.connect()
     try:
-        latest_agent, _ = visits.page(con, scope.group(AGENT_VERDICT), numbers["latest_agent"], now, zone)
-        counts, views = visits.counts(con, scope), page_views(con, scope)
-        agent_earlier = None if before is None else visits.counts(con, everywhere.between(*before))[AGENT_VERDICT]
-        body = {"counts": counts,
-                "agent_earlier": agent_earlier,
-                "agents_seen": [{**visits.agent_fields(called), "sessions": n}
-                                for called, n in visits.agents(con, scope)],
-                "page_views": views,
-                "pages_per_session": pages_per_session(views, counts),
-                "latest_agent": latest_agent,
-                "storage": settings.disk(con, config.load_cfg()),
-                "coverage": coverage.coverage(),
-                "address_check": address_check.current(con),
-                "visit_upgrade": visit_upgrade.progress(con)}
+        web.fill(con, scope)  # first: it writes, and the reads are one snapshot, so that no session shows two ways
+        with visits.snapshot(con):
+            latest_agent, _ = visits.page(con, scope.group(AGENT_VERDICT), numbers["latest_agent"], now, zone)
+            counts, views = visits.counts(con, scope), _page_views(con, scope)
+            agent_earlier = None if before is None else visits.counts(con, everywhere.between(*before))[AGENT_VERDICT]
+            body = {"counts": counts,
+                    "agent_earlier": agent_earlier,
+                    "agents_seen": [{**visits.agent_fields(called), "sessions": n}
+                                    for called, n in agent_entries.agents(con, scope)],
+                    "page_views": views,
+                    "pages_per_session": pages_per_session(views, counts),
+                    "latest_agent": latest_agent,
+                    "storage": settings.disk(con, config.load_cfg()),
+                    "coverage": coverage.coverage(),
+                    "address_check": address_check.current(con),
+                    "visit_upgrade": visit_upgrade.progress(con)}
     finally:
         con.close()
     return answers.ok(body)
@@ -69,6 +72,11 @@ def page_views(con, scope):
     web_paths: each page load and each new path), in all and by their session's verdict; sessions recorded before page
     views were counted by path are filled in first, as /api/web does (web.fill)."""
     web.fill(con, scope)
+    return _page_views(con, scope)
+
+
+def _page_views(con, scope):
+    """page_views(), filled in already."""
     counted = dict.fromkeys((ALL,) + visits.VERDICTS, 0)
     for verdict, views in con.execute(f"SELECT {VERDICT}, SUM(p.views) FROM {visits.SESSIONS} {visits.TABS} JOIN "
                                       f"web_paths p ON p.session_id = ps.id WHERE {scope.sql()} GROUP BY 1",

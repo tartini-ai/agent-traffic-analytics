@@ -146,7 +146,7 @@ def adds_key_id_unasked():
     """Whether the openssl command adds an Authority Key Identifier to a certificate it signs unless the extensions
     say 'authorityKeyIdentifier = none': OpenSSL 3 does; OpenSSL 1.1.1 and LibreSSL add none they are not asked for,
     and refuse 'none'."""
-    found = subprocess.run(("openssl", "version"), check=True, capture_output=True, text=True,
+    found = subprocess.run(("openssl", "version"), check=True, capture_output=True, text=True, encoding="utf-8",
                            timeout=OPENSSL_TIMEOUT_S)
     name, version = found.stdout.split()[:2]  # "OpenSSL 3.6.4 25 Aug 2026", "LibreSSL 3.3.6"
     return name == "OpenSSL" and int(version.split(".")[0]) >= OPENSSL_3

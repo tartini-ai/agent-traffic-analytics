@@ -10,11 +10,11 @@ interactions. judging.py keeps the span with each verdict.
 import json
 import os
 import sys
-import tempfile
 import unittest
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, HERE)
+import cake_home  # noqa: E402
 from agentcake import activity, config, judging, store, streams  # noqa: E402
 
 T0 = 1_794_520_000_000
@@ -56,7 +56,7 @@ class Span(unittest.TestCase):
 
 class KeptWithTheVerdict(unittest.TestCase):
     def setUp(self):
-        os.environ["CAKE_HOME"] = tempfile.mkdtemp(prefix="cake-test-")
+        cake_home.scratch(self.addCleanup)
         os.environ.pop("CAKE_PORT", None)
         config.save_user(site_key="ck_activity", disk_min_free_mb=0)
         self.con = store.db()

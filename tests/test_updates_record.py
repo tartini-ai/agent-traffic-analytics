@@ -151,7 +151,7 @@ class Switch(ScratchHome):
         self.assertEqual(record["parts"], {updates.LISTS: updates.UPDATED, updates.PLACES: updates.UPDATED})
 
 
-@unittest.skipIf(os.geteuid() == 0, "root may write any file")
+@unittest.skipIf(hasattr(os, "geteuid") and os.geteuid() == 0, "root may write any file")  # Windows has no geteuid
 class LockOfAnotherUser(ScratchHome):
     """root running `agentcake lists update` on the data folder leaves a lock file only root may write. Opening it to
     write raised PermissionError before an update of AgentCake's own user started: it never ran and recorded nothing,

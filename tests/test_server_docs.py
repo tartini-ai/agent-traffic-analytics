@@ -343,7 +343,7 @@ class SubdomainRouteMatchesServerMd(unittest.TestCase):
         mounts_of_caddy = mounts(self.services["caddy"])
         source = os.path.normpath(os.path.join(os.path.dirname(COMPOSE_FILE), mounts_of_caddy["/etc/caddy/Caddyfile"]))
         self.assertEqual(source, CADDYFILE)
-        self.assertIn(f"`{os.path.relpath(CADDYFILE, ROOT)}`", self.server_md)
+        self.assertIn(f"`{os.path.relpath(CADDYFILE, ROOT).replace(os.sep, '/')}`", self.server_md)
         self.assertIn(mounts_of_caddy["/data"], self.volumes)
 
     def test_server_md_names_only_services_of_the_compose_file(self):

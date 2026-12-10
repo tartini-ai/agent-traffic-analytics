@@ -36,12 +36,13 @@ from agentcake.site_origin import OTHER
 RULES = load("data/cakejs.json")["script"]["session"]
 BROWSER, COLLECTOR = "browser", "collector"  # visits.joined_by: named by the uploads' bs, or joined by the visitor id
 # A tab session as the rules read it: when its activity began and ended (on the browser's clock: its first and last
-# activity, else its first and last record), its visit so far, the server's start and end, and its verdict and
-# whether it counts (visit_verdict.py).
-Tab = namedtuple("Tab", "id start end visit start_ms end_ms cls counts")
+# activity, else its first and last record), its visit so far, the server's start and end, and its verdict (its class
+# and whether a human's run is in it) and whether it counts (visit_verdict.py). Joining reads only the times.
+Tab = namedtuple("Tab", "id start end visit start_ms end_ms cls counts human_run", defaults=(False,))
 TABS = ("SELECT w.session_id, COALESCE(w.active_from, w.first_t), "
         "COALESCE(w.active_last, w.last_t, w.active_from, w.first_t), w.visit_id, s.start_ms, s.end_ms, "
-        "s.verdict_class, s.verdict, s.is_test, s.origin FROM session_web w JOIN sessions s ON s.id = w.session_id")
+        "s.verdict_class, s.verdict, s.verdict_detail, s.is_test, s.origin FROM session_web w JOIN sessions s ON "
+        "s.id = w.session_id")
 Visit = namedtuple("Visit", "id joined_by visitor active_from active_last")
 
 
@@ -196,7 +197,7 @@ def _write(con, visit_id, joined_by, visitor, group, created_ms):
                 "verdict_class=excluded.verdict_class",
                 (visit_id, joined_by, visitor, _least(tab.start_ms for tab in group),
                  _most(tab.end_ms for tab in group), min(starts, default=None), max(ends, default=None),
-                 visit_verdict.merge(tab.cls for tab in group if tab.counts), created_ms))
+                 visit_verdict.merge((tab.cls, tab.human_run) for tab in group if tab.counts), created_ms))
     con.executemany("UPDATE session_web SET visit_id=? WHERE session_id=?",
                     [(visit_id, tab.id) for tab in group if tab.visit != visit_id])
 
@@ -221,9 +222,9 @@ def _tab(con, session_id):
 
 
 def _read(row):
-    session_id, start, end, visit, start_ms, end_ms, cls, old, is_test, origin = row
-    return Tab(session_id, start, end, visit, start_ms, end_ms, visit_verdict.tab_class(cls, old),
-               visit_verdict.counts(is_test, origin))
+    session_id, start, end, visit, start_ms, end_ms, cls, old, detail, is_test, origin = row
+    found, human_run = visit_verdict.tab_verdict(cls, old, detail)
+    return Tab(session_id, start, end, visit, start_ms, end_ms, found, visit_verdict.counts(is_test, origin), human_run)
 
 
 def _visit(con, visit_id):

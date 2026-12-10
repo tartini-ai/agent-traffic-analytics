@@ -1,6 +1,7 @@
-"""When a session's soft environment traces count (rule 4 of verdict.py): a soft trace needs company.
+"""Which of a session's soft environment traces count (rule 4 of verdict.py): a soft trace needs company.
 
-    counts(soft, hard, says_agent, settings) -> bool
+    counted(soft, hard, says_agent, settings) -> [the soft hits that count], in the order of soft
+    weighed(soft, hard, says_agent, settings) -> (counted(), [the soft hits only seen]), each in the order of soft
 
 soft: the session's soft hits; hard: its hard hits (automation and spoofing that overrule, and the other hard traces);
 says_agent: the behaviour model judged an agent and no assistive tool made that doubtful; settings: verdict.json.
@@ -17,21 +18,33 @@ are the rules for a browser that draws in software or reports only the Chromium 
 without a GPU running a Linux distribution's Chromium holds them at once, and DevTools adds the DevTools-protocol leak.
 A family's hits never take company away from the other rules, so adding one can only add an Agent where a trace of
 another kind stood beside it, and a session with no family hit is judged exactly as before.
+
+Each kind counts as a whole or not at all, on its own terms: the rules outside every family together, each family's
+together. So one kind can count while another beside it does not: two rules outside every family back each other,
+while a family whose collisions leave both of them has no company in them. Only the hits that count are evidence;
+whether any counts is what 0.6.4's yes or no was. Beside evidence that counts (a hard hit, or a soft hit that counts)
+a soft hit that does not was only seen: verdict.py lists it in no side's tone. Where nothing counts, none was only
+seen: the soft hits lean to an agent (the environment layer is unsure). A listed Bot's class is its list's, and
+verdict.py weighs none of its traces: its reasons are as in 0.6.4.
 """
 
 
-def counts(soft, hard, says_agent, settings):
-    """Whether the soft hits count (see the module docstring)."""
+def counted(soft, hard, says_agent, settings):
+    """The soft hits that count (see the module docstring), in the order of soft."""
     hits = list(soft) + list(hard)
-    others = [found for found in hits if not found.family]
-    if any(not found.family for found in soft) and (len({found.rule for found in others}) > 1 or says_agent):
-        return True
+    others = {found.rule for found in hits if not found.family}
+    lone_ones_count = says_agent or len(others) > 1  # the rules outside every family, together
     families = settings["families"]
-    for family in {found.family for found in soft if found.family}:
-        own = [found for found in soft if found.family == family]
-        if says_agent or any(_backs(families, family, own, found) for found in hits if found.family != family):
-            return True
-    return False
+    backed = {family for family in {found.family for found in soft if found.family}
+              if says_agent or any(_backs(families, family, [mine for mine in soft if mine.family == family], found)
+                                   for found in hits if found.family != family)}
+    return [found for found in soft if (found.family in backed if found.family else lone_ones_count)]
+
+
+def weighed(soft, hard, says_agent, settings):
+    """(the soft hits that count, those only seen), each in the order of soft (see the module docstring)."""
+    counting = counted(soft, hard, says_agent, settings)
+    return counting, ([found for found in soft if found not in counting] if hard or counting else [])
 
 
 def _backs(families, family, own, found):

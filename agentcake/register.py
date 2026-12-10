@@ -11,6 +11,8 @@ name and company to PostHog by itself (posthog/urls.py setup_admin, with a key w
                                 (data/registration.json), and where to write to have a registration deleted
     payload(body)               the text of a POST body when it is a registration in the one form the page writes it
                                 in; else Invalid, naming what is wrong (an entry of data/api.en.json "errors")
+    email_ok(email) -> bool     whether an email address passes the check payload makes (the dashboard's account's
+                                address, at a web address, is held to it too: api/login.py, dashboard_command.py)
     send(body, url, timeout_s)  one POST of body to url, no redirect followed; NotSent saying why when it could not be
                                 sent or the receiver did not accept it
     kept(con) / keep(con, body, now_ms)    what this data folder sent and when, kept in its database
@@ -70,13 +72,17 @@ def payload(body):
     return text
 
 
+def email_ok(email):
+    r = rules()
+    return isinstance(email, str) and len(email) <= r["email_max_chars"] and bool(re.fullmatch(r["email_pattern"], email))
+
+
 def _check(fields):
     r = rules()
     for key in fields:
         if key not in FIELDS:
             raise Invalid("register_unknown_field", field=key)
-    email = fields.get("email")
-    if not isinstance(email, str) or len(email) > r["email_max_chars"] or not re.fullmatch(r["email_pattern"], email):
+    if not email_ok(fields.get("email")):
         raise Invalid("register_bad_email")
     if "company" in fields:
         company = fields["company"]

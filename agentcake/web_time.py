@@ -27,7 +27,8 @@ session (only then are its stored records read).
     fill(con, session_id, records, rows, url)   a session recorded before this: records, its stored (stream,
                                            record, page view) triples, oldest first; rows, batch_rows(); url, its
                                            landing address
-    page_history(con, session_id, url, start) -> [(time, path)]: the timed history of a tab with counted views
+    page_history(con, session_id, url, start, skip_missing=False) -> [(time, path)]: the timed history of a tab
+                                           with counted views; skip_missing, what can be read (streams.readable_events)
     active(first_t, last_t, hidden_ms, hidden_since) -> (active_ms, total_ms) or None without a time
     session_active(con, tabs, skip_missing=False) -> (active_ms, total_ms) or None: a session's over its tabs, each
                                            tab (session_id, first_t, last_t, hidden_ms, hidden_since): the union of the
@@ -40,9 +41,12 @@ session (only then are its stored records read).
 
 session_active, visible_spans and page_history only read: the database through the connection they are given, and the
 chunk files under the data folder (paths.home(), CAKE_HOME), as streams.read_events reads every replay; they write
-nothing and open no connection of their own (no store.db()). To count a database in another folder (agentcake session-counts --db),
-point CAKE_HOME at that folder while it reads, as evaluation/store.py does; with skip_missing, a chunk whose file is
-not there (a copy of the database alone) is left out, so its changes are not followed (streams.read_events).
+nothing and open no connection of their own (no store.db()). To count a database in another folder (agentcake
+session-counts --db), point CAKE_HOME at that folder while it reads, as evaluation/store.py does; with skip_missing, a
+chunk whose file is not there (a copy of the database alone) is left out, so its changes are not followed
+(streams.readable_events), and a chunk that fails its checks ends what visible_spans follows there. A chunk in a codec
+this Python cannot read is left out too, and session_active counts such a tab's own active time instead of following
+it.
 """
 import json
 from collections import Counter, namedtuple
@@ -99,16 +103,18 @@ def batch_rows(con, session_id):
                        (session_id,)).fetchall()
 
 
-def page_history(con, session_id, url, start):
-    """Page loads and SPA path changes, oldest first. Older batches can supply paths without a page or path signal."""
+def page_history(con, session_id, url, start, skip_missing=False):
+    """Page loads and SPA path changes, oldest first. Older batches can supply paths without a page or path signal.
+    skip_missing reads what can be read (streams.readable_events): a funnel answers for a copy of the database too."""
     signals = []
-    for t, _, text, page in streams.read_events(con, session_id, [SIGNALS], with_page=True):
+    read = streams.readable_events if skip_missing else streams.read_events
+    for t, _, text, page in read(con, session_id, [SIGNALS], with_page=True):
         if MARKS[PAGE] in text or MARKS[PATH] in text:
-            record = json.loads(text)
-            if record.get("ty") in (PAGE, PATH):
+            record = streams.stored_record(text)
+            if isinstance(record, dict) and record.get("ty") in (PAGE, PATH):
                 signals.append((t, record, page))
     if _has_paths(signals):
-        rows = batch_rows(con, session_id) if any(not r.get("p") for _, r, _ in signals) else []
+        rows = batch_rows(con, session_id) if any(_own_path(r) is None for _, r, _ in signals) else []
         return _signal_views(signals, rows, url)
     opened = {page: t for t, record, page in signals if record.get("ty") == PAGE}
     return sorted(_batch_views(batch_rows(con, session_id), opened), key=lambda view: view[0]) or [(start, _path(url))]
@@ -149,7 +155,12 @@ TabTime = namedtuple("TabTime", "session_id first_t last_t hidden_ms hidden_sinc
 def session_active(con, tabs, skip_missing=False):
     """(active_ms, total_ms) of a session over its tabs (see the module docstring); None without a time. A session of
     one tab is active() of it; tabs whose times never overlap are read no further, since the union of what they showed
-    is then the sum of their active times; otherwise each tab's stretches are followed again (visible_spans)."""
+    is then the sum of their active times; otherwise each tab's stretches are followed again (visible_spans).
+    skip_missing reads what can be read (streams.readable_events). A tab whose stretches this Python cannot read then
+    (its signals or raw input in a codec it cannot read: streams.unreadable) counts as the smaller of two bounds, each
+    at least what it adds: its stored active time beside the union of the others' (too much where it was shown with
+    another, as an agent's tabs all are), and its whole time as shown, in the union (too much where it was hidden);
+    at most the session's whole time."""
     listed = [TabTime(*tab) for tab in tabs]
     if len(listed) == 1:
         one = listed[0]
@@ -162,8 +173,14 @@ def session_active(con, tabs, skip_missing=False):
     if all(before.last_t <= after.first_t for before, after in zip(timed, timed[1:])):
         shown = sum(active(tab.first_t, tab.last_t, tab.hidden_ms, tab.hidden_since)[0] for tab in timed)
     else:
-        shown = union_ms([span for tab in timed
-                          for span in visible_spans(con, tab.session_id, tab.first_t, tab.last_t, skip_missing)])
+        spans, whole, apart = [], [], 0
+        for tab in timed:
+            if skip_missing and any(streams.unreadable(con, tab.session_id, name) for name in (SIGNALS, RAW)):
+                apart += active(tab.first_t, tab.last_t, tab.hidden_ms, tab.hidden_since)[0]
+                whole.append((tab.first_t, tab.last_t))
+            else:
+                spans += visible_spans(con, tab.session_id, tab.first_t, tab.last_t, skip_missing)
+        shown = min(union_ms(spans) + apart, union_ms(spans + whole), total)
     return max(0, shown), max(0, total)
 
 
@@ -173,8 +190,9 @@ def visible_spans(con, session_id, first_t, last_t, skip_missing=False):
     hidden until last_t). Their lengths add up to active()'s active time of the same session."""
     if first_t is None or last_t is None:
         return []
-    kept = _changes((stream, text, page) for _, stream, text, page in
-                    streams.read_events(con, session_id, [SIGNALS, RAW], with_page=True, skip_missing=skip_missing))
+    read = streams.readable_events if skip_missing else streams.read_events
+    events = read(con, session_id, [SIGNALS, RAW], with_page=True)
+    kept = _changes((stream, text, page) for _, stream, text, page in events)
     hidden, since, _ = _hidden(kept, None, None)
     if since is not None:
         hidden.append((since, last_t))
@@ -207,8 +225,13 @@ def _add_views(con, session_id, counted):
 
 def _path_of(record, url):
     """The path of a page view: its record's own (a path record's, a page record's), else its address's."""
+    return _own_path(record) or _path(url)
+
+
+def _own_path(record):
+    """A record's own path: its p when that is text and not empty (an upload's p may be anything), else None."""
     path = record.get("p")
-    return path if isinstance(path, str) and path else _path(url)
+    return path if isinstance(path, str) and path else None
 
 
 def _path(url):
@@ -227,8 +250,8 @@ def _changes(items):
     found = []
     for stream, text, page in items:
         if MARKS[VISIBILITY] in text or MARKS[PAGE] in text:
-            record = json.loads(text)
-            if _is_change(stream, record):
+            record = streams.stored_record(text)
+            if isinstance(record, dict) and _is_change(stream, record):
                 found.append((*_visibility(record), page))
     return _in_order(found)
 

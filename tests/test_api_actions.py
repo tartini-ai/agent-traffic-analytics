@@ -7,12 +7,14 @@ Sessions are written into a scratch CAKE_HOME as collect leaves them (cake.js's 
 and typing on one field are one action, keys with no typing on a target another; a wheel and the scrolling it causes
 are one scroll; a scroll the page made by itself is none, nor a touch of its own; a double click is its two clicks.
 """
+import json
 import os
 import sys
 import unittest
 from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from api_client import contract_problems  # noqa: E402
 from test_api_pages import Recorded, SITE, T0, page  # noqa: E402
 from agentcake import streams  # noqa: E402
 from agentcake.api import actions, session  # noqa: E402
@@ -147,6 +149,49 @@ class ReplayFallbackAndSignals(Recorded):
         listed = self.client.get("/api/sessions", range="all")
         self.assertEqual(listed.status, 200, listed.body)
 
+    def test_a_meta_event_whose_href_is_not_text_names_no_address(self):
+        """A client other than cake.js can send a 0.3.x replay whose Meta event's href is a list, a number or an object
+        (the collector keeps any event with a time): it is taken as no href, as a page record's path of another shape
+        is none (pages.signals). The session list, the overview and the session page answer, the click listed."""
+        hrefs = {"no-href": None, "list-href": [SITE + "/pricing"], "number-href": 5, "object-href": {"a": 1}}
+        for sid, href in hrefs.items():
+            meta = {"href": href} if href is not None else {}
+            rrweb = [{"type": 4, "timestamp": T0, "data": meta},
+                     {"type": 3, "timestamp": T0 + 1_000, "data": {"source": 2, "type": 2, "id": 7, "x": 5, "y": 5}}]
+            streams.append(self.con, sid, "rrweb", [(e["timestamp"], e) for e in rrweb], T0 + 3_000)
+            self.record(sid, "agent", last_ms=T0 + 3_000)
+        for path, contract in (("/api/sessions", "sessions"), ("/api/overview", "overview")):
+            answer = self.client.get(path, range="all")
+            self.assertEqual((answer.status, contract_problems(answer.body, contract)), (200, []), path)
+        rows = self.client.get("/api/sessions", range="all").body["results"]
+        listed = {row["id"]: (row["pages"], row["share"]) for row in rows}
+        expected = [(0, "Open /"), (1_000, "Click")]
+        for sid in hrefs:
+            with self.subTest(sid):
+                self.assertEqual([(a["at_ms"], a["what"]) for a in self.detail(sid)["actions"]], expected)
+                self.assertEqual(listed[sid], listed["no-href"])
+
+    def test_an_event_json_cannot_read_here_is_left_out(self):
+        """A replay event nested deeper than this Python's json reads (3.11 reads about 1,000 levels; a newer Python
+        that stored it reads more) is left out: the session list answers, with the session's other actions."""
+        rrweb = [{"type": 4, "timestamp": T0, "data": {"href": SITE + "/"}},
+                 {"type": 3, "timestamp": T0 + 1_000, "data": {"source": 2, "type": 2, "id": 7, "x": 5, "y": 5}},
+                 {"type": 3, "timestamp": T0 + 2_000, "data": {"source": 2, "type": 2, "id": 8, "x": 6, "y": 6}}]
+        streams.append(self.con, "deep", "rrweb", [(e["timestamp"], e) for e in rrweb], T0 + 3_000)
+        self.record("deep", "agent", last_ms=T0 + 3_000)
+        unread, loads = json.dumps(rrweb[2], separators=(",", ":")), json.loads
+
+        def shallow(text, *args, **keywords):
+            if text == unread:
+                raise RecursionError("maximum recursion depth exceeded while decoding a JSON array")
+            return loads(text, *args, **keywords)
+
+        with mock.patch.object(json, "loads", side_effect=shallow):
+            listed = self.client.get("/api/sessions", range="all")
+            shown = self.detail("deep")
+        self.assertEqual((listed.status, contract_problems(listed.body, "sessions")), (200, []))
+        self.assertEqual([(a["at_ms"], a["what"]) for a in shown["actions"]], [(0, "Open /"), (1_000, "Click")])
+
     def test_env_stream_is_read_once_per_tab_session(self):
         signals = [(T0, {"t": T0, "ty": "page", "n": 1, "p": "/"}, PV),
                    (T0 + 1_000, {"t": T0 + 1_000, "ty": "path", "p": "/pricing"}, PV)]
@@ -163,6 +208,25 @@ class ReplayFallbackAndSignals(Recorded):
         self.assertEqual(env_reads(lambda: session.seen(self.con, "once", own, T0, 2_000, 2_000)), 1)
         self.assertEqual(env_reads(lambda: self.client.get("/api/sessions", range="all")), 1)
         self.assertEqual(env_reads(lambda: actions.taken(self.con, "once", "human", None, [])), 1)
+
+
+class TheAgentsShare(unittest.TestCase):
+    """The agent's share is its own actions' alone: an action moved between the person and unsure never moves it (a
+    keypress outside a Human + agent tab's runs is unsure, the person's when the tab is a Human), and a half rounds down
+    (Codex's review of owner list B4: 13% for the agent's one action of eight)."""
+
+    @staticmethod
+    def found(human, agent, unsure):
+        whos = ["human"] * human + ["agent"] * agent + ["unsure"] * unsure
+        return [actions.Action(T0 + t, "click", "#b", None, who) for t, who in enumerate(whos)]
+
+    def test_one_action_of_eight_is_twelve_percent_whoever_took_the_rest(self):
+        self.assertEqual(actions.share(self.found(3, 1, 4)), {"human": 38, "agent": 12, "unsure": 50})
+        self.assertEqual(actions.share(self.found(4, 1, 3)), {"human": 50, "agent": 12, "unsure": 38})
+
+    def test_a_page_opened_is_no_action(self):
+        opened = actions.Action(T0, actions.OPEN, None, None, "agent")
+        self.assertEqual(actions.share([opened] + self.found(1, 0, 0)), {"human": 100, "agent": 0, "unsure": 0})
 
 
 if __name__ == "__main__":

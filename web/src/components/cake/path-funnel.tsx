@@ -77,7 +77,7 @@ const COHORTS = [
   { label: VERDICTS.human.label, count: (step: FunnelStep) => step.human, secondary: false },
 ]
 
-export function FunnelResults({ report: { steps } }: { report: FunnelReport }) {
+export function FunnelResults({ report: { steps, unreadable } }: { report: FunnelReport }) {
   const first = steps[0], last = steps[steps.length - 1]
   if (!first || total(first) === 0) return <CardEmpty text={W.none} />
   return (
@@ -110,6 +110,7 @@ export function FunnelResults({ report: { steps } }: { report: FunnelReport }) {
         </TableBody>
       </Table>
       <TableNote>{W.denominator}</TableNote>
+      {unreadable > 0 && <TableNote>{W.unreadable(integer(unreadable))}</TableNote>}
     </div>
   )
 }

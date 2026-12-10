@@ -18,6 +18,10 @@
       "agent": 74,
       "unsure": 0
     },
+    "intent": {
+      "key": "shopping",
+      "label": "Shopping"
+    },
     "tabs": [
       {
         "tab": 1,
@@ -979,5 +983,18 @@
       "end_ms": 96400
     }
   ],
-  "verdict_tab": "7f3a-c1"
+  "verdict_tab": "7f3a-c1",
+  "intent": {
+    "key": "shopping",
+    "label": "Shopping",
+    "reasons": [
+      {
+        "text": "The agent opened the cart (/demo/cart)."
+      },
+      {
+        "text": "The agent reached checkout (/demo/checkout). Didn't open the order page."
+      }
+    ],
+    "guessed": false
+  }
 }

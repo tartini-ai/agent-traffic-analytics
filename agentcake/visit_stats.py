@@ -28,7 +28,8 @@ prints as JSON, one per tab and across tabs:
 It prints no id, address, place, path or name: counts only. While it reads, CAKE_HOME is the database's folder, so
 that the replay chunks a session's active time is read from (web_time.visible_spans) are that folder's, as are the
 settings (the timezone). A chunk that is not there is left out: a copy of the database alone, such as the one in
-backups/, counts the same, but the active time of a session whose tabs were shown at once can differ.
+backups/, counts the same, but the active time of a session whose tabs were shown at once can differ. So is a chunk
+this Python cannot read (zstd, which an AgentCake before 0.6.5 wrote, on a Python without compression.zstd).
 
     counts(con, now_ms, zone) -> {range: {"one_per_tab": block, "across_tabs": block}}
     main(path) -> exit code
@@ -36,7 +37,6 @@ backups/, counts the same, but the active time of a session whose tabs were show
 import contextlib
 import json
 import os
-import pathlib
 import sqlite3
 from collections import Counter
 
@@ -58,8 +58,8 @@ ACTIVE, SPAN = 0, 1  # what web_time.session_active gives: the active time, then
 HOME_VARIABLE = "CAKE_HOME"  # protocol: the variable paths.home() reads
 # One row per tab session, counting or not (each joins tabs as the collector joins them; `counts` says which count).
 # The browser session id is read only where the database has the column (0.6.2).
-TAB_ROWS = ("SELECT s.id, s.start_ms, s.verdict_class, s.verdict, s.is_test, s.origin, w.visitor, w.person, "
-            "{named} AS named, COALESCE(w.active_from, w.first_t), "
+TAB_ROWS = ("SELECT s.id, s.start_ms, s.verdict_class, s.verdict, s.verdict_detail, s.is_test, s.origin, w.visitor, "
+            "w.person, {named} AS named, COALESCE(w.active_from, w.first_t), "
             "COALESCE(w.active_last, w.last_t, w.active_from, w.first_t), w.first_t, w.last_t, w.hidden_ms, "
             "w.hidden_since, (SELECT COALESCE(SUM(p.views), 0) FROM web_paths p WHERE p.session_id = s.id) "
             "FROM sessions s LEFT JOIN session_web w ON w.session_id = s.id")
@@ -104,7 +104,7 @@ def connect_readonly(path):
     wal = path + WAL_SUFFIX
     written = (os.path.exists(wal) and os.path.getsize(wal)) or daemon.running_here()
     mode = READ_ONLY if written else READ_ONLY + IMMUTABLE
-    return sqlite3.connect(f"{pathlib.Path(os.path.abspath(path)).as_uri()}?{mode}", uri=True)
+    return sqlite3.connect(paths.sqlite_uri(os.path.abspath(path), mode), uri=True)
 
 
 def counts(con, now_ms, zone):
@@ -126,12 +126,13 @@ def _tabs(con):
     hashes = web.first_hashes(con)  # the dashboard's own rule
     tabs = []
     for row in con.execute(TAB_ROWS.format(named=named)):
-        (session_id, start_ms, cls, old, is_test, origin, visitor, person, named_by, start, end, first_t, last_t,
-         hidden_ms, hidden_since, views) = row
-        found = visit_verdict.tab_class(cls, old)
+        (session_id, start_ms, cls, old, detail, is_test, origin, visitor, person, named_by, start, end, first_t,
+         last_t, hidden_ms, hidden_since, views) = row
+        found, human_run = visit_verdict.tab_verdict(cls, old, detail)
         person = person or hashes.get(visitor)
-        tabs.append({"id": session_id, "start_ms": start_ms, "cls": found, "visitor": visitor, "named": named_by,
-                     "counts": visit_verdict.counts(is_test, origin) and visit_verdict.merge([found]) != EXCLUDED,
+        taking_part = visit_verdict.counts(is_test, origin) and visit_verdict.merge([(found, human_run)]) != EXCLUDED
+        tabs.append({"id": session_id, "start_ms": start_ms, "cls": found, "human_run": human_run, "visitor": visitor,
+                     "named": named_by, "counts": taking_part,
                      "counted_as": ("person", person) if person else ("visitor", visitor) if visitor else None,
                      "start": start, "end": end, "times": web_time.TabTime(session_id, first_t, last_t, hidden_ms,
                                                                            hidden_since), "views": views})
@@ -156,7 +157,7 @@ def _across_tabs(tabs):
                                                  True) for tab in group])
         units += [[rows[tab.id] for tab in joined_tabs] for joined_tabs in joined]
     return [{"tabs": [tab for tab in unit if tab["counts"]], "start_ms": min(tab["start_ms"] for tab in unit),
-             "cls": visit_verdict.merge(tab["cls"] for tab in unit if tab["counts"])}
+             "cls": visit_verdict.merge((tab["cls"], tab["human_run"]) for tab in unit if tab["counts"])}
             for unit in units if any(tab["counts"] for tab in unit)]
 
 

@@ -3,8 +3,10 @@
     python3 -I -m unittest discover -s tests -p test_api_onboarding.py -v      (from the AgentCake folder)
 
 The answer fits the contract. The sentence for a coding agent comes in English and Chinese, with this
-installation's launcher and ~ for the home folder (the same words `agentcake sentence` prints in Chinese); the
-commands hold placeholders only; the example sessions are made up and say so, and nothing about them is stored.
+installation's launcher and ~ for the home folder (the same words `agentcake sentence` prints in Chinese); on Windows,
+where PowerShell passes a ~ on to a program unexpanded, the sentence and the commands name it $env:USERPROFILE, and
+the sentence downloads with curl.exe (Windows PowerShell 5.1's curl is Invoke-WebRequest); the commands hold
+placeholders only; the example sessions are made up and say so, and nothing about them is stored.
 `recorded` counts the sessions the lists show at any time (a self-check, a prefetch or a copy of the site elsewhere is
 not one), and of them the website's own: a session an earlier AgentCake's demo shop recorded is listed but doesn't say
 the website is connected, so the home page keeps showing how to connect it until the website's first session.
@@ -12,11 +14,12 @@ the website is connected, so the home page keeps showing how to connect it until
 import json
 import os
 import sys
-import tempfile
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import windows_stand_in  # noqa: E402
 from api_client import Client, contract_problems  # noqa: E402
+import cake_home  # noqa: E402
 from agentcake import config, paths  # noqa: E402
 from agentcake.api import visits  # noqa: E402
 from agentcake.wording import product, text  # noqa: E402
@@ -27,7 +30,7 @@ A_YEAR_MS = 365 * 24 * 3_600_000
 
 class Setup(unittest.TestCase):
     def setUp(self):
-        os.environ["CAKE_HOME"] = tempfile.mkdtemp(prefix="cake-test-")
+        cake_home.scratch(self.addCleanup)
         os.environ.pop("CAKE_PORT", None)
         config.save_user(site_key="ck_onboarding", disk_min_free_mb=0)
         answer = Client().get("/api/setup")
@@ -38,10 +41,18 @@ class Setup(unittest.TestCase):
         self.assertEqual(contract_problems(self.body, "setup"), [])
 
     def test_the_sentence_in_english_with_this_launcher(self):
-        launcher = paths.tilde(paths.launcher())
+        launcher = paths.page_launcher()  # test_paths runs such a command in sh
         self.assertIn(f"`{launcher}`", self.body["sentence"])
         self.assertNotIn(os.path.expanduser("~") + os.sep, self.body["sentence"])
-        self.assertEqual(self.body["sentence"], paths.tilde(text("site_sentence", launcher=paths.launcher())))
+        self.assertEqual(self.body["sentence"], text("site_sentence", launcher=launcher))
+
+    def test_on_windows_the_sentence_and_the_commands_name_the_home_folder_the_way_powershell_expands_it(self):
+        with windows_stand_in.windows():
+            body = Client().get("/api/setup").body
+        self.assertIn(f"`{windows_stand_in.PAGE_LAUNCHER}`", body["sentence"])
+        self.assertIn(" with curl.exe or the GitHub CLI.", body["sentence"])
+        self.assertIn(f"{windows_stand_in.PAGE_LAUNCHER} doctor", body["terminal"].splitlines())
+        self.assertNotIn("Jane Doe", json.dumps(body))
 
     def test_there_is_no_demo_shop_to_try(self):
         """A fresh AgentCake connects its owner's website; it has no demo shop and no task for it."""

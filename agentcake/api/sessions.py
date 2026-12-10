@@ -1,4 +1,4 @@
-"""GET /api/sessions?verdict=&turns=&evidence=&agent=&range=&dimension=&key=&path=&cursor=: the session list,
+"""GET /api/sessions?verdict=&turns=&evidence=&agent=&intent=&range=&dimension=&key=&path=&cursor=: the session list,
 one page at a time (the session list page draws it).
 
 First the sessions with data newer than their verdict are judged (judging.catch_up); then, newest first, the sessions
@@ -15,15 +15,18 @@ dimension and key keep the sessions of one row of the dashboard's Sources, Devic
 (web_dimensions.py; dimension without key: the sessions with no value; key sent empty: the empty value, a referring
 domain's visits without a referrer), as PostHog's web analytics opens the recordings of a row. path keeps the Agent
 and Human sessions that viewed an exact path in any counted tab, as the dashboard's Paths table does. Every count is
-under these filters too. visit_upgrade is the overview's (visit_upgrade.progress): after an upgrade from a version
+under these filters too. intent keeps the sessions whose kept likely intent is that one (visit_intent.py: a
+session whose intent is not computed yet is in none, and its row's intent is null); it narrows every count and the
+agent names, and intent_counts says how many sessions have each intent under every other filter. visit_upgrade is the
+overview's (visit_upgrade.progress): after an upgrade from a version
 before 0.6.2, while some tab sessions are not joined across tabs yet, each is a row of its own here until then.
 """
 import base64
 import binascii
 from http import HTTPStatus
 
-from agentcake import config, judging, timezone, visit_upgrade
-from agentcake.api import answers, periods, visits, web, web_dimensions
+from agentcake import config, intent, judging, timezone, visit_upgrade
+from agentcake.api import agent_entries, answers, periods, visits, web, web_dimensions
 
 CURSOR_SEPARATOR = ":"
 BASE64_BLOCK = 4  # protocol: base64 text comes in blocks of 4 characters
@@ -35,6 +38,7 @@ def view(request):
     turns = answers.choice(request, "turns", visits.TURNS)
     evidence = answers.choice(request, "evidence", visits.EVIDENCE)
     agent = answers.text_param(request, "agent")
+    likely = answers.choice(request, "intent", intent.keys())
     range_key = answers.choice(request, "range", periods.range_keys())
     dimension = answers.choice(request, "dimension", tuple(web_dimensions.EXPRESSIONS))
     path = answers.text_param(request, "path")
@@ -49,12 +53,14 @@ def view(request):
             scope = web.visiting(scope, path)
         if dimension:
             scope = web_dimensions.where(scope, dimension, answers.given_param(request, "key"))
-        listed = scope.agent(agent)
-        rows = listed.group(verdict).group(turns).group(evidence)
+        listed = scope.intent(likely).agent(agent)
+        unpicked = scope.agent(agent).group(verdict).group(turns).group(evidence)  # every filter but the intent
+        rows = unpicked.intent(likely)
         with visits.snapshot(con):
             results, keys = visits.page(con, rows.before(after) if after else rows, size + 1, now, zone)
             body = {"counts": visits.counts(con, listed), "total": visits.total(con, rows),
-                    "agent_names": _names(visits.agents(con, scope)), "results": results[:size],
+                    "agent_names": _names(agent_entries.agents(con, scope.intent(likely))), "results": results[:size],
+                    "intent_counts": visits.intent_counts(con, unpicked),
                     "next": cursor(keys[size - 1]) if len(results) > size else None, "page_size": size,
                     "visit_upgrade": visit_upgrade.progress(con)}
     finally:

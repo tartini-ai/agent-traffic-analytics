@@ -4,7 +4,7 @@
 import { useEffect, useState, type DependencyList } from "react"
 import { PRODUCT_NAME } from "@/lib/product"
 import type { SessionDeletion } from "./session-types"
-import type { DateRange, FunnelReport, Overview, OverviewQuery, Registration, ReplayChunk, SessionDetail, SessionsPage, SessionsQuery, Settings, SettingsUpdate, Setup, Timezones, WebAnalytics, WebQuery } from "./types"
+import type { DateRange, FunnelReport, LoginPayload, LoginState, Overview, OverviewQuery, PasswordPayload, Registration, ReplayChunk, SessionDetail, SessionsPage, SessionsQuery, Settings, SettingsUpdate, Setup, SignupPayload, Timezones, WebAnalytics, WebQuery } from "./types"
 
 /** Relative to the page, like the built assets (vite base "./"), so the pages work under any path. */
 const BASE = "api/"
@@ -22,6 +22,25 @@ export class ApiError extends Error {
   }
 }
 
+/** The answer to a request that needs a login it doesn't have, on the dashboard at a web address (web/README.md). */
+const NEEDS_LOGIN = 401
+/** The login's own address, whose 401 is an incorrect password. */
+const LOGIN = "login"
+let loginLost: ((said: string) => void) | null = null
+/** The logins this page has made: a request sent before the latest one has nothing to say about it. */
+let logins = 0
+
+/** Who is told, with what the server said, when any other request sent since the latest login is answered 401 (the
+ *  login ended, or there was none): the login gate (pages/login.tsx), which then shows the login page. null: nobody. */
+export function onLoginLost(listener: ((said: string) => void) | null) {
+  loginLost = listener
+}
+
+/** For the login gate, once a login succeeded: a 401 to a request sent before it is about the login before. */
+export function loggedIn() {
+  logins += 1
+}
+
 /** "?a=1&b=2" from the parameters that are set; one set to "" goes as "key=" (a table row's empty key: no referrer). */
 function query(params: Record<string, string | undefined>) {
   const q = new URLSearchParams(Object.entries(params).filter((p): p is [string, string] => p[1] !== undefined))
@@ -30,6 +49,7 @@ function query(params: Record<string, string | undefined>) {
 }
 
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const sentIn = logins
   let response: Response
   try {
     response = await fetch(BASE + path, { ...init, headers: { Accept: "application/json", ...init.headers } })
@@ -37,19 +57,31 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
     if (init.signal?.aborted) throw error
     throw new ApiError(UNREACHABLE, 0)
   }
+  // the login gate hears of it before the request's own caller, so a page never shows this error in the login's place
+  const ended = response.status === NEEDS_LOGIN && path !== LOGIN && sentIn === logins
   const text = await response.text()
   let body: unknown
   try {
     body = JSON.parse(text)
   } catch {
-    throw new ApiError(`${PRODUCT_NAME} returned an unexpected response (HTTP status ${response.status}). Try again.`, response.status)
+    throw told(ended, new ApiError(`${PRODUCT_NAME} returned an unexpected response (HTTP status ${response.status}). Try again.`, response.status))
   }
   if (!response.ok) {
     const said = typeof body === "object" && body !== null && "error" in body && typeof body.error === "string" ? body.error : null
-    throw new ApiError(said ?? `${PRODUCT_NAME} returned HTTP status ${response.status}. Try again.`, response.status)
+    throw told(ended, new ApiError(said ?? `${PRODUCT_NAME} returned HTTP status ${response.status}. Try again.`, response.status))
   }
   return body as T
 }
+
+/** The error a request ends with, the login gate told of it first when it says the login ended. */
+function told(ended: boolean, error: ApiError) {
+  if (ended) loginLost?.(error.message)
+  return error
+}
+
+/** A POST of JSON: body is the text sent. */
+const post = <T>(path: string, body: string) =>
+  request<T>(path, { method: "POST", headers: { "Content-Type": "application/json" }, body })
 
 /** One function per endpoint; web/README.md and ./types.ts describe them. */
 export const api = {
@@ -66,20 +98,26 @@ export const api = {
   replayChunk: (id: string, chunk: number, signal?: AbortSignal, tab?: string) =>
     request<ReplayChunk>(`session/${encodeURIComponent(id)}/replay${query({ chunk: String(chunk), tab })}`, { signal }),
   settings: (signal?: AbortSignal) => request<Settings>("settings", { signal }),
-  saveSettings: (update: SettingsUpdate) =>
-    request<Settings>("settings", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(update) }),
+  saveSettings: (update: SettingsUpdate) => post<Settings>("settings", JSON.stringify(update)),
   setup: (signal?: AbortSignal) => request<Setup>("setup", { signal }),
   timezones: (signal?: AbortSignal) => request<Timezones>("timezones", { signal }),
   /** "Delete all data" on the settings page, after its Dialog: every session and its replay (POST /api/delete). */
-  deleteEverything: () =>
-    request<SessionDeletion>("delete", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ all: true }) }),
+  deleteEverything: () => post<SessionDeletion>("delete", JSON.stringify({ all: true })),
   /** Deletes exactly the visit named by the displayed session ID, every tab and its replay, and no later visit of a tab. */
-  deleteSession: (id: string) =>
-    request<SessionDeletion>("delete", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ visit: id }) }),
+  deleteSession: (id: string) => post<SessionDeletion>("delete", JSON.stringify({ visit: id })),
   registration: (signal?: AbortSignal) => request<Registration>("register", { signal }),
   /** The press of "Register and continue": body is the very text "View registration data" showed (src/lib/registration.ts). */
-  register: (body: string) =>
-    request<Registration>("register", { method: "POST", headers: { "Content-Type": "application/json" }, body }),
+  register: (body: string) => post<Registration>("register", body),
+  /** Whether this browser has a login to the dashboard at a web address; 404 on the local page, which has none. */
+  loginState: (signal?: AbortSignal) => request<LoginState>(LOGIN, { signal }),
+  /** The login page's button: the email address and the password as typed. */
+  logIn: (email: string, password: string) => post<LoginState>(LOGIN, JSON.stringify({ email, password } satisfies LoginPayload)),
+  /** The top bar's "Log out": this browser's login ends. */
+  logOut: () => post<LoginState>("logout", JSON.stringify({})),
+  /** The account, while none is set up: the email address and the password as typed; a login once it is set up. */
+  signUp: (email: string, password: string) => post<LoginState>("signup", JSON.stringify({ email, password } satisfies SignupPayload)),
+  /** Settings' "Change password": this browser stays logged in, every other one is logged out. */
+  changePassword: (current: string, password: string) => post<LoginState>("password", JSON.stringify({ current, password } satisfies PasswordPayload)),
 }
 
 type LoadState<T> = { status: "loading" } | { status: "failed"; error: ApiError } | { status: "ready"; data: T }

@@ -15,11 +15,11 @@ import json
 import math
 import os
 import sys
-import tempfile
 import unittest
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, HERE)
+import cake_home  # noqa: E402
 from agentcake import collect, config, judging, store  # noqa: E402
 from agentcake.responses import Request  # noqa: E402
 
@@ -120,7 +120,7 @@ def first(records, kind):
 
 class Malformed(unittest.TestCase):
     def setUp(self):
-        os.environ["CAKE_HOME"] = tempfile.mkdtemp(prefix="cake-test-")
+        cake_home.scratch(self.addCleanup)
         os.environ.pop("CAKE_PORT", None)
         config.save_user(site_key=KEY, disk_min_free_mb=0)
         self.con = store.db()

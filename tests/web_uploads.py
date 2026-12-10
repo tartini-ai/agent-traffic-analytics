@@ -9,11 +9,11 @@ import http.client
 import json
 import os
 import sys
-import tempfile
 import unittest
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, HERE)
+import cake_home  # noqa: E402
 from agentcake import collect, config, store  # noqa: E402
 from agentcake.responses import Request  # noqa: E402
 
@@ -54,7 +54,7 @@ class WebCase(unittest.TestCase):
     settings = {}
 
     def setUp(self):
-        os.environ["CAKE_HOME"] = tempfile.mkdtemp(prefix="cake-web-test-")
+        cake_home.scratch(self.addCleanup, prefix="cake-web-test-")
         os.environ.pop("CAKE_PORT", None)
         config.save_user(site_key=KEY, disk_min_free_mb=0, **self.settings)
         self.con = store.db()

@@ -55,6 +55,13 @@ test("the secret can come from c.env, as Cloudflare Workers bindings hand it ove
   assert.equal(none.headers.get("server-timing"), null, "and without one anywhere, nothing is sent")
 })
 
+test("a line break after the secret in a Workers binding is not part of it", async () => {
+  const { secret, ...rest } = options
+  const env = { [defaults.secret_env]: `${secret}\r\n` }
+  const { response } = await run(cakeHono(rest), fetchRequest("/"), { env })
+  assert.equal((await verifyToken(SECRET, tokenOf(response), { nowMs: NOW })).result, "ok")
+})
+
 test("noStore makes HTML private and unstored, and leaves every other type alone", async () => {
   const cake = cakeHono({ ...options, noStore: true })
   const { response } = await run(cake, fetchRequest("/"))

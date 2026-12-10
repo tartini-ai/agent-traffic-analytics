@@ -2,21 +2,28 @@
 // registered, every page shows the registration card first. The demo shop (/demo), collecting visits, the command line
 // and doctor are not these pages and never ask. Data: GET /api/register; the card's button is the only thing that
 // posts it. A registration that can't be sent lets the owner in for as long as this page stays open, and the card asks
-// again the next time the dashboard is opened: nothing is retried, and nothing is kept in the browser.
+// again the next time the dashboard is opened: nothing is retried, and nothing is kept in the browser. On the dashboard
+// at a web address, the sign-up that set up its account asked for the registration in the same form
+// (pages/login.tsx): in that page the card doesn't ask again.
 import { useState, type ReactNode } from "react"
 import { RegisterCard, type RegisterOutcome } from "@/components/cake/register-card"
 import { Loaded } from "@/components/cake/page-state"
 import { api, asApiError, useApi } from "@/data/api"
 import type { Registration } from "@/data/types"
 import { PRODUCT_NAME } from "@/lib/product"
+import { useLoginView } from "@/pages/login"
 
 /** The answers to a press that mean "fix what you typed", and "already registered, or another press is on its way". */
 const BAD_REQUEST = 400, CONFLICT = 409
 
 export function RegistrationGate({ children }: { children: ReactNode }) {
-  const registration = useApi((signal) => api.registration(signal), [])
+  // asked only once the login gate is open (pages/login.tsx); its loading note is on screen from the start, so the
+  // page keeps one loading note however long the gate's first answer takes
+  const { open, registrationAsked } = useLoginView()
+  const asks = open && !registrationAsked
+  const registration = useApi((signal) => (asks ? api.registration(signal) : new Promise<never>(() => undefined)), [asks])
   const [through, setThrough] = useState(false)
-  if (through) return <>{children}</>
+  if (through || registrationAsked) return <>{children}</>
   return (
     <Loaded state={registration} what={PRODUCT_NAME}>
       {(r) => (r.registered ? <>{children}</> : <RegisterStep rules={r} onThrough={() => setThrough(true)} />)}

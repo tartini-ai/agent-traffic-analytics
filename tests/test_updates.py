@@ -19,9 +19,7 @@ import io
 import json
 import os
 import random
-import shutil
 import sys
-import tempfile
 import threading
 import unittest
 import urllib.request
@@ -31,6 +29,7 @@ from urllib.parse import urlsplit
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
 sys.path.insert(0, HERE)
+import cake_home  # noqa: E402
 import geo_fixtures  # noqa: E402
 from receiver import OutsideGuard  # noqa: E402
 from test_lists_build import fetcher, recipe, world  # noqa: E402
@@ -88,11 +87,7 @@ class ScratchHome(unittest.TestCase):
     """A CAKE_HOME of its own, the lists read again for it, and the small world's recipe in place of sources.json."""
 
     def setUp(self):
-        self.home = tempfile.mkdtemp(prefix="cake-test-")
-        self.addCleanup(shutil.rmtree, self.home, True)
-        environment = mock.patch.dict(os.environ, {"CAKE_HOME": self.home})
-        environment.start()
-        self.addCleanup(environment.stop)
+        self.home = cake_home.scratch(self.addCleanup)
         lists.reload()
         self.addCleanup(lists.reload)
         self.sources = recipe()
@@ -112,9 +107,9 @@ class ScratchHome(unittest.TestCase):
 class Setting(unittest.TestCase):
     def test_automatic_updates_are_on_by_default_on_a_computer_and_on_a_server(self):
         self.assertIs(config.DEFAULTS[updates.SETTING], True)
-        with mock.patch.dict(os.environ, {"CAKE_HOME": tempfile.mkdtemp(prefix="cake-test-")}):
-            config.save_user(**SERVER)
-            self.assertIs(config.load_cfg()[updates.SETTING], True)
+        cake_home.scratch(self.addCleanup)
+        config.save_user(**SERVER)
+        self.assertIs(config.load_cfg()[updates.SETTING], True)
 
     def test_the_lists_are_updated_before_they_pass_their_age_limit(self):
         self.assertLessEqual(AUTO["every_days"], lists.update_settings()["max_age_days"])
@@ -221,7 +216,12 @@ class Run(ScratchHome):
         self.assertIsNone(updates.status(self.cfg())["last"])
 
     def test_a_check_hands_the_child_only_the_parts_that_are_due(self):
-        geo_fixtures.install(geoip.user_folder())  # November's, downloaded at geo_fixtures.NOW
+        # The database is the month before the run that finds it current, downloaded the day the release's lists were
+        # built: the times follow the bundled lists, so a refresh of them doesn't move the run into a later month,
+        # where that database is no longer the newest one out.
+        found = BUNDLED_BUILT + EVERY - 5 * DAY
+        geo_fixtures.install(geoip.user_folder(), month=(found.date().replace(day=1) - DAY).strftime("%Y-%m"),
+                             now=BUNDLED_BUILT)
         c, handed = self.cfg(**SERVER), []
 
         def child(parts):  # stands in for child_command(): notes the parts, and a process that does nothing
@@ -229,7 +229,7 @@ class Run(ScratchHome):
             return [sys.executable, "-I", "-c", "pass"]
 
         self.assertIsNone(updates.check(c, BUNDLED_BUILT + DAY, child))  # the release's lists, a new database
-        updates.run(updates.AUTO, c, BUNDLED_BUILT + EVERY - 5 * DAY, [updates.PLACES],
+        updates.run(updates.AUTO, c, found, [updates.PLACES],
                     self.fetchers(places_fetch=not_published))  # found current five days before the lists are due
         self.assertIsNone(updates.check(c, BUNDLED_BUILT + EVERY, child))
         self.assertEqual(handed, [[updates.LISTS]])
@@ -286,8 +286,8 @@ class Serve(unittest.TestCase):
 
     def test_serve_starts_the_checks_and_ends_them_when_it_stops(self):
         checks, upkeep = threading.Event(), threading.Event()
-        with mock.patch.dict(os.environ, {"CAKE_HOME": tempfile.mkdtemp(prefix="cake-test-")}), \
-                mock.patch.object(server, "make_listeners", return_value=(self.Listener(), None)), \
+        cake_home.scratch(self.addCleanup)
+        with mock.patch.object(server, "make_listeners", return_value=(self.Listener(), None)), \
                 mock.patch.object(server, "stop_on_signals"), \
                 mock.patch.object(server.maintenance, "start", return_value=upkeep), \
                 mock.patch.object(updates, "start", return_value=checks) as started, \

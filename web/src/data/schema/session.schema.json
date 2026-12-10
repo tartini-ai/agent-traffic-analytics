@@ -5,7 +5,8 @@
   "description": "GET /api/session/<id> : one session with its timeline, pages, reasons, actions, replay chunks and server half; 404 with an error body when there is no such session.",
   "type": "object",
   "additionalProperties": false,
-  "required": ["session", "title", "summary", "percent", "timeline", "pages", "layers", "actions", "replay", "server"],
+  "required": ["session", "title", "summary", "percent", "timeline", "pages", "layers", "actions", "replay", "server",
+    "intent"],
   "properties": {
     "session": { "$ref": "common.schema.json#/$defs/SessionSummary" },
     "title": { "$ref": "common.schema.json#/$defs/Text" },
@@ -46,9 +47,22 @@
     "tabs": { "description": "Set only on a session of more than one tab session, and so are follow and verdict_tab: each tab session in the order it opened.", "type": "array", "minItems": 2, "items": { "$ref": "#/$defs/SessionTab" } },
     "follow": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/FollowStretch" } },
     "verdict_tab": { "$ref": "common.schema.json#/$defs/Text" },
-    "named_tab": { "description": "Set only when the address named one of the session's tab sessions rather than the session.", "$ref": "common.schema.json#/$defs/Text" }
+    "named_tab": { "description": "Set only when the address named one of the session's tab sessions rather than the session.", "$ref": "common.schema.json#/$defs/Text" },
+    "intent": { "$ref": "#/$defs/Intent" }
   },
   "$defs": {
+    "Intent": {
+      "description": "The session's likely intent over all its tabs, the reasons for it, and whether a page type it rests on was guessed from common addresses; when it cannot be found, the one kept, as the list shows it (null: none).",
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "required": ["key", "label", "reasons", "guessed"],
+      "properties": {
+        "key": { "$ref": "common.schema.json#/$defs/IntentKey" },
+        "label": { "$ref": "common.schema.json#/$defs/Text" },
+        "reasons": { "type": "array", "minItems": 1, "items": { "type": "object", "additionalProperties": false, "required": ["text"], "properties": { "text": { "$ref": "common.schema.json#/$defs/Text" } } } },
+        "guessed": { "type": "boolean" }
+      }
+    },
     "TabNumber": { "description": "Which tab: 1 for the first one opened. Set only in a session of more than one tab session.", "type": "integer", "minimum": 1 },
     "Chunks": {
       "type": "array",
@@ -62,7 +76,7 @@
         }
       }
     },
-    "Missing": { "enum": ["freed", "dropped", "none", null] },
+    "Missing": { "enum": ["freed", "unreadable", "no_lzma", "dropped", "none", null] },
     "SessionTab": {
       "type": "object",
       "additionalProperties": false,

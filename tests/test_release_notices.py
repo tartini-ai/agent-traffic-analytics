@@ -11,6 +11,7 @@ import json
 import os
 import unittest
 
+import release_platforms  # noqa: F401  (on Windows it skips this module: no release is built there)
 from release_trees import make_tree, settings, write
 
 from tools.releasing import notices

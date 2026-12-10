@@ -1,10 +1,10 @@
 {
   "counts": { "all": 151, "human": 81, "agent": 48, "bot": 22, "agent_only": 38, "human_agent": 10, "thin": 10 },
   "total": 151,
-  "agent_names": ["Claude in Chrome", "Muse · Cloud browser", "ChatGPT", "Grok Bot", "Codex in-app browser"],
+  "agent_names": ["Claude in Chrome", "Muse · Cloud browser", "ChatGPT · Cloud browser", "Grok Bot", "Codex in-app browser"],
   "results": [
     { "id": "7f3a-c1", "verdict": "agent", "evidence": null, "agent_turns": "human_agent", "agent": "Claude in Chrome", "agent_label": "Claude in Chrome", "agent_category": null, "agent_operator": null, "agent_form": null, "certainty": "likely", "when": "Today 09:12", "duration_ms": 96400, "pages": 4,
-      "share": { "human": 52, "agent": 43, "unsure": 5 },
+      "share": { "human": 52, "agent": 43, "unsure": 5 }, "intent": { "key": "shopping", "label": "Shopping" },
       "segments": [
         { "who": "human", "start_ms": 0, "end_ms": 38560 },
         { "who": "agent", "start_ms": 38560, "end_ms": 80012 },
@@ -12,21 +12,21 @@
         { "who": "human", "start_ms": 83868, "end_ms": 96400 }
       ] },
     { "id": "a91e-07", "verdict": "agent", "evidence": null, "agent_turns": "agent_only", "agent": "Muse", "agent_label": "Muse · Cloud browser", "agent_category": null, "agent_operator": null, "agent_form": "cloud_browser", "certainty": "likely", "when": "Today 08:57", "duration_ms": 125000, "pages": 6,
-      "share": { "human": 0, "agent": 96, "unsure": 4 } },
+      "share": { "human": 0, "agent": 96, "unsure": 4 }, "intent": { "key": "shopping", "label": "Shopping" } },
     { "id": "c2d0-5b", "verdict": "bot", "evidence": null, "agent_turns": null, "agent": "Datadog", "agent_label": "Datadog", "agent_category": null, "agent_operator": null, "agent_form": null, "certainty": "likely", "when": "Today 08:50", "duration_ms": 1000, "pages": 1,
-      "share": { "human": 0, "agent": 0, "unsure": 0 } },
+      "share": { "human": 0, "agent": 0, "unsure": 0 }, "intent": { "key": "quick_visit", "label": "Quick visit" } },
     { "id": "e4b8-22", "verdict": "human", "evidence": null, "agent_turns": null, "agent": null, "agent_label": null, "agent_category": null, "agent_operator": null, "agent_form": null, "certainty": null, "when": "Today 08:41", "duration_ms": 258000, "pages": 7,
-      "share": { "human": 97, "agent": 0, "unsure": 3 } },
+      "share": { "human": 97, "agent": 0, "unsure": 3 }, "intent": { "key": "browsing", "label": "Browsing" } },
     { "id": "19fc-90", "verdict": "agent", "evidence": null, "agent_turns": "agent_only", "agent": null, "agent_label": "Unnamed · Automated browser", "agent_category": "automated", "agent_operator": null, "agent_form": "automated", "certainty": null, "when": "Today 08:35", "duration_ms": 13000, "pages": 3,
-      "share": { "human": 0, "agent": 100, "unsure": 0 } },
+      "share": { "human": 0, "agent": 100, "unsure": 0 }, "intent": { "key": "comparing", "label": "Comparing products" } },
     { "id": "5a7d-3e", "verdict": "human", "evidence": "thin", "agent_turns": null, "agent": null, "agent_label": null, "agent_category": null, "agent_operator": null, "agent_form": null, "certainty": null, "when": "Today 08:20", "duration_ms": 22000, "pages": 1,
-      "share": { "human": 31, "agent": 22, "unsure": 47 } },
+      "share": { "human": 31, "agent": 22, "unsure": 47 }, "intent": { "key": "browsing", "label": "Browsing" } },
     { "id": "b06c-41", "verdict": "agent", "evidence": null, "agent_turns": "agent_only", "agent": "Grok Bot", "agent_label": "Grok Bot", "agent_category": null, "agent_operator": null, "agent_form": null, "certainty": "likely", "when": "Yesterday 22:04", "duration_ms": 220000, "pages": 9,
-      "share": { "human": 0, "agent": 91, "unsure": 9 } },
+      "share": { "human": 0, "agent": 91, "unsure": 9 }, "intent": { "key": "comparing", "label": "Comparing products" } },
     { "id": "d3e1-8a", "verdict": "bot", "evidence": null, "agent_turns": null, "agent": "Googlebot", "agent_label": "Googlebot", "agent_category": null, "agent_operator": null, "agent_form": null, "certainty": "verified", "when": "Yesterday 21:15", "duration_ms": 3000, "pages": 1,
-      "share": { "human": 0, "agent": 0, "unsure": 0 } },
-    { "id": "f8a2-6d", "verdict": "agent", "evidence": null, "agent_turns": "human_agent", "agent": "ChatGPT", "agent_label": "ChatGPT", "agent_category": null, "agent_operator": null, "agent_form": null, "certainty": "verified", "when": "Yesterday 19:30", "duration_ms": 302000, "pages": 8,
-      "share": { "human": 38, "agent": 58, "unsure": 4 },
+      "share": { "human": 0, "agent": 0, "unsure": 0 }, "intent": { "key": "collecting", "label": "Collecting content" } },
+    { "id": "f8a2-6d", "verdict": "agent", "evidence": null, "agent_turns": "human_agent", "agent": "ChatGPT", "agent_label": "ChatGPT · Cloud browser", "agent_category": null, "agent_operator": null, "agent_form": "cloud_browser", "certainty": "verified", "when": "Yesterday 19:30", "duration_ms": 302000, "pages": 8,
+      "share": { "human": 38, "agent": 58, "unsure": 4 }, "intent": { "key": "comparing", "label": "Comparing products" },
       "segments": [
         { "who": "agent", "start_ms": 0, "end_ms": 90600 },
         { "who": "human", "start_ms": 90600, "end_ms": 157040 },
@@ -35,13 +35,13 @@
         { "who": "human", "start_ms": 253680, "end_ms": 302000 }
       ] },
     { "id": "2b9e-c4", "verdict": "human", "evidence": null, "agent_turns": null, "agent": null, "agent_label": null, "agent_category": null, "agent_operator": null, "agent_form": null, "certainty": null, "when": "Yesterday 18:11", "duration_ms": 167000, "pages": 5,
-      "share": { "human": 95, "agent": 0, "unsure": 5 } },
+      "share": { "human": 95, "agent": 0, "unsure": 5 }, "intent": { "key": "shopping", "label": "Shopping" } },
     { "id": "6e0f-13", "verdict": "agent", "evidence": null, "agent_turns": "agent_only", "agent": "Codex in-app browser", "agent_label": "Codex in-app browser", "agent_category": null, "agent_operator": null, "agent_form": null, "certainty": "likely", "when": "Yesterday 16:45", "duration_ms": 48000, "pages": 4,
-      "share": { "human": 0, "agent": 94, "unsure": 6 } },
+      "share": { "human": 0, "agent": 94, "unsure": 6 }, "intent": { "key": "shopping", "label": "Shopping" } },
     { "id": "90d4-7b", "verdict": "human", "evidence": null, "agent_turns": null, "agent": null, "agent_label": null, "agent_category": null, "agent_operator": null, "agent_form": null, "certainty": null, "when": "Yesterday 15:02", "duration_ms": 70000, "pages": 2,
-      "share": { "human": 100, "agent": 0, "unsure": 0 } },
+      "share": { "human": 100, "agent": 0, "unsure": 0 }, "intent": { "key": "login", "label": "Login" } },
     { "id": "4c2d-71", "verdict": "agent", "evidence": null, "agent_turns": "human_agent", "agent": "Claude in Chrome", "agent_label": "Claude in Chrome", "agent_category": null, "agent_operator": null, "agent_form": null, "certainty": "likely", "when": "Yesterday 14:40", "duration_ms": 96400, "pages": 8,
-      "share": { "human": 26, "agent": 74, "unsure": 0 },
+      "share": { "human": 26, "agent": 74, "unsure": 0 }, "intent": { "key": "shopping", "label": "Shopping" },
       "tabs": [
         { "tab": 1, "start_ms": 0, "end_ms": 96400, "segments": [
           { "who": "human", "start_ms": 0, "end_ms": 38560 },
@@ -56,6 +56,7 @@
       ],
       "agents": [{ "name": "Claude in Chrome", "label": "Claude in Chrome", "category": null, "operator": null, "form": null, "certainty": "likely" }, { "name": "Codex in-app browser", "label": "Codex in-app browser", "category": null, "operator": null, "form": null, "certainty": "likely" }] }
   ],
+  "intent_counts": { "shopping": 29, "quick_visit": 13, "collecting": 19, "comparing": 13, "login": 8, "browsing": 69 },
   "next": "sample-page-2",
   "page_size": 20,
   "visit_upgrade": null

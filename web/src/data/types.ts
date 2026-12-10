@@ -11,13 +11,13 @@
 // - Text meant for the page (titles, reasons, the coverage table) comes in English, ready to show.
 // - Any status other than 2xx carries an ApiErrorBody.
 
+import type { AddressCheck } from "./health-types"
+import type { WebDimension } from "./web-types"
+
 // ---------------------------------------------------------------- shared
 
 /** Who acted in a session, one verdict each (DESIGN.md §3.1): a session cake can't tell counts as human, with
  *  evidence "thin" (its reasons say why). */
-import type { AddressCheck } from "./health-types"
-import type { WebDimension } from "./web-types"
-
 export type Verdict = "human" | "agent" | "bot"
 /** A Human session cake couldn't tell (too few actions, a phone or tablet it can't confirm, evidence too weak or
  *  pointing both ways). */
@@ -82,11 +82,18 @@ export type SessionSummary = {
   /** Set only when its tabs name more than one agent: every agent that acted, one per label, named ones first in the
    *  order of their tabs (agent, agent_label, agent_category and certainty are the first's). */
   agents?: AgentName[]
+  /** Its kept likely intent and what the pages call it (agentcake/visit_intent.py), null while it is not computed yet;
+   *  the home page's made-up example sessions (agentcake/data/example.json) have none. */
+  intent?: IntentName | null
 }
 
 /** One tab session of a session on its list row: its tab, when its recording runs and who acted when, on the session's
  *  clock. */
 export type TabTrack = { tab: number; start_ms: number; end_ms: number; segments: Segment[] }
+/** A session's likely intent (agentcake/data/intent.json): the first of these whose rule holds. */
+export type IntentKey = "shopping" | "quick_visit" | "collecting" | "comparing" | "login" | "browsing"
+/** A kept likely intent and what the pages call it. */
+export type IntentName = { key: IntentKey; label: string }
 /** An agent: its name (null: no name fits), what the pages call it, its kind without a name, the label's other parts
  *  (operator, form) and how sure the name is. */
 export type AgentName = {
@@ -115,10 +122,7 @@ export type SessionCounts = Record<SessionGroup, number>
 export type OverviewQuery = { range?: DateRange }
 /** Sessions per agent as the pages call it (label), Human + agent sessions included; name null and its category for
  *  the agents no product name fits; bots never appear here. */
-export type AgentCount = {
-  name: string | null; label: string; category: AgentCategory | null; operator: string | null; form: AgentForm | null
-  sessions: number
-}
+export type AgentCount = Omit<AgentName, "certainty"> & { sessions: number }
 /** Page views divided by sessions: of all sessions and of each verdict's; null for a group with no session in the range. */
 export type PagesPerSession = { all: number | null; human: number | null; agent: number | null; bot: number | null }
 
@@ -176,19 +180,20 @@ export type Storage = {
   disk: Disk; replays_stopped: ReplaysStopped
 }
 
-// ---------------------------------------------------------------- GET /api/sessions?verdict=&turns=&evidence=&agent=&range=&dimension=&key=&path=&cursor=
+// ---------------------------------------------------------------- GET /api/sessions?verdict=&turns=&evidence=&agent=&intent=&range=&dimension=&key=&path=&cursor=
 
 /** verdict: one verdict; turns: an Agent session's split (keeps only Agent sessions); evidence: thin keeps the Human
  *  sessions cake couldn't tell; agent: a label from agent_names (a product's name picks all its forms); dimension + key:
  *  the sessions of one row of the dashboard's Sources, Devices or Geography tables (dimension without key: those without
  *  a value);
- *  path: an exact stored pathname from Paths, over Agent and Human sessions; cursor: `next` of the page before. */
+ *  path: an exact stored pathname from Paths, over Agent and Human sessions; intent: one kept likely intent (a session
+ *  whose intent isn't computed yet has none); cursor: `next` of the page before. */
 export type SessionsQuery = {
   verdict?: Verdict; turns?: AgentTurns; evidence?: Evidence; agent?: string; range?: DateRange; dimension?: WebDimension; key?: string
-  path?: string; cursor?: string
+  path?: string; cursor?: string; intent?: IntentKey
 }
 export type SessionsPage = {
-  /** Counts under agent, range, dimension and path, whatever the verdict and turns filters. */
+  /** Counts under agent, intent, range, dimension and path, whatever the verdict and turns filters. */
   counts: SessionCounts
   /** How many sessions every filter keeps. */
   total: number
@@ -203,11 +208,13 @@ export type SessionsPage = {
   page_size: number
   /** The overview's visit_upgrade: while it is under way, each tab session not joined yet is a row of its own. */
   visit_upgrade: VisitUpgrade | null
+  /** How many sessions have each kept likely intent, under every filter but intent. */
+  intent_counts: Record<IntentKey, number>
 }
 
 // ---------------------------------------------------------------- GET /api/session/<id> and its replay (./session-types.ts)
 
-export type { Action, FollowStretch, LayerId, LayerReasons, LayerState, Network, Reason, ReasonKind, ReplayChunk, ReplayEvent, ReplayInfo, ReplayMissing, ServerHalf, ServerPage, SessionDetail, SessionPage, SessionTab, TabReplay } from "./session-types"
+export type { Action, FollowStretch, Intent, LayerId, LayerReasons, LayerState, Network, Reason, ReasonKind, ReplayChunk, ReplayEvent, ReplayInfo, ReplayMissing, ServerHalf, ServerPage, SessionDetail, SessionPage, SessionTab, TabReplay } from "./session-types"
 
 // ---------------------------------------------------------------- GET and POST /api/settings
 
@@ -253,16 +260,21 @@ export type Settings = {
   budget_mb: number
   budget_choices_mb: number[]
   auto_free: boolean
-  /** days_left: when the budget is full at last week's pace; null when nothing was added last week. free_to_pct: the
-   *  share of the budget at which freeing space starts and under which it stops (auto_free_target_ratio), as
-   *  auto_free's description states it. */
-  storage: { used_bytes: number; warn_at_pct: number; days_left: number | null; disk: Disk; replays_stopped: ReplaysStopped; free_to_pct: number }
+  /** Storage without budget_mb and auto_free (settings of their own, above). days_left: when the budget is full at
+   *  last week's pace; null when nothing was added last week. */
+  storage: Omit<Storage, "budget_mb" | "auto_free">
   /** The page script's settings: watch the site's own document lookups; CSS selectors of parts of its pages never
    *  recorded, on top of cake.js's own private elements. */
   hook_dom: boolean
   hide_selectors: string
   /** The IANA time zone days and times are written in ("America/Los_Angeles"); "" follows this computer's. */
   timezone: string
+  /** The shop's pages by parts of their path, comma-separated ("/product/", "/checkout/success"): a page whose path
+   *  contains one is that page; "" names none, and Likely intent then uses common shop addresses. */
+  shop_product_paths: string
+  shop_cart_paths: string
+  shop_checkout_paths: string
+  shop_order_paths: string
   /** This computer's time zone: its IANA name (null when nothing names one) and what the pages call it now ("PST"). */
   timezone_machine: { name: string | null; short: string }
   database: { path: string; sessions: number }
@@ -278,6 +290,10 @@ export type SettingsUpdate = {
   hide_selectors?: string
   timezone?: string
   lists_auto_update?: boolean
+  shop_product_paths?: string
+  shop_cart_paths?: string
+  shop_checkout_paths?: string
+  shop_order_paths?: string
 }
 
 // ---------------------------------------------------------------- GET /api/timezones
@@ -337,15 +353,20 @@ export type ReplaysStopped = "disk" | "budget" | null
 export type { Attribution, PlaceSource, Places } from "./place-types"
 export type { AddressCheck, Health } from "./health-types"
 
+// ---------------------------------------------------------------- GET and POST /api/login, POST /api/signup, /api/password, /api/logout (./login-types.ts)
+
+export type { LoginPayload, LoginState, PasswordPayload, SignupPayload } from "./login-types"
+
 // ---------------------------------------------------------------- GET /api/web?range= (./web-types.ts)
 
 export type { ActiveTime, AgentNumbers, PathRow, TrendEvery, TrendInterval, TrendNumbers, WebAnalytics, WebDimension, WebQuery, WebRow, WebTable } from "./web-types"
 
 // ---------------------------------------------------------------- GET /api/funnel?range=&step=&step=
 
-/** Each step counts visits that reached every preceding step in order. Agent includes Human + agent. */
+/** Each step counts visits that reached every preceding step in order. Agent includes Human + agent. unreadable: how
+ *  many of the first step's visits can't be followed to the next steps (records this Python can't read). */
 export type FunnelStep = { path: string; agent: number; human: number }
-export type FunnelReport = { steps: FunnelStep[] }
+export type FunnelReport = { steps: FunnelStep[]; unreadable: number }
 
 // ---------------------------------------------------------------- errors
 

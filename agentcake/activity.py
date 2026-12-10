@@ -14,6 +14,7 @@ detect/visitor_actions.py): pointer movement and every scroll move a session's e
     times(raw, rrweb, page_starts) -> every moment of activity, oldest first (api/segmenter.py follows a
                                      session's tabs by them)
     page_starts(con, session_id) -> when each page record of the session's signals stream was made, oldest first
+                                    (skip_unreadable=True: the pages', without the records this Python cannot read)
 
 judging.py keeps the span in sessions.first_action_ms and last_action_ms with every verdict, so the dashboard's
 averages are a query (agentcake/api/visits.py) instead of a read of every session's events.
@@ -53,10 +54,11 @@ def times(raw, rrweb, page_starts):
     return sorted(found)
 
 
-def page_starts(con, session_id):
-    """When each page view of the session began: the times of its page records, oldest first."""
+def page_starts(con, session_id, skip_unreadable=False):
+    """When each page view of the session began: the times of its page records, oldest first. skip_unreadable: the
+    records this Python cannot read are left out (streams.read_events), as the pages do; the judge reads them all."""
     starts = []
-    for _, _, text in streams.read_events(con, session_id, [SIGNALS_STREAM]):
+    for _, _, text in streams.read_events(con, session_id, [SIGNALS_STREAM], skip_unreadable=skip_unreadable):
         if PAGE_MARK not in text.replace(" ", ""):
             continue
         record = json.loads(text)

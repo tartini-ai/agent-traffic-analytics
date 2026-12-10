@@ -25,6 +25,7 @@ CAPS = sizes()["max_chars"]
 T0 = 1794518371300
 PV = "c2a8f0e1d2c3b4a5968778695a4b3c2d"
 SID = "5b0e6c2f0d8a4a61b7f4c0b1e2d3a4f5"
+DEEP = 1_000_000  # levels: deeper than json reads in any thread (about 130,000 in a 16 MB stack)
 
 
 def v1(**fields):
@@ -70,6 +71,11 @@ class Body(unittest.TestCase):
         self.assertEqual(refusal(upload.decode_body, b"\x1f\x8bnot gzip", 100)[0], "bad_body")
         for text in (b"not json", b"[1, 2]", b'"text"', b"\xff\xfe"):
             self.assertEqual(refusal(upload.parse, text)[:2], ("bad_body", HTTPStatus.BAD_REQUEST), text)
+
+    def test_a_body_nested_deeper_than_json_reads_is_a_bad_body(self):
+        """json raises RecursionError for it, not ValueError; anyone can send one (test_server_mode.py)."""
+        deep = b'{"v":1,"x":' + b"[" * DEEP + b"]" * DEEP + b"}"
+        self.assertEqual(refusal(upload.parse, deep)[:2], ("bad_body", HTTPStatus.BAD_REQUEST))
 
 
 class Header(unittest.TestCase):

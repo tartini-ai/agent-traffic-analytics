@@ -15,12 +15,12 @@ import os
 import random
 import sqlite3
 import sys
-import tempfile
 import unittest
 from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from web_uploads import KEY, MINUTE_MS, PV, T0, VISITOR, WebCase, upload  # noqa: E402
+import cake_home  # noqa: E402
 from agentcake import collect, config, store, visit_join  # noqa: E402
 
 BS, BS2 = "b5" * 16, "b6" * 16
@@ -138,6 +138,17 @@ class Joined(JoinCase):
         self.assertEqual(self.one("SELECT verdict_class FROM visits")[0],
                          self.one("SELECT verdict_class FROM sessions")[0])
 
+    def test_joining_again_merges_a_thin_tabs_human_run_with_an_agent_tab_into_human_plus_agent(self):
+        """The visit's verdict, merged from its tabs' as visit_verdict.merge reads them: their classes, and a human's
+        run kept with a thin tab's verdict (test_visit_verdict.py)."""
+        self.send(tab(1), T0)
+        self.send(tab(2), T0 + MINUTE_MS)
+        self.con.execute("UPDATE sessions SET verdict_class='not_sure', verdict_detail=? WHERE id=?",
+                         ('{"human_run": true}', tab(1)))
+        self.con.execute("UPDATE sessions SET verdict_class='agent', verdict_detail=NULL WHERE id=?", (tab(2),))
+        visit_join.regroup(self.con, VISITOR, T0)
+        self.assertEqual(self.one("SELECT id, verdict_class FROM visits"), (tab(1), "mixed"))
+
     def test_a_late_tab_session_that_joins_two_visits_keeps_the_id_of_the_one_made_first(self):
         self.send(tab(1), T0)
         self.send(tab(3), T0 + 50 * MINUTE_MS)
@@ -187,7 +198,7 @@ class InAnyOrder(JoinCase):
     def fresh(self):
         self.received = T0
         self.con.close()
-        os.environ["CAKE_HOME"] = tempfile.mkdtemp(prefix="cake-visit-join-test-")
+        cake_home.scratch(self.addCleanup, prefix="cake-visit-join-test-")
         config.save_user(site_key=KEY, disk_min_free_mb=0)
         self.con = store.db()
         self.addCleanup(self.con.close)

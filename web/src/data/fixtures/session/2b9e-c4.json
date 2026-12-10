@@ -17,6 +17,10 @@
       "human": 100,
       "agent": 0,
       "unsure": 0
+    },
+    "intent": {
+      "key": "shopping",
+      "label": "Shopping"
     }
   },
   "title": "A human, the whole way",
@@ -271,5 +275,15 @@
     ],
     "network": null,
     "note": null
+  },
+  "intent": {
+    "key": "shopping",
+    "label": "Shopping",
+    "reasons": [
+      {
+        "text": "Opened the order page (/demo/done)."
+      }
+    ],
+    "guessed": false
   }
 }

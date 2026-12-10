@@ -6,7 +6,7 @@ from botscent, PostHog, ai.robots.txt and our own (names.json), operators' publi
 Web Bot Auth signers (signers.json) and their key directories (keys.json), all built by lists_build.py from
 sources.json. Nothing in this module opens a connection. `agentcake lists update`, and `agentcake serve` once a month
 (agentcake/updates.py), write a dated copy under <CAKE_HOME>/lists/, which is used while it is at least as new as the
-release's own.
+release's own and this version's list build made it (lists_recipe: an update an older version made waits for one).
 
     Lists.load(bundled_dir, user_root) -> the snapshot in use (the release's own folder is parsed once per process)
     current()            -> the same for this CAKE_HOME, kept for the process until an update changes it
@@ -18,7 +18,10 @@ release's own.
     .match_ip(address)   -> {range, range_id, range_kind, operator, verifies, ranges, cloud, cdn, relay}; else None
     .signer(host)        -> {host, name, ..., keys, keys_fetched_at} or None; .key_directories() -> {host: [JWK]}
     .status(max_age_days, today) -> {built, age_days, max_age_days, stale, location, sources, skipped}
-    network_span(block)  -> (IP version, first address, last address) of a published block, as ipaddress reads it
+    .named(name)         -> what .name(list_id) gives for the entry a name a verdict kept stands for, or None
+    .alike(name)         -> [the name, then each other name of what the pages call one agent: its entry's name now
+                            and each name kept for an entry of that name]
+    network_span(block)  -> (IP version, first address, last address) of a published block (lists_spans.py)
 
 An address is looked up and dropped: no result, cache or attribute keeps it.
 
@@ -33,10 +36,10 @@ import ipaddress
 import json
 import os
 import re
-import socket
 
 from agentcake import paths
-from agentcake.detect import lists_compat
+from agentcake.detect import lists_compat, lists_recipe
+from agentcake.detect.lists_spans import network_span
 
 BUNDLED_DIR = os.path.join(paths.PACKAGE_DIR, "data", "lists")
 SOURCES_FILE = os.path.join(BUNDLED_DIR, "sources.json")
@@ -45,9 +48,6 @@ SNAPSHOT_FILES = ("names.json", "ip_ranges.json", "signers.json", "keys.json")
 PUBLISHED_KINDS = ("agent", "bot")
 NETWORK_KINDS = ("relay", "cdn", "cloud")
 DATED_DIR = re.compile(r"\d{4}-\d{2}-\d{2}")
-IPV4, IPV6 = ipaddress.IPv4Address(0).version, ipaddress.IPv6Address(0).version
-# IP version -> (socket family, address bits): network_span() reads a block without ipaddress
-FAMILIES = {IPV4: (socket.AF_INET, ipaddress.IPV4LENGTH), IPV6: (socket.AF_INET6, ipaddress.IPV6LENGTH)}
 
 
 class ListsError(Exception):
@@ -58,7 +58,7 @@ def _read_json(path):
     try:
         with open(path, encoding="utf-8") as f:
             return json.load(f)
-    except (OSError, ValueError) as error:
+    except (OSError, ValueError, RecursionError) as error:  # RecursionError: JSON nested past a decoder that recurses
         raise ListsError(f"{path}: {error}") from error
 
 
@@ -122,35 +122,6 @@ class _Range:
         return i >= 0 and ends[i] >= number
 
 
-def network_span(block):
-    """(IP version, first address, last address as integers) of a network block: what ipaddress.ip_network(block)
-    gives. A block written the way ipaddress writes one ("<address>/<prefix>", no host bits) is read with inet_pton,
-    several times faster, which counts with over 20,000 blocks in a release; any other spelling goes to ipaddress
-    itself, so the result and the errors stay its own."""
-    span = _written_span(block) if isinstance(block, str) else None
-    if span is None:
-        network = ipaddress.ip_network(block)
-        span = network.version, int(network.network_address), int(network.broadcast_address)
-    return span
-
-
-def _written_span(block):
-    """network_span() of a block in ipaddress's own spelling, or None for anything else."""
-    text, _, prefix = block.partition("/")
-    version = IPV6 if ":" in text else IPV4
-    family, bits = FAMILIES[version]
-    try:
-        packed = socket.inet_pton(family, text)
-    except OSError:
-        return None
-    if not (prefix.isascii() and prefix.isdigit()) or str(int(prefix)) != prefix or int(prefix) > bits:
-        return None
-    if socket.inet_ntop(family, packed) != text:
-        return None
-    first, host = int.from_bytes(packed, "big"), (1 << (bits - int(prefix))) - 1
-    return None if first & host else (version, first, first | host)
-
-
 def _inside(span, other):
     return span != other and other[0] <= span[0] and span[1] <= other[1]
 
@@ -174,6 +145,7 @@ class Lists:
         datetime.date.fromisoformat(self.built)  # a build date that is no date makes the snapshot unreadable (skipped)
         self._kinds = kinds["kinds"]
         self._names = lists_compat.canonical_names(names["names"], kinds.get("retired_ids", {}))
+        self._named = lists_compat.named_ids(self._names)
         self._matchers = [(entry, [_Pattern(p, names["matching"]) for p in entry["patterns"]])
                           for entry in self._names.values() if entry["patterns"]]
         self._hints = [(hint, re.compile(hint["pattern"])) for hint in names["hints"]]
@@ -188,9 +160,10 @@ class Lists:
     def from_dir(cls, directory, location):
         files = {name: _read_json(os.path.join(directory, name)) for name in SNAPSHOT_FILES}
         try:
+            lists_recipe.check(files, own=location == "bundled")  # a dated copy another build made, or half of one
             return cls(files, _read_json(KINDS_FILE), location)
-        except (KeyError, TypeError, ValueError, re.error) as error:
-            raise ListsError(f"{directory}: {error!r}") from error
+        except (KeyError, TypeError, ValueError, re.error, OverflowError, RecursionError) as error:  # the last two: a
+            raise ListsError(f"{directory}: {error!r}") from error  # source's pattern past re's repeat or nesting limit
 
     @classmethod
     def load(cls, bundled_dir=BUNDLED_DIR, user_root=None):
@@ -260,6 +233,22 @@ class Lists:
         """What a list id stands for, whichever layer found it (User-Agent, signer, page rule)."""
         entry = self._names.get(list_id)
         return self._describe(entry) if entry else None
+
+    def named(self, kept):
+        """What name() gives for the entry a name a verdict kept stands for (lists_compat.named_ids), or None."""
+        return self.name(self._named.get(kept))
+
+    def alike(self, kept):
+        """[kept, then the other names the pages call by the same name now]: the name of the entry kept stands for now
+        (itself when it stands for none, lists_compat.named_ids) and each name kept for an entry of that name, two
+        entries' alike when they have one name (api/agent_entries.py)."""
+        now = self._now(kept)
+        return [kept] + sorted(({name for name in self._named if self._now(name) == now} | {now}) - {kept})
+
+    def _now(self, kept):
+        """The name now of the entry kept stands for, else kept."""
+        list_id = self._named.get(kept)
+        return self._names[list_id]["name"] if list_id else kept
 
     def match_platform(self, platform):
         """The name a page's navigator.platform declares (botscent page.json), or None."""
@@ -332,8 +321,7 @@ class Lists:
 
     def status(self, max_age_days=None, today=None):
         """How old the lists in use are against their age limit (sources.json "update", unless given)."""
-        if max_age_days is None:
-            max_age_days = update_settings()["max_age_days"]
+        max_age_days = update_settings()["max_age_days"] if max_age_days is None else max_age_days
         today = today or datetime.datetime.now(datetime.timezone.utc).date()
         # a clock behind the build date (a wrong clock, a fixed demo clock) reads as the build day, never a negative age
         age = max(0, (today - datetime.date.fromisoformat(self.built)).days)

@@ -43,7 +43,7 @@ from collections import Counter, defaultdict, namedtuple
 
 from agentcake import addresses
 from agentcake.datafiles import load
-from agentcake.detect import hook_frames, markers
+from agentcake.detect import hook_frames, interception, markers
 from agentcake.detect.shapes import count, is_finite, list_of, object_of
 from agentcake.detect.env_rules import load_rules
 from agentcake.detect.input_signals import GEO_ITEM, GEO_LAYOUT, hidden_input, pointer_input
@@ -102,9 +102,9 @@ def _auto(autos, frame_patterns):
     table's hook_frames, whose tools' frames the kept stacks are read for."""
     if not autos:
         return None
-    merged = {}
+    merged = interception.settled([auto.get(interception.FIELD) for auto in autos])  # agreed, not the latest
     for auto in autos:  # later reports add the asynchronous checks; keep the latest recorded value of each
-        merged.update({key: value for key, value in auto.items() if value is not None})
+        merged.update({key: value for key, value in auto.items() if value is not None and key != interception.FIELD})
     merged["globals"] = _globals([auto.get(key) for auto in autos for key in ("globalsAtLoad", "globalsAtEnd")])
     for key in ("globalsAtLoad", "globalsAtEnd"):
         merged.pop(key, None)

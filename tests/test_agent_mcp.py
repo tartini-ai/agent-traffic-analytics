@@ -85,7 +85,20 @@ class CodexHome(Scratch):
     def test_the_environment_sends_codex_there(self):
         own = os.path.join(self.root, "own")
         env = self.home.codex_env({"PATH": "/bin"}, own, real=self.real)
-        self.assertEqual(env, {"PATH": "/bin", "CODEX_HOME": own})
+        self.assertEqual(env, {"PATH": "/bin", "CODEX_HOME": own, "CAKE_HOME": env.get("CAKE_HOME")})
+
+    def test_codex_gets_a_scratch_agentcake_data_folder_never_the_persons_own(self):
+        """Without one, an agentcake command or a probe of the code that Codex runs reads the person's own AgentCake
+        data, ~/.cake (its settings, its secret). Only the strings are compared: nothing there is looked at."""
+        own = os.path.normcase(os.path.abspath(os.path.expanduser("~/.cake")))
+        scratch = os.path.normcase(os.path.abspath(tempfile.gettempdir())) + os.sep
+        for base in ({}, {"CAKE_HOME": "~/.cake"}, {"CAKE_HOME": own}, {"CAKE_HOME": os.path.join(own, "lists")}):
+            folder = self.home.codex_env(base, os.path.join(self.root, "own"), real=self.real).get("CAKE_HOME")
+            self.assertTrue(folder, f"no CAKE_HOME: {base}")
+            named = os.path.normcase(os.path.abspath(folder))
+            self.assertFalse(named == own or named.startswith(own + os.sep), folder)
+            self.assertTrue(named.startswith(scratch), folder)
+            self.assertEqual(os.listdir(folder), [])
 
     def test_without_a_folder_one_temporary_home_serves_the_process(self):
         first, second = self.home.codex_home(real=self.real), self.home.codex_home(real=self.real)
@@ -151,7 +164,7 @@ class CodexHome(Scratch):
 
 def run_check(folder):
     done = subprocess.run([sys.executable, "-I", os.path.join(TOOLS, "check_agent_mcp.py"), folder],
-                          capture_output=True, text=True)
+                          capture_output=True, text=True, encoding="utf-8")
     return done.returncode, done.stdout
 
 

@@ -270,7 +270,7 @@ def _check(request, label, member, values, agents, directory, now_s, settings):
         return result("no-signature-value", signer, via)
     try:
         base = httpsig.signature_base(request, member)
-    except httpsig.ComponentError as error:
+    except ValueError as error:  # a ComponentError, or any value a component's text could not be read as: no base
         return result("unrebuildable", signer, via, detail=str(error))
     covers = " ".join(sfv.serialize(item) for item in member.items)  # if invalid: what a proxy could have changed
     if ed25519.verify(key.public_key, base.encode("ascii"), value.value):

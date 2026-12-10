@@ -1,0 +1,198 @@
+# Run AgentCake's tests and checks on Linux, macOS and Windows when a branch named test-<name> is pushed (we test on
+# GitHub's machines; nothing is built for a release or published).
+#
+# The maintainers push the files they want tested to such a branch, one branch for each piece of work: a new push
+# replaces it, and it is deleted once the work is merged. Each machine runs what a pull request passes
+# (CONTRIBUTING.md, "Tests and checks") with the oldest Python AgentCake supports (pyproject.toml's requires-python)
+# and with the release's Python (tools/releasing/release.json); Windows on Arm64 with the release's only. Every machine
+# and every command reports its own failures, and a test that hangs ends its job after an hour, not after GitHub's six.
+#
+# unix: Linux and macOS run CONTRIBUTING.md's commands as they are written there, so the tests get a new scratch
+# CAKE_HOME (AgentCake's data folder) from mktemp. The browser tests run there: Node is the release's, web/'s packages
+# are installed and the local pages built as the release does it (release.json's web commands: no package runs an
+# install script), esbuild for cake.js's test is installed the same way, and the browser is the Google Chrome the
+# machine has installed (CAKE_CHROME). The Chrome must start before the tests run, so that no browser test is skipped.
+#
+# windows: Python keeps Windows' own defaults (no UTF-8 mode), as on the computers AgentCake is installed on, and the
+# tests turn its default-encoding warnings into errors (PEP 597): there, a file opened without an encoding is read and
+# written in the code page, not in UTF-8. -W default, before it, keeps the other warnings (DeprecationWarning,
+# ResourceWarning) shown: with any -W, unittest no longer shows them itself. The tests get a scratch CAKE_HOME in the
+# runner's temporary folder, set in the step's env, since PowerShell has no VAR=value prefix and a job's env cannot
+# name runner.temp. TEMP and TMP, where Python's tempfile puts every other scratch folder of the tests, name that
+# folder too: it is on the disk the checkout is on, and on the system disk, where they point by default, writing
+# stalled now and then for minutes (every test that wrote files ran 10 to 100 times as long, and a serve starting did
+# not answer in time). The browser tests skip there, as web/node_modules is not installed.
+#
+# pages: CONTRIBUTING.md's commands for a change to the local pages, each a step of its own in web/, on macOS 26, where
+# the visual baselines match pixel for pixel when they are drawn with the browser the maintainers draw them with:
+# Playwright's chromium-1228, Chrome for Testing 149.0.7827.55 (web/scripts/shots.mjs). It is downloaded from Google's
+# Chrome for Testing storage and checked against its SHA-256 before it is unpacked. The pages' own tests (npm test)
+# open it too: without it they would find no browser. Both run only once it is unpacked: a test file whose browser does
+# not start keeps its server open, and npm test would wait until the job's time ran out. A new browser for the
+# baselines changes the version and the hash here, with the baselines it draws.
+#
+# Not run here: the release build (release.yml builds it on Linux). .gitattributes checks text files out with LF line
+# endings, so the tests read the same bytes on every system.
+#
+# Nothing here reads a secret or keeps a credential: the token can only read, and the checkout does not store it. The
+# tests reach no other computer; only the setup downloads the pinned actions, Python, Node, web/'s locked packages and
+# the baselines' browser, checked by its hash.
+#
+# Actions are pinned by commit, as release.yml pins them; the version is in the comment.
+name: tests
+
+on:
+  push:
+    branches: ["test-*"]
+
+permissions:
+  contents: read
+
+jobs:
+  unix:
+    name: ${{ matrix.os }}, Python ${{ matrix.python }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false # one machine failing does not cancel the others
+      matrix:
+        include:
+          - {os: ubuntu-latest, python: "3.11", chrome: /usr/bin/google-chrome}
+          - {os: ubuntu-latest, python: "3.14", chrome: /usr/bin/google-chrome}
+          - {os: macos-latest, python: "3.11", chrome: "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"}
+          - {os: macos-latest, python: "3.14", chrome: "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"}
+    env:
+      CAKE_CHROME: ${{ matrix.chrome }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        id: python
+        with:
+          python-version: ${{ matrix.python }}
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        id: node
+        with:
+          node-version: "24.22.1"
+      # What the browser tests need. Each step runs even when the one before it failed, but never without the Node.
+      - name: The local pages' packages
+        if: ${{ !cancelled() && steps.node.outcome == 'success' }}
+        working-directory: web
+        run: npm ci --ignore-scripts --no-audit --no-fund --prefer-offline
+      - name: The local pages, built
+        if: ${{ !cancelled() && steps.node.outcome == 'success' }}
+        working-directory: web
+        run: npm run build
+      - name: esbuild, for cake.js
+        if: ${{ !cancelled() && steps.node.outcome == 'success' }}
+        working-directory: tools/releasing
+        run: npm ci --ignore-scripts --no-audit --no-fund --prefer-offline
+      - name: A Chromium that starts
+        if: ${{ !cancelled() && steps.node.outcome == 'success' }}
+        run: node tests/browser/chromium.mjs
+      # Each command runs even when the one before it failed, but never with another Python than the machine's.
+      - name: Python and machine
+        if: ${{ !cancelled() && steps.python.outcome == 'success' }}
+        run: python3 -I -c "import platform, sys; print(sys.version, platform.machine())"
+      - name: Nothing hard-coded
+        if: ${{ !cancelled() && steps.python.outcome == 'success' }}
+        run: python3 tools/check_hardcode.py
+      - name: Standard library only
+        if: ${{ !cancelled() && steps.python.outcome == 'success' }}
+        run: python3 tools/check_imports.py
+      - name: Standard library only, in tools
+        if: ${{ !cancelled() && steps.python.outcome == 'success' }}
+        run: python3 tools/check_imports.py tools
+      - name: Small files
+        if: ${{ !cancelled() && steps.python.outcome == 'success' }}
+        run: python3 tools/check_size.py
+      - name: Tests
+        if: ${{ !cancelled() && steps.python.outcome == 'success' }}
+        run: CAKE_HOME="$(mktemp -d)" python3 -I -X warn_default_encoding -W default -W error::EncodingWarning -m unittest discover -s tests -v
+  windows:
+    name: ${{ matrix.os }} ${{ matrix.architecture }}, Python ${{ matrix.python }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: windows-2025, architecture: x64, python: "3.11"}
+          - {os: windows-2025, architecture: x64, python: "3.14"}
+          - {os: windows-11-arm, architecture: arm64, python: "3.14"}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        id: python
+        with:
+          python-version: ${{ matrix.python }}
+          architecture: ${{ matrix.architecture }}
+      # Each command runs even when the one before it failed, but never with another Python than the machine's.
+      - name: Python and machine
+        if: ${{ !cancelled() && steps.python.outcome == 'success' }}
+        run: python -I -c "import platform, sys; print(sys.version, platform.machine())"
+      - name: Nothing hard-coded
+        if: ${{ !cancelled() && steps.python.outcome == 'success' }}
+        run: python tools/check_hardcode.py
+      - name: Standard library only
+        if: ${{ !cancelled() && steps.python.outcome == 'success' }}
+        run: python tools/check_imports.py
+      - name: Standard library only, in tools
+        if: ${{ !cancelled() && steps.python.outcome == 'success' }}
+        run: python tools/check_imports.py tools
+      - name: Small files
+        if: ${{ !cancelled() && steps.python.outcome == 'success' }}
+        run: python tools/check_size.py
+      - name: Tests
+        if: ${{ !cancelled() && steps.python.outcome == 'success' }}
+        run: python -I -X warn_default_encoding -W default -W error::EncodingWarning -m unittest discover -s tests -v
+        env:
+          CAKE_HOME: ${{ runner.temp }}\cake-home
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
+  pages:
+    name: macos-26, the local pages
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        id: node
+        with:
+          node-version: "24.22.1"
+      - name: The browser the baselines are drawn with
+        if: ${{ !cancelled() && steps.node.outcome == 'success' }}
+        id: browser
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/chrome-mac-arm64.zip" https://storage.googleapis.com/chrome-for-testing-public/149.0.7827.55/mac-arm64/chrome-mac-arm64.zip
+          echo "311211b54c429245e2cec0314ee1e314085e9c00350215b95e1a879350786630  $RUNNER_TEMP/chrome-mac-arm64.zip" | shasum -a 256 -c -
+          unzip -q "$RUNNER_TEMP/chrome-mac-arm64.zip" -d "$RUNNER_TEMP"
+      - name: The local pages' packages
+        if: ${{ !cancelled() && steps.node.outcome == 'success' }}
+        working-directory: web
+        run: npm ci --ignore-scripts --no-audit --no-fund --prefer-offline
+      - name: The interface's rules
+        if: ${{ !cancelled() && steps.node.outcome == 'success' }}
+        working-directory: web
+        run: npm run check:ui
+      - name: The local pages, built
+        if: ${{ !cancelled() && steps.node.outcome == 'success' }}
+        working-directory: web
+        run: npm run build
+      - name: The pages against their baselines
+        if: ${{ !cancelled() && steps.browser.outcome == 'success' }}
+        working-directory: web
+        env:
+          CAKE_CHROME: ${{ runner.temp }}/chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing
+        run: npm run visual
+      - name: The local pages' tests
+        if: ${{ !cancelled() && steps.browser.outcome == 'success' }}
+        working-directory: web
+        env:
+          CAKE_CHROME: ${{ runner.temp }}/chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing
+        run: npm test

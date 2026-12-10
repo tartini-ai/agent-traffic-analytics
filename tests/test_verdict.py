@@ -3,9 +3,9 @@
     python3 -I -m unittest discover -s tests -v      (from the repository root)
 
 The 16 control sessions of the verdict's design each get the class, Agent row, name, verification, confidence and
-reasons of the design table (tests/verdict_cases.py). Then the verdict's conflict table, one rule
-per test: exclusion first, a verified signature names the infrastructure but not who acts, hard automation is not
-overturned by behaviour, soft evidence needs company, only certain names make a Bot, a missing key is never
+reasons of the design table (tests/verdict_cases.py). Then the verdict's conflict table, one rule per test (exclusion,
+rule 0, in test_verdict_exclusion.py): a verified signature names the infrastructure but not who acts, hard automation
+is not overturned by behaviour, soft evidence needs company, only certain names make a Bot, a missing key is never
 impersonation. Last, the lab's 26 recorded agent sessions: the four layers together are right on all of them,
 against 16 of 26 for behaviour alone.
 """
@@ -18,6 +18,7 @@ sys.path.insert(0, os.path.join(ROOT, "tests"))
 import verdict_cases as cases  # noqa: E402
 from verdict_cases import (AGENT_RUN, CHATGPT_USER, CHROME_LINUX, HUMAN_RUN, MANUS, T0, S, behavior,  # noqa: E402
                            declared, evidence, first_address, forged, hit, run, too_little, verified)
+import cake_home  # noqa: E402
 from agentcake.detect import verdict  # noqa: E402
 
 UI_LAYERS = ("name", "verify", "environment", "behavior")
@@ -27,6 +28,10 @@ REASON_KEYS = {"id", "layer", "source", "value", "grade", "tone", "text"}
 
 def ids(result):
     return [r["id"] for r in result["reasons"]]
+
+
+def setUpModule():
+    cake_home.scratch(unittest.addModuleCleanup)  # the lists in use are read from the data folder
 
 
 class ControlSessions(unittest.TestCase):
@@ -55,44 +60,6 @@ class ControlSessions(unittest.TestCase):
                     self.assertLessEqual(REASON_KEYS, set(reason))
                     self.assertTrue(reason["text"])
                     self.assertNotIn("unknown", reason["text"])
-
-
-class Exclusion(unittest.TestCase):
-    """Rule 0: a prefetch or prerender is not a visit."""
-
-    def test_prefetched_page_drops_its_server_half(self):
-        result = verdict.decide(evidence(hits=[hit("env.ext.cross-site-landing")], pages=[{"t": T0, "sp": "prefetch"}],
-                                         behavior_result=behavior("human", HUMAN_RUN)))
-        self.assertNotIn("env.ext.cross-site-landing", ids(result))
-        self.assertIn("exclude.prefetch", ids(result))
-        self.assertEqual(result["class"], "human")
-
-    def test_prerender_is_read_from_sec_purpose_parameters(self):
-        result = verdict.decide(evidence(hits=[hit("env.auto.headless-ua-server")],
-                                         pages=[{"t": T0, "sp": "prefetch;prerender"}],
-                                         behavior_result=behavior("human", HUMAN_RUN)))
-        self.assertNotIn("env.auto.headless-ua-server", ids(result))
-        self.assertEqual(result["class"], "human")
-
-    def test_page_half_of_a_prefetched_page_still_counts(self):
-        result = verdict.decide(evidence(hits=[hit("env.auto.webdriver")], pages=[{"t": T0, "sp": "prefetch"}],
-                                         behavior_result=behavior("human", HUMAN_RUN)))
-        self.assertEqual((result["class"], result["row"]), ("agent", "automated"))
-
-    def test_page_prerendered_and_never_shown_is_left_out(self):
-        pages = [{"t": T0}, {"t": T0 + 5 * S, "prerendered": True, "shown": False}]
-        result = verdict.decide(evidence(hits=[hit("env.auto.webdriver", pages=(1,))], pages=pages,
-                                         behavior_result=behavior("human", HUMAN_RUN)))
-        self.assertNotIn("env.auto.webdriver", ids(result))
-        self.assertIn("exclude.never-shown", ids(result))
-        self.assertEqual(result["class"], "human")
-
-    def test_no_page_left_is_not_a_visit(self):
-        pages = [{"t": T0, "prerendered": True, "shown": False}]
-        result = verdict.decide(evidence(hits=[hit("env.auto.webdriver")], pages=pages))
-        self.assertEqual(result["class"], "excluded")
-        self.assertIn("exclude.all", ids(result))
-        self.assertIsNone(result["confidence"])
 
 
 class Verification(unittest.TestCase):

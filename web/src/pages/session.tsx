@@ -2,7 +2,8 @@
 // /api/session/<id>; the replay plays in rrweb-player, chunk by chunk from …/replay?chunk=<n> (lib/use-replay.ts).
 // A session of more than one tab (a visit's tabs are one session, as PostHog's are) says how many, plays one tab at a
 // time (the tab the visitor is active in, or one picked), draws the whole visit as one timeline without the tabs, names
-// the tab of each page and action, and shows each tab's own reasons, the tab the verdict rests on first.
+// the tab of each page and action, and shows each tab's own reasons, the tab the verdict rests on first. Beside the
+// classification, the session's likely intent over all its tabs, with its reasons (LikelyIntent).
 import { useMemo, useState } from "react"
 import { ArrowLeft, Search, Sparkles, Timer } from "lucide-react"
 import { Link, useLocation, useNavigate, useParams } from "react-router"
@@ -14,6 +15,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { SectionTitle, Columns } from "@/components/cake/bits"
 import { AgentTag } from "@/components/cake/avatar"
 import { DeleteSession } from "@/components/cake/delete-session"
+import { LikelyIntent } from "@/components/cake/intent"
 import { Loaded } from "@/components/cake/page-state"
 import { ReplayControls, ReplayStage, missingText } from "@/components/cake/replay-stage"
 import { ServerHalfTable } from "@/components/cake/server-half"
@@ -125,7 +127,10 @@ function SessionBody({ d }: { d: SessionDetail }) {
           </Card>
           <SessionPages pages={d.pages} onJump={replay.status === "ready" ? replay.jumpTo : undefined} />
         </div>
-        <Reasons d={d} />
+        <div className="flex flex-col gap-5">
+          <LikelyIntent intent={d.intent} />
+          <Reasons d={d} />
+        </div>
       </Columns>
       <div>
         <SectionTitle aside={<span className="text-xs text-faint-foreground">{WORDS.serverHalfLead}</span>}>{WORDS.serverHalf}</SectionTitle>
@@ -137,8 +142,8 @@ function SessionBody({ d }: { d: SessionDetail }) {
 }
 
 /** Why this classification: the session's reasons; with more than one tab, each tab's own, picked in a tab menu above
- *  them, the replay's own control for picking a tab (first the tab an address named, else the one the verdict rests
- *  on), under that tab's own verdict. */
+ *  them, the replay's own control for picking a tab (first the tab the session ID in the address named, else the one
+ *  the verdict rests on: ?tab= moves the replay only), under that tab's own verdict. */
 function Reasons({ d }: { d: SessionDetail }) {
   const [picked, setPicked] = useState(d.named_tab ?? d.verdict_tab ?? "")
   const tab = d.tabs?.find((t) => t.id === picked)

@@ -8,6 +8,7 @@ the published repository.
 """
 import math
 import os
+import random
 import sys
 import unittest
 
@@ -25,6 +26,7 @@ LAB_FEATURES = ("n_move", "move_rate", "moves_before_click", "click_center_norm"
                 "screen_offset_jump")
 NOTE_12_UNOBSERVABLE = {"keys_n", "key_iv_cv", "key_burst", "input_no_keydown", "wheel_n", "scroll_no_wheel",
                         "screen_eq_client", "zero_movement_frac"}
+PARAMS = segment.load_params()
 
 
 def ev(t, ty, **fields):
@@ -168,6 +170,58 @@ class ScrollAndKeyFeaturesTest(unittest.TestCase):
     def test_a_scroll_long_after_any_input_still_has_none(self):
         session = [ev(0, "mousedown", cx=1, cy=1), ev(50, "mouseup", cx=1, cy=1), ev(2000, "scroll")]
         self.assertEqual(feats(session, session)["scroll_no_wheel"], 1.0)
+
+    def test_the_pages_own_smooth_scroll_after_a_click_has_its_input(self):
+        # a click on a link to a place on the page scrolls it smoothly for a second or more: a scroll every frame,
+        # all of them the click's, long after wheel_after_ms
+        session = [ev(-80, "mousedown", cx=1, cy=1), ev(0, "mouseup", cx=1, cy=1), click(0, 1, 1)] + \
+                  [ev(t, "scroll") for t in range(40, 1500, 16)]
+        self.assertEqual(feats(session, session)["scroll_no_wheel"], 0.0)
+
+    def test_a_scroll_run_without_input_at_its_start_still_has_none(self):
+        session = [ev(t, "scroll") for t in range(0, 1500, 16)]
+        self.assertEqual(feats(session, session)["scroll_no_wheel"], 1.0)
+
+    def test_a_scroll_after_the_smooth_scroll_stopped_has_none(self):
+        smooth = [ev(t, "scroll") for t in range(40, 600, 16)]
+        pause = PARAMS["features"]["smooth_scroll_gap_ms"]
+        later = [ev(smooth[-1]["t"] + pause + 1 + t, "scroll") for t in (0, 16, 32)]
+        session = [ev(-80, "mousedown", cx=1, cy=1), ev(0, "mouseup", cx=1, cy=1)] + smooth + later
+        self.assertEqual(feats(session, session)["scroll_no_wheel"], len(later) / (len(smooth) + len(later)))
+
+    def test_the_smooth_scroll_lasts_at_most_smooth_scroll_ms_after_the_last_scroll_with_input_behind_it(self):
+        longest = PARAMS["features"]["smooth_scroll_ms"]
+        scrolls = [ev(t, "scroll") for t in range(40, longest + 2000, 16)]
+        session = [ev(-80, "mousedown", cx=1, cy=1), ev(0, "mouseup", cx=1, cy=1)] + scrolls
+        # the release at 0 is the input behind every scroll up to wheel_after_ms; the page's own scroll goes on from
+        # the last of them
+        pushed = [s for s in scrolls if s["t"] <= PARAMS["features"]["wheel_after_ms"]]
+        beyond = [s for s in scrolls if s["t"] - pushed[-1]["t"] > longest]
+        self.assertEqual(feats(session, session)["scroll_no_wheel"], len(beyond) / len(scrolls))
+
+    def test_a_key_that_pages_down_smoothly_has_its_input(self):
+        session = [ev(0, "keydown"), ev(90, "keyup")] + [ev(t, "scroll") for t in range(20, 900, 16)]
+        self.assertEqual(feats(session, session)["scroll_no_wheel"], 0.0)
+
+    def test_on_made_up_input_the_smooth_scroll_only_ever_takes_scrolls_without_input_away(self):
+        """Seeded mixes of wheels, keys, presses, touches and scrolls a page makes: scroll_no_wheel with the page's own
+        smooth scroll is never above what it is without it (a gap no scroll can follow another by)."""
+        rng = random.Random(1207)
+        without = dict(PARAMS["features"], smooth_scroll_gap_ms=-1)
+        kinds = ("scroll", "scroll", "scroll", "wheel", "keydown", "mousedown", "mouseup", "touchstart", "touchend")
+        for case in range(400):
+            t, session = 0.0, []
+            for _ in range(rng.randint(1, 60)):
+                t += rng.choice((1, 8, 16, 17, 33, 120, 240, 260, 450, 900, 2500))
+                kind = rng.choice(kinds)
+                session.append(ev(t, kind, cx=1, cy=1) if kind.startswith("mouse") else ev(t, kind))
+            with self.subTest(case=case):
+                mine = features.segment_features(session, session, None, PARAMS["features"])["scroll_no_wheel"]
+                plain = features.segment_features(session, session, None, without)["scroll_no_wheel"]
+                if plain is None:
+                    self.assertIsNone(mine)
+                else:
+                    self.assertLessEqual(mine, plain)
 
     def test_no_wheel_and_no_scroll_means_no_scroll_features(self):
         f = feats([move(0)])

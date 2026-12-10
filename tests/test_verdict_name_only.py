@@ -22,6 +22,7 @@ sys.path.insert(0, os.path.join(ROOT, "tests"))
 
 from verdict_cases import (AGENT_RUN, CHATGPT_USER, HUMAN_RUN, MANUS, behavior, evidence, hit, run,  # noqa: E402
                            too_little)
+import cake_home  # noqa: E402
 from agentcake.api import reasons as shown_reasons  # noqa: E402
 from agentcake.detect import verdict, verdict_text  # noqa: E402
 
@@ -51,6 +52,10 @@ def without_handoffs(result):
 
 def decided(hits, behavior_result):
     return verdict.decide(evidence(hits=[hit(rule) for rule in hits], behavior_result=behavior_result))
+
+
+def setUpModule():
+    cake_home.scratch(unittest.addModuleCleanup)  # the lists in use are read from the data folder
 
 
 class NamesAnAgentFoundOtherwise(unittest.TestCase):

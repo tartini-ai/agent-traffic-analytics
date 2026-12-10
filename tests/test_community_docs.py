@@ -7,7 +7,7 @@ template in .github/), the release notes (CHANGELOG.md), the file a coding agent
 llmstxt.org's format) and the questions page (docs/FAQ.md) are checked so that they stay true as AgentCake changes:
 one address for private reports, README's; every `agentcake` command they show is one the command line lists; every
 link to a file of the repository exists, llms.txt's at this release's tag; CHANGELOG's newest entry is this version
-(or the next one's, marked unreleased, on top of it);
+(or the next one's, marked unreleased, on top of it), and each entry heads each kind of change once;
 every question on the FAQ page is a heading that ends with "?"; each issue form has GitHub's required keys and warns
 against pasting visitors' data; the social preview is the size GitHub asks for. No published document (README and its
 translation included) offers as an agent AgentCake recognizes a product it only watches the marks of: no list entry
@@ -143,6 +143,17 @@ class CommunityDocuments(unittest.TestCase):
             self.assertTrue(url.endswith(".md"), url)
             self.assertTrue(os.path.isfile(os.path.join(ROOT, url[len(raw):])), url)
 
+    def test_llms_txt_lists_the_agents_page_and_the_comparison(self):
+        """A coding agent reading llms.txt finds every agent and bot AgentCake names (docs/agents.md) and how AgentCake
+        compares with other tools (docs/compare.md) among the docs, at this release's tag."""
+        raw = f"https://raw.githubusercontent.com/{self.repository}/{self.tag}/"
+        lines = read(LLMS_TXT).splitlines()
+        docs = lines[lines.index("## Docs") + 1:]
+        docs = docs[:next(number for number, line in enumerate(docs) if line.startswith("## "))]
+        docs = [match.group(1) for match in map(LLMS_LINK.match, docs) if match]
+        for page in ("docs/agents.md", "docs/compare.md"):
+            self.assertIn(raw + page, docs, page)
+
     def test_contributing_and_the_pr_template_ask_for_eval_results_as_readme_does(self):
         """README's rule for a change to the rules or the model, before and after `agentcake eval` and no more humans
         classified as agents, is the contribution guide's and the pull request template's too."""
@@ -160,6 +171,14 @@ class CommunityDocuments(unittest.TestCase):
             self.assertGreater(version_parts(newest), version_parts(self.version), f"{newest} is released already")
             newest = older[0][0]
         self.assertEqual(newest, self.version)
+
+    def test_each_entry_heads_each_kind_of_change_once(self):
+        """Within a version's entry each kind of change (Detection, Fixes and the like) has one heading: two branches
+        that each add a heading of one kind merge into two such headings without a conflict."""
+        for entry in re.split(r"^## ", read(CHANGELOG_MD), flags=re.M)[1:]:
+            kinds = re.findall(r"^### (.+)$", entry, re.M)
+            with self.subTest(version=entry.split("\n", 1)[0]):
+                self.assertEqual(sorted({kind for kind in kinds if kinds.count(kind) > 1}), [])
 
     def test_every_question_on_the_faq_page_is_a_heading(self):
         questions = re.findall(r"^## (.+)$", read(FAQ_MD), re.M)

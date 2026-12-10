@@ -14,6 +14,7 @@ process) is set up by one connection of each process at most, and every connecti
 "database is locked".
 """
 import os
+import re
 import shutil
 import sqlite3
 import subprocess
@@ -26,6 +27,7 @@ from unittest import mock
 TESTS = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(TESTS)
 sys.path[:0] = [ROOT, TESTS]
+import cake_home  # noqa: E402
 from agentcake import config, paths, store  # noqa: E402  (needs the path above)
 from test_migrate import SCHEMA_034  # noqa: E402
 
@@ -49,8 +51,9 @@ con.execute("BEGIN IMMEDIATE")  # the write lock, as a set-up holds it while it 
 print("holding", flush=True)
 then = sys.stdin.readline().strip()
 con.rollback()
-if then == "set up":
-    store.db().close()
+if then == "set up":  # without owning the data folder, as a cake from before owner.lock: this one's set-up owns it
+    store._set_up(con)
+    con.close()
 print("done", flush=True)
 """
 OPENS_THE_DATABASE = """\
@@ -97,7 +100,7 @@ class OtherProcess:
 
     def __init__(self, test, code):
         self.process = subprocess.Popen([sys.executable, "-I", "-c", code, ROOT], stdin=subprocess.PIPE,
-                                        stdout=subprocess.PIPE, text=True)
+                                        stdout=subprocess.PIPE, text=True, encoding="utf-8")
         test.addCleanup(self.end)
 
     def say(self, line):
@@ -118,9 +121,7 @@ class OtherProcess:
 
 class SetUpOnce(unittest.TestCase):
     def setUp(self):
-        home = mock.patch.dict(os.environ, {"CAKE_HOME": tempfile.mkdtemp(prefix="cake-test-")})
-        home.start()
-        self.addCleanup(home.stop)
+        cake_home.scratch(self.addCleanup)
 
     def opened(self):
         con = store.db()
@@ -168,12 +169,12 @@ class Upgrade(unittest.TestCase):
     """A database an older cake made, opened by this one: every table, column, index and trigger of a new database."""
 
     def setUp(self):
-        home = mock.patch.dict(os.environ, {"CAKE_HOME": tempfile.mkdtemp(prefix="cake-test-")})
-        home.start()
-        self.addCleanup(home.stop)
+        cake_home.scratch(self.addCleanup)
 
     def new_layout(self):
-        with mock.patch.dict(os.environ, {"CAKE_HOME": tempfile.mkdtemp(prefix="cake-test-")}):
+        folder = tempfile.mkdtemp(prefix="cake-test-")
+        self.addCleanup(shutil.rmtree, folder, True)
+        with mock.patch.dict(os.environ, {"CAKE_HOME": folder}):
             con = store.db()
             try:
                 return layout(con)
@@ -181,15 +182,24 @@ class Upgrade(unittest.TestCase):
                 con.close()
 
     def older_database(self, columns, tables=(), version=None, indexes=()):
-        """Today's database without these indexes, columns ({table: names}) and tables, marked with `version`; by
-        default the version a cake without those columns wrote (asserted to be another one)."""
+        """Today's database without these indexes, columns ({table: names}) and tables, and without the triggers that
+        read any of them (a cake without those had none; SQLite drops no column a trigger reads), marked with
+        `version`; by default the version a cake without those columns wrote (asserted to be another one)."""
         if version is None:
             before = {table: tuple(column for column in added if column[0] not in columns.get(table, ()))
                       for table, added in store.ADDED_COLUMNS.items()}
             version = store.schema_version(store.SCHEMA, before)
             self.assertNotEqual(version, store.SCHEMA_VERSION)
         store.db().close()
-        change_file(*[f"DROP INDEX {name}" for name in indexes],
+        names = [*tables, *(name for listed in columns.values() for name in listed)]
+        gone = re.compile(r"\b(?:%s)\b" % "|".join(map(re.escape, names)))
+        con = sqlite3.connect(paths.db_file())
+        try:
+            triggers = [name for name, sql in con.execute("SELECT name, sql FROM sqlite_master WHERE type='trigger'")
+                        if gone.search(sql)]
+        finally:
+            con.close()
+        change_file(*[f"DROP TRIGGER {name}" for name in triggers], *[f"DROP INDEX {name}" for name in indexes],
                     *[f"ALTER TABLE {table} DROP COLUMN {name}" for table, names in columns.items() for name in names],
                     *[f"DROP TABLE {table}" for table in tables], f"PRAGMA user_version = {version}")
 
@@ -261,11 +271,7 @@ class OpenedAtOnce(unittest.TestCase):
     db_timeout_s says."""
 
     def setUp(self):
-        home = tempfile.mkdtemp(prefix="cake-test-")
-        self.addCleanup(shutil.rmtree, home, True)
-        patch = mock.patch.dict(os.environ, {"CAKE_HOME": home})
-        patch.start()
-        self.addCleanup(patch.stop)
+        cake_home.scratch(self.addCleanup)
 
     def opened(self):
         con = store.db()

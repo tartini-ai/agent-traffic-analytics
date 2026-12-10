@@ -65,7 +65,7 @@ def step(now_ms, cfg=None, deadline=None):
     size = c["visit_upgrade_batch_visitors"]
     while True:
         batch, visitors = visitors[:size], visitors[size:]
-        placed, state = store.locked(lambda con: _place(con, batch, size, now_ms))
+        placed, state = store.in_turn(lambda con: _place(con, batch, size, now_ms))  # requests first (store.py)
         if "done_ms" in state or not placed or (deadline is not None and time.monotonic() >= deadline):
             return state  # not placed: nothing this process can place is left (it goes on in a later round)
         if not visitors:  # a visitor with tab sessions in no visit again since the list was read

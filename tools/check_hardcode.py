@@ -23,7 +23,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if ROOT not in sys.path:
     sys.path.insert(0, ROOT)  # run as a script under python3 -I, the repository root is not on sys.path
 
-from tools.code_checks import folder_argument, limits  # noqa: E402
+from tools.code_checks import folder_argument, limits, repository_path  # noqa: E402
 ALLOWED_NUMBERS = (0, 1)  # -1 is the number 1 with a minus sign in front
 PROTOCOL = re.compile(r"(#|//)\s*protocol:\s*\S")
 COLOUR = re.compile(r"#(?:[0-9a-fA-F]{8}|[0-9a-fA-F]{6}|[0-9a-fA-F]{3,4})\b|\b(?:rgba?|hsla?)\(")
@@ -148,7 +148,7 @@ def hardcoded(root, exempt=None):
     exempt = exempt_paths() if exempt is None else exempt
     found = []
     for path, reader in files_to_check(root):
-        rel = os.path.relpath(path, root)
+        rel = repository_path(path, root)
         if rel in exempt:
             continue
         with open(path, encoding="utf-8") as f:

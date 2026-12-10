@@ -3,7 +3,8 @@
 What is needed: node; playwright-core (CAKE_PLAYWRIGHT, or web/node_modules/playwright-core of this checkout); a
 Chromium that starts (CAKE_CHROME, or Playwright's cache: chromium.mjs, which every browser script launches it with).
 missing() says what is not there, so a test can skip and say why.
-CAKE_EVIDENCE_DIR keeps the uploads and drive logs there instead of in a temporary directory.
+CAKE_EVIDENCE_DIR keeps the uploads and drive logs there instead of in a temporary directory, which is deleted when
+the test module ends.
 """
 import functools
 import json
@@ -11,6 +12,7 @@ import os
 import shutil
 import subprocess
 import tempfile
+import unittest
 
 from . import collector
 
@@ -45,20 +47,24 @@ def chromium_problem(chrome, playwright):
     """Why the Chromium chromium.mjs picks does not start here, or None when it does; checked once per CAKE_CHROME
     and playwright-core (the arguments), since starting it takes seconds."""
     try:
-        out = subprocess.run(["node", CHROMIUM], capture_output=True, text=True, timeout=CHROMIUM_START_S,
-                             env=dict(os.environ, CAKE_PLAYWRIGHT=playwright))
+        out = subprocess.run(["node", CHROMIUM], capture_output=True, text=True, encoding="utf-8",
+                             timeout=CHROMIUM_START_S, env=dict(os.environ, CAKE_PLAYWRIGHT=playwright))
     except subprocess.TimeoutExpired:
         return f"it did not start within {CHROMIUM_START_S} s"
     return None if out.returncode == 0 else (out.stderr.strip() or f"chromium.mjs exited {out.returncode}")
 
 
 def out_dir(name):
+    """Where a test's uploads and drive logs go: <CAKE_EVIDENCE_DIR>/<name>, kept, or else a new temporary folder,
+    deleted when the test module ends."""
     keep = os.environ.get("CAKE_EVIDENCE_DIR")
     if keep:
         path = os.path.join(keep, name)
         os.makedirs(path, exist_ok=True)
         return path
-    return tempfile.mkdtemp(prefix=f"cakejs-{name}-")
+    folder = tempfile.mkdtemp(prefix=f"cakejs-{name}-")
+    unittest.addModuleCleanup(shutil.rmtree, folder, True)
+    return folder
 
 
 def blocked_selector():

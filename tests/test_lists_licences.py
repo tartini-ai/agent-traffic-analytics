@@ -11,6 +11,7 @@ refreshes the lists from newer commits ships those commits' notices. Offline, wi
 import datetime
 import json
 import os
+import re
 import shutil
 import sys
 import tempfile
@@ -73,6 +74,40 @@ class ShippedTest(unittest.TestCase):
                     self.assertIn(words, text)
                 where = os.path.relpath(path, ROOT).replace(os.sep, "/")
                 self.assertTrue(f"`{where}`" in third_party, f"THIRD_PARTY.md does not name {where}")
+
+    def test_third_party_md_gives_the_lists_counts_and_every_key_directory(self):
+        """THIRD_PARTY.md says how much of PostHog's and ai.robots.txt's lists ships, and whose keys: the numbers
+        names.json records and each signer of signers.json, by its host or by the agent it names."""
+        with open(os.path.join(ROOT, "THIRD_PARTY.md"), encoding="utf-8") as f:
+            third_party = f.read()
+        with open(os.path.join(lists.BUNDLED_DIR, "names.json"), encoding="utf-8") as f:
+            names = json.load(f)
+        posthog, robots = names["sources"]["posthog"], names["sources"]["ai-robots-txt"]
+        sources, rows = lists_build.read_recipe()[0], {}
+        for source in ("posthog", "ai-robots-txt"):  # the row of that source and file, with the commit used
+            name = names["sources"][source]["repo"].split("/")[1].lower()
+            files = [os.path.basename(path) for path in sources["repos"][source]["files"].values()]
+            rows[source] = next(line for line in third_party.splitlines()
+                                if line.split(" | ")[0].lower().startswith(f"| {name}")
+                                and any(file in line.split(" | ")[0] for file in files))
+            self.assertIn(f"`{names['sources'][source]['commit'][:12]}`", rows[source], source)
+        for source, number, said in (
+                ("posthog", posthog["named"], "User-Agent patterns with names"),
+                ("posthog", posthog["hints"], "patterns that"), ("posthog", len(posthog["excluded"]), "left out"),
+                ("ai-robots-txt", robots["named"], "added,"),
+                ("ai-robots-txt", robots["attached"], "joined to names already on the lists"),  # any entry there
+                ("ai-robots-txt", len(robots["skipped"]), "skipped")):
+            with self.subTest(source=source, said=said):  # in that source's own row: 1511 or -511 isn't 511
+                self.assertRegex(rows[source], rf"(?<![\d,.\-]){number} {re.escape(said)}")
+        # the key directories' row names each signer once, by its host or its agent's name, and no other
+        display = {entry["id"]: entry["name"] for entry in names["names"]}
+        with open(os.path.join(lists.BUNDLED_DIR, "signers.json"), encoding="utf-8") as f:
+            ways = {host: {host, display[signer["name"]]} for host, signer in json.load(f)["signers"].items()}
+        start = "| Web Bot Auth key directories of "
+        row = next(line for line in third_party.splitlines() if line.startswith(start))
+        items = [re.sub(r"\s*\(.*\)$", "", item) for item in re.split(r", | and ", row[len(start):].split(" | ")[0])]
+        self.assertEqual(sorted(next((host for host, names in ways.items() if item in names), item) for item in items),
+                         sorted(ways))
 
     def test_the_lists_folder_holds_no_licence_of_a_source_it_does_not_use(self):
         sources, _ = lists_build.read_recipe()

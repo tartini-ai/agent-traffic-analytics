@@ -3,6 +3,478 @@
 Every release of AgentCake, newest first. Each release's files and their `SHA256SUMS` are on
 [GitHub Releases](https://github.com/tartini-ai/agent-traffic-analytics/releases).
 
+## 0.6.5
+
+Deleting a session no longer damages AgentCake's settings. Anthropic's hosted browser is shown as Claude Duet. When a
+page stays open past the end of a session, the new session keeps the signs that botscent found in the browser and its
+computer. On a server, when a proxy may have broken a Web Bot Auth signature, AgentCake checks the name that the
+signature reports against the published IP address ranges. A signature that covers the query of cake.js's upload address
+can now be verified. Apple's system font names in a browser that reports Windows, Linux or Android no longer count as a
+sign of an agent.
+
+### Upgrading from 0.6.4
+
+- 0.6.4 can't read the replays that 0.6.5 stores with lzma. To be able to go back to 0.6.4, back up your data folder
+  before you upgrade, as "Upgrading" in [`SERVER.md`](SERVER.md#upgrading) says for a server, and
+  [Upgrade AgentCake](docs/manual-install.md#upgrade-agentcake) for your computer. The way back is 0.6.4 together with
+  that backup.
+- After the upgrade, AgentCake works out the likely intent of the sessions it already has. A session's intent is worked
+  out when you open its page, and the others' in the background, newest first. Until then, a session counts only under
+  All intents.
+- The database gains four columns in its `visits` table, which keep each session's likely intent, and an index,
+  `visits_intent`, that finds the intents that are out of date, newest first. It also gains a small table,
+  `intent_revision`, a view, `intent_changed`, and the triggers that mark an intent out of date when its session
+  changes. AgentCake adds them by itself when it opens the database.
+
+### The dashboard at a web address
+
+- On a server, the dashboard can now also open at a web address of your own, such as `https://agentcake.example.com`,
+  with an email address and a password, as PostHog's login. It's off by default. Until you turn it on, the dashboard
+  opens only on the server, through an SSH tunnel, as before.
+- To turn it on, add a DNS record for the name, and turn on the dashboard's block in `deploy/Caddyfile`. Then set
+  `dashboard_listen` and `dashboard_url`, and restart AgentCake and Caddy. For the steps, see "At a web address" in
+  [`SERVER.md`](SERVER.md#at-a-web-address).
+- The first time anyone opens the address, it asks for an email address and a password, as PostHog asks its first user
+  to sign up. Whoever opens it first creates the account and is logged in, so open it right after the restart. If this
+  AgentCake isn't registered yet, the same form registers it, with the box for product update emails, as the local page
+  does.
+- You type a password once. Each password field has an eye button that shows what you typed and hides it again.
+- You log in with the email address and the password. A login lasts 14 days, and **Log out** ends it. When a login
+  fails, the page says "Incorrect email address or password." and never which one was wrong.
+- To change the password, use **Change password** in Settings. It asks for the current password. Your browser stays
+  logged in, and every other browser is logged out.
+- On the server, `agentcake dashboard password` sets the password again in a terminal. It shows the account's email
+  address, which you can keep or change, and asks for the new password twice. Every browser is then logged out. On the
+  login page, **Forgot password?** shows this command, for a forgotten password or an account that someone else
+  created first.
+- The password needs at least 15 characters. After 5 failed login attempts in a row, an IP address waits 15 minutes. A
+  wrong email address counts, and so does a wrong current password in Settings. After 100 failed login attempts in a
+  row, logging in closes until you set the password again on the server. The SSH tunnel still opens the dashboard.
+- Each response carries security headers, such as `Strict-Transport-Security` and a `Content-Security-Policy`.
+- `agentcake doctor` checks the dashboard's account, name, certificate, login and headers. Whether or not the dashboard
+  opens at a web address, it also checks that the subdomain that receives visits never opens the dashboard.
+- When a coding agent sets up AgentCake on a server, it asks whether to open the dashboard at a web address. You create
+  the account yourself, in your browser.
+- To keep an SSH tunnel to the dashboard open, `SERVER.md` adds `-o ServerAliveInterval=30` and a loop that opens the
+  tunnel again.
+
+### Security fixes
+
+- Deleting a session no longer damages AgentCake's settings. A visitor's browser picks its own session's ID, and
+  AgentCake 0.6.4 and earlier replaced a deleted session's ID, as a word, in every setting it kept, field names
+  included. If a visitor named a session `salt` and you deleted that session, or deleted all data, AgentCake stopped
+  importing web server logs. A server that reads visitors' addresses from its load balancer (`trust_lb`) also stopped
+  recording visits: every upload that carried a visitor's address failed. Both lasted until AgentCake made a new address
+  salt, which can take up to 30 days. Now a deletion changes only the one setting that names sessions: the record of the
+  sessions `agentcake migrate` couldn't copy. A server that a deletion broke this way recovers at its next upload or log
+  import after you upgrade.
+- A client that sends its request slowly no longer holds a connection to AgentCake. In AgentCake 0.6.4 and earlier, a
+  client that sent a byte now and then could keep a connection, and one of AgentCake's threads, for as long as it
+  liked. Many such clients could use up the server's connections. This was true of every port AgentCake listens on.
+  Now AgentCake drops a client that takes more than a minute to send a request's headers. It also drops a client whose
+  request body arrives at less than 500 bytes a second after the first minute. `deploy/Caddyfile` now also cuts off a
+  client that takes more than a minute to send a request's body, over HTTP/1.1 and HTTP/2. Caddy already cut off a
+  client that took more than a minute to send a request's headers.
+- Docker Compose now limits the size of each service's log. In AgentCake 0.6.4 and earlier, Docker's default log
+  driver kept each container's log in one file with no size limit, so a flood of requests could fill the server's
+  disk. Now `docker-compose.yml` keeps at most three log files of 10 MB for each service. It sets Docker's json-file
+  log driver for both services. If you set a log driver in Docker's `daemon.json`, edit or remove the `logging`
+  blocks in `docker-compose.yml`.
+- AgentCake's answers no longer name the version of Python it runs on. In AgentCake 0.6.4 and earlier, each answer
+  carried a Server header such as `BaseHTTP/0.6 Python/3.14.7`. Anyone who reached the port that receives visits could
+  read it. Now every answer with headers, on each port AgentCake listens on, says `Server: AgentCake`.
+- The monthly download of the agent lists and the city database, and `agentcake lists update`, no longer follow a
+  redirect from HTTPS to plain HTTP. In 0.6.4, a download that a server redirected from HTTPS to plain HTTP on the same
+  host was followed, so anyone on the network path could change what came back, such as the keys that verify agents'
+  signatures. Such a redirect now fails the download, as a redirect to another host already did. A redirect that stays
+  on HTTPS and on the same host is followed as before.
+
+### Likely intent
+
+- A session's page now shows its **Likely intent**, with the reasons for it, above Why this classification. A session
+  has one of six intents: Shopping, Quick visit, Collecting content, Comparing products, Login or Browsing. The intent
+  doesn't change how a session is classified or which agent it names.
+- AgentCake works out the intent from what the session's page lists under Pages visited and All actions. It reads
+  whether a page's address holds a search, such as `?q=`, and whether a visitor typed on a page, never what they
+  searched for or typed. A reason names a page by its path, without the part after `?` or `#`, so an order number or a
+  sign-in token there never shows in it. Anything that is part of the path itself does show, such as the order number
+  in `/checkout/order-received/4512/` or a token in `/checkouts/<token>/`.
+- A session gets the first of these intents that fits it:
+  - **Shopping:** it opened the cart, checkout or the order page.
+  - **Quick visit:** an Agent or Script bot session that opened one page at most, took one action at most there and
+    stayed less than 3 seconds.
+  - **Collecting content:** an Agent or Script bot session that opened 20 or more different addresses without typing,
+    its pages open for a median of less than 10 seconds.
+  - **Comparing products:** it opened a page with a search in its address, such as `?q=` or `?search=`, or it opened
+    3 or more different product pages.
+  - **Login:** it typed on a sign-in page.
+  - **Browsing:** it used a page: it clicked, scrolled, pressed a key or typed.
+
+  An Agent or Script bot session that fits none of these, and opened more than one page or stayed 3 seconds or more on
+  its one page, is Collecting content too. Any other session is Browsing. Agent sessions here include Human + agent
+  sessions, so a Human session is always Shopping, Comparing products, Login or Browsing.
+- **Your shop**, a new card in Settings under Page script, names your shop's pages by parts of their paths: product
+  pages, the cart, checkout and the order page, such as `/product/`, `/cart`, `/checkout` and `/checkout/success`.
+  Likely intent uses these pages to find the sessions that shopped or compared products. A page whose path contains
+  one of a kind's parts is that kind of page. When parts of two kinds fit one path, the longer part decides, so
+  `/checkout/success` is the order page. `agentcake config set` changes the same settings: `shop_product_paths`,
+  `shop_cart_paths`, `shop_checkout_paths` and `shop_order_paths`.
+- Product pages, the cart, checkout and the order page are the pages named under Your shop in Settings. A
+  kind of page that Your shop leaves out is recognized by common shop addresses: a path that contains `/cart` is a
+  cart, for example. When a Shopping or Comparing products reason rests on a kind of page recognized this way, a note
+  under the reasons says so. A Shopping reason also rests on the next step, the one it says the session didn't reach:
+  if Your shop names the cart but not checkout, "Opened the cart (/basket). Didn't reach checkout." comes with the
+  note. Sign-in pages are always recognized by common addresses, such as `/login`, and a Login's reasons always end with
+  a note that says so.
+- In a Human + agent session, a Shopping, Comparing products or Login reason says who took each step: the agent, the
+  human, or someone, when AgentCake can't tell. For example: "The agent opened the cart (/cart)."
+- Session replay has a Likely intent filter. Its menu shows how many sessions have each intent under the other
+  filters.
+- On the dashboard, Top agents has a Likely intent filter too. With an intent selected, Top agents counts only the
+  sessions with that intent. The rest of the dashboard still counts every session in the date range.
+- AgentCake keeps each session's intent. When the session changes, such as when a page view arrives, AgentCake works
+  the intent out again in the background, newest first, or when you open the session's page. When you change Your
+  shop, it does this for every session. Until then, a session counts under the intent it had. A session whose intent
+  was never worked out counts only under All intents.
+
+### Detection
+
+- When a page stays open past the end of a session, the new session now keeps botscent's reasons about the browser and
+  its computer. After 30 minutes without activity, the next action on the page starts a new session. In 0.6.4, the new
+  session lost these reasons, such as the webdriver flag or the signs of Muse's cloud browser, Instinct's cloud desktop
+  or Grok Bot's cloud computer. The new session could then count as Human with the Limited evidence tag. Signs that an
+  agent was active on the page, such as ChatGPT for Chrome's badge, stay in the session where they were seen.
+  Contributed by Vamsi-klu in [#37](https://github.com/tartini-ai/agent-traffic-analytics/pull/37).
+- On a server, a Web Bot Auth signature that doesn't match its signer's key no longer stops the name check when it
+  covers a part of the request that a proxy may rewrite, such as the path. AgentCake now checks the name that the
+  signature reports against the IP address ranges that the name's company publishes for it, as it does for a name
+  without a signature. An address in those ranges verifies the name, and an address outside them makes the visit an
+  impersonation. If the company publishes no range for the name, or AgentCake has no address to check, the name is at
+  most Likely. In 0.6.4, the name was at most Likely and the address wasn't checked. Contributed by Vamsi-klu in
+  [#38](https://github.com/tartini-ai/agent-traffic-analytics/pull/38).
+- On a server, AgentCake now reads the query of the address that cake.js uploads to, such as `?z=gzip`, when it checks a
+  Web Bot Auth signature. It reads the query as it arrived, only for this check, and doesn't store it. A signature that
+  covers the query can now be verified. In 0.6.4, the query was dropped before the check, so such a signature couldn't
+  be verified. AgentCake checks a signature when an upload arrives, so an upload received before the upgrade keeps the
+  result its signature got then, even when its session is classified again. Contributed by Vamsi-klu in
+  [#39](https://github.com/tartini-ai/agent-traffic-analytics/pull/39).
+- Anthropic's hosted browser is now shown as Claude Duet. The browser adds Claude-Agent to its User-Agent, and
+  Anthropic's help center names Claude Duet as a product that uses this browser. Other Claude products may use it too,
+  and their visits also show as Claude Duet. The User-Agent token `Claude-Agent`, the list id `claude-agent` and the IP
+  address range Anthropic Claude-Agent keep their names. Contributed by Vamsi-klu in
+  [#40](https://github.com/tartini-ai/agent-traffic-analytics/pull/40).
+- Sessions that an earlier version of AgentCake named Claude-Agent now show and count as Claude Duet. A session whose
+  replay was removed to free space isn't classified again, so its page still shows Claude-Agent for the tabs judged with
+  that name.
+- A browser that reports Windows, Linux or Android but resolves the `-apple-system` or `BlinkMacSystemFont` font name is
+  no longer a sign of an agent. Linux systems can resolve these names through font aliases, so a person's Linux desktop
+  could look like a disguised Mac. A disguised browser on a Mac, such as Camoufox reporting Windows, now counts as an
+  agent only by its other signs. The session page still lists the reason. Contributed by Vamsi-klu in
+  [#40](https://github.com/tartini-ai/agent-traffic-analytics/pull/40).
+- A session's class and its percent no longer say opposite things. The percent says how sure AgentCake is of the class.
+  When it's under 50%, the class now goes to the more likely side, and never towards an agent. An Agent or a Human +
+  agent whose agent percent is under 50% is now a Human, at 100 minus that percent. The agent's traces and name stay in
+  its reasons. A Human whose percent is under 50% now has the Limited evidence tag. In 0.6.4, a session could show
+  Human + agent, 18%, or Human, 43%. In the data sets AgentCake is tested on, no session moves towards Agent. 18 test
+  sessions made by joining an agent's recording to a person's are now Human, and 102 Humans now have the Limited
+  evidence tag.
+- A session with the Limited evidence tag no longer shows a percent, on the session page or in the session list. No
+  layer found evidence that counts, and the session page now says so. In 0.6.4, such a session still showed a percent,
+  such as 50%, the percent of no evidence, or 19% from a single pointer movement that the behavior model took for an
+  agent's.
+- Traces that count only together with another trace or with agent-like behavior no longer lower a person's percent
+  when they're alone. In 0.6.4, they did: a person whose behavior gave 69% could show Human, 43%.
+- In a session of several tabs, a tab with the Limited evidence tag where a person acted long enough to count now keeps
+  the person's part next to an agent's tab, so the session is Human + agent. The person's stretch needs the length that
+  makes a tab with its own agent traces Human + agent. In 0.6.4, a tab with limited evidence counted for nothing next to
+  an agent's tab, so the session was an Agent. Sessions recorded before the upgrade get this when AgentCake classifies
+  them again. In the data sets AgentCake is tested on, no session changes.
+- When you import your web server's log, a signed request that may be another request's no longer names or verifies
+  the session's agent. That's a log line matched to a page view by its time alone, one whose path, host or scheme isn't
+  the page's or can't be read, and one matched to a page whose address was cut at its maximum length. Its signature now
+  only says that a name the session claims doesn't match. AgentCake uses this reading only when it makes the session
+  no more of an agent's, and otherwise classifies the session as before. In 0.6.4, a verified signature on such a line
+  named the session's agent, and a forged one made the session an Agent impersonating the signer. A line imported
+  before the upgrade kept no host, so when AgentCake classifies its session again, only its path is compared. The data
+  sets AgentCake is tested on have no imported log, so no session there changes.
+- In such a session, a product that drives its own cloud browser, such as Muse or Grok Bot, is now named by its own
+  traces. Chrome with Muse's trace, a person's long stretch of activity and a verified ChatGPT signature on a line of
+  this kind now shows Human + agent, Muse. In 0.6.4, it showed Human + agent, ChatGPT, verified. The class doesn't
+  change.
+- A User-Agent cut short after `AppleWebKit/537.36` no longer names an automated browser. Such User-Agents come from
+  copied lists of fake ones. One is now only a weak sign among a session's reasons, as a User-Agent cut short after
+  `Safari/537.3` already was. In 0.6.4, it named an automated browser, Truncated WebKit UA, so such a visit counted as
+  an Agent.
+- NotebookLM is now one agent, Google's, and Google's published addresses verify it whether its User-Agent says
+  `Google-NotebookLM` or `NotebookLM`. In 0.6.4, the lists had a second NotebookLM, so a request whose User-Agent said
+  `NotebookLM` alone wasn't verified, even from Google's addresses.
+- A request from MiniMax Agent, or one whose User-Agent is just `node` or `Ruby`, now gets its name: MiniMax Agent,
+  Node.js fetch or Ruby Net::HTTP. In 0.6.4, two entries on the lists matched each of these User-Agents, so such a
+  request got no name, only a reason saying that its User-Agent matched more than one name.
+- The company shown with an agent or bot is now a company's name, from the company's own page or from a list, or
+  none. In 0.6.4, "Unknown" counted as a company, and some agents showed a whole sentence from a list as their company,
+  such as "Cloudflare that returns rendered website content for research". The companies of 58 names change: 16 gain
+  one, 17 show a shorter or corrected one (Allen Institute for AI is now Ai2), and 25 show none, as no page names one.
+- A click is now a teleport only when the behavior model saw the pointer jump. That means a jump of more than 100
+  pixels in under 50 ms just before the click, or no pointer move at all before it. In 0.6.4, a click right after the
+  session's first recorded move was a teleport too. That fit a pointer at rest that moved once before a click.
+- Fast arrivals now count only from the press before. In 0.6.4, a pointer path could reach back across earlier presses.
+  One fast approach followed by quick presses with small moves in between counted as several fast arrivals. Now a
+  press arrives fast only when its own part of the path, after the press before it, also reaches the target at full
+  speed.
+- When either check no longer counts in a session, the timeline judges the actions it covered by their own evidence.
+  The stretch it covered still separates the timeline's parts. Without that, the timeline could join a person's actions
+  next to it to the agent's part and give the agent more of the session. A person's part that such an action begins
+  starts no later than it did. The agent percent of an Agent or Human + agent session reads those actions as before, so
+  it's never surer. A Muse or Grok Bot session that showed a person taking over the live view still does.
+- A trace that counts only together with another kind of trace or with agent-like behavior is now evidence only when
+  its own kind has that company. In 0.6.4, once one kind had it, the session page listed every such trace as an
+  agent's, also a trace of a kind that had none. Such a trace is now listed in grey, as something seen, and doesn't
+  count as evidence. Classifications and their percentages don't change.
+- The behavior model now recognizes the scrolls a page makes by itself after the visitor scrolled it, such as a smooth
+  scroll after a key press, after a link to a place on the page or after a swipe on a touch screen. A scroll counts as
+  the page's own when it comes at most a quarter of a second after the scroll before it, and at most 2 seconds after
+  the last scroll that a wheel, a key, a touch or a held button made. It now counts as a scroll with the visitor's input
+  behind it. In 0.6.4, it counted as scrolling without a wheel, which looks like an agent's. In the data sets AgentCake
+  is tested on, this changes one session, a test agent's. It is still an Agent at 99%, with one kind of evidence fewer.
+  No session moves towards Agent, and no person's session changes.
+- The lists that ship with AgentCake were built on 2026-12-08. They add one search crawler, FreeSerp's FreeSerpAIBot,
+  from ai.robots.txt. ChatGPT's key directory has two new keys, and Parallel's Shap-User is a new request signer, with
+  its two keys. The published addresses of ChatGPT-User, iCloud Private Relay and AWS changed.
+
+### Local page
+
+- Under **Why this classification**, the session page shows only evidence that helps tell a human from an agent.
+  Reasons that AgentCake keeps for information only don't appear there anymore, because they never change a
+  classification. For example, a browser's time zone or languages might not match the country of its IP address.
+  Many sessions might also come from one IP address. This also applies to the reasons about crawler-like patterns and
+  pauses before actions. AgentCake still finds and keeps these reasons. Sessions classified before the upgrade don't
+  show them either. Checks against the IP ranges that operators such as Google and OpenAI publish still appear under
+  **Verification**.
+
+### Local API
+
+- `GET /api/sessions` takes `intent`: only the sessions with that likely intent, one of `shopping`, `quick_visit`,
+  `collecting`, `comparing`, `login` and `browsing`. An empty `intent` is the same as none; any other value gets 400.
+  It narrows `total`, `counts` and `agent_names` too. Each row gives `intent`, `{"key", "label"}`, or `null` for a
+  session whose intent was never worked out; one waiting to be worked out again keeps its last one. After an upgrade
+  from before 0.6.2, a session not yet joined across tabs has `null` until it is joined, though its page shows its
+  intent. The answer gives `intent_counts`: how many sessions have each intent under every other filter.
+- `GET /api/web` takes `intent` too, with the same values. It narrows `agents`, the list that Top agents shows, to the
+  sessions with that intent. The rest of the answer still counts every session in the range.
+- `GET /api/session/<id>` gives `intent`: the session's likely intent with its reasons, `{"key", "label", "reasons",
+  "guessed"}`, or `null`. Each reason is `{"text"}`. `guessed` is `true` when a reason rests on a page that common
+  addresses recognized, and the last reason is then the note that says so. `session.intent` gives its key and label.
+- `GET /api/settings` gives, and `POST /api/settings` takes, the four shop settings. Each part starts with `/`, without
+  a query string or fragment, and a pasted web address keeps its path.
+
+### Starting and stopping AgentCake
+
+- On Windows, `agentcake start` runs AgentCake in the background, apart from the terminal and with no window, and its
+  update check runs the same way at the lowest priority. Both run in Python's UTF-8 mode. If the program that ran the
+  command doesn't let AgentCake run apart from it, such as an AI tool's sandbox, `start` says that AgentCake may stop
+  when that command ends, and to run `agentcake start` in your own terminal.
+- On Windows, `agentcake stop` asks AgentCake to stop through its local page, then waits up to 10 seconds for it to
+  exit. If it's still running, `stop` gives the `taskkill` command that ends it. If Windows doesn't let your account
+  see whether it exited, because it runs as another user or as administrator, `stop` says to run it again in a
+  terminal run as administrator.
+- `agentcake stop` stops only the AgentCake of your data folder. It first checks that the AgentCake answering on its
+  port keeps its data in this folder and runs as the process that `cake.pid` names. In 0.6.4, on macOS and Linux,
+  `stop` signalled whatever process had that ID, so after a restart it could end another program that had been given
+  the same ID, and say that AgentCake had stopped. On macOS and Linux, an AgentCake before 0.6.5, which doesn't report
+  its process ID, is stopped once its command line shows that it's AgentCake's server.
+- `agentcake start` waits up to a minute for AgentCake to answer (`start_wait_s`, 60 seconds by default). After 6
+  seconds, it says once that AgentCake is taking longer than usual. If AgentCake is still starting after a minute, or
+  when you press Ctrl+C, `start` says so and gives its address and the log, and AgentCake goes on starting. In 0.6.4,
+  `start` waited 6 seconds and then said that AgentCake didn't come up, though a slow or busy disk had only delayed it.
+  If connections to the local page are blocked here, such as by an AI tool's sandbox, `start` stops the AgentCake it
+  started after 6 seconds, and says to run `start` in your own terminal.
+- If another data folder's AgentCake answers on the port, `agentcake start` names that folder and starts nothing. In
+  0.6.4, `start` said that AgentCake was already running whenever any AgentCake answered on the port, such as a
+  server's through an SSH tunnel.
+- `agentcake start` writes `cake.pid` whole or not at all. If it can't write it, for example on a full disk, it stops
+  the AgentCake it just started and says why. In 0.6.4, `start` ended with a traceback there and left AgentCake
+  running without `cake.pid`, so `agentcake stop` couldn't find it. Two `agentcake start` commands at once now leave
+  one AgentCake running, the one that `cake.pid` names. In 0.6.4, both said that AgentCake had started, and `cake.pid`
+  could name the one that had ended.
+- `agentcake stop` and `agentcake delete --session <id>` say what to do next wherever they stop short, and name the
+  command to run. For example, connections to the local page may be blocked here, usually by an AI tool's sandbox.
+  `cake.pid` may name a process that doesn't answer as AgentCake, or be unreadable. Or the AgentCake that runs may be
+  another data folder's, or one that another user or an administrator started.
+
+### Fixes
+
+- Replays are now stored with lzma, which Python 3.11 and later can read. A Python built without the lzma module, which
+  is rare, stores them with zlib. Before 0.6.5, AgentCake stored replays with zstd on Python 3.14, as in the Docker
+  image, and Python 3.11 to 3.13 can't read zstd. On Python 3.14, AgentCake now converts those replays to lzma at night.
+  After that, Python 3.11 and later with lzma can read the data folder. Until then, Python 3.11 to 3.13 shows such a
+  replay as one it can't read, and `agentcake doctor` says how many are left and which Python reads them. `SERVER.md`
+  says more in [Python and replay compression](SERVER.md#python-and-replay-compression).
+- The server middleware now ignores spaces, tabs and line breaks around its secret, in Node.js, Python, PHP and the
+  WordPress plugin. In 0.6.4, a secret saved with a line break at its end, as a pipe in PowerShell or a paste can leave
+  it, made tokens that AgentCake couldn't verify. A secret that AgentCake makes holds none of these characters, so a
+  working setup stays the same. In PHP, copy all three files: with 0.6.4's `cake_edge.json`, the new `cake_edge.php`
+  turns itself off and says so in the error log, and your pages keep working.
+- On the session page, the title, the timeline's hand-offs, who took each action in All actions and Share of actions now
+  follow the same turns. Each "then" in the title is a hand-off on the timeline. Typing in a field is split where the
+  typist changes, and a scroll stays with the wheel that caused it. Next to an agent's tab, a tab with the Limited
+  evidence tag gives the person only the actions of a stretch long enough to count, as the classification does, and its
+  other actions are Unknown. A Human + agent session whose person has no action in All actions is now titled like
+  "Claude in Chrome, with a human in the browser". In 0.6.4, the title and the timeline counted the turns of a session
+  of several tabs separately, so the title could say "then" where the timeline showed no hand-off. Classifications don't
+  change. In the data sets AgentCake is tested on, with every session classified again, as AgentCake does after the
+  upgrade, the 49 sessions of several tabs keep their titles and hand-offs, and Share of actions changes in 3 of them,
+  by up to 6 points.
+- On the session page, the agent's part of Share of actions is now rounded on its own, to the nearest whole percent,
+  with a half rounded down. The Human and Unknown parts share the rest. In 0.6.4, the three parts were rounded
+  together, so the agent's part could be a point off its own count: 4 of 11 actions showed Agent 37%, and now show 36%.
+- After an upgrade, AgentCake no longer uses lists that an earlier version downloaded. Such lists could be dated after
+  the new release's own lists and undo what the release changed until the next monthly update. The release's own lists
+  now serve until AgentCake downloads lists of its own, which it does the next day instead of a month after the earlier
+  version's last update.
+- A downloaded copy of the lists that AgentCake can't read no longer stops it. AgentCake skips such a copy and uses the
+  newest readable one, or the release's own lists. That's a copy with a pattern that Python can't compile, such as a
+  repeat count past its limit or groups nested too deeply, JSON nested too deeply, or a damaged header. In 0.6.4, such
+  a copy stopped `agentcake lists`, `agentcake doctor`, the update that would have replaced it, and every
+  classification. A copy whose files come from different updates is now skipped too. In 0.6.4, it was used. The
+  monthly update now reads the new lists before it puts them in place, so it no longer writes lists that AgentCake
+  can't read: it's tried again later, and the lists in use stay.
+- On Windows, when the monthly update of the agent lists or `agentcake lists update` fails, it now removes its
+  unfinished folder also while another program, such as a virus scan, holds one of its files for a moment. In 0.6.4,
+  each such failure could leave a `.incoming-` folder in the `lists` folder of the data folder.
+- A session's replay no longer shows Pause with nothing moving after you press Play. In 0.6.4, it did in two cases.
+  In one, you paused, jumped into a stretch of about 20 seconds or more with nothing recorded, and pressed Play, in a
+  replay that AgentCake had compressed again, which it does at night after 14 days. In the other, with Follow the
+  visitor, you paused during a tab's last mouse movements and pressed Play, and the replay didn't go on to the next tab
+  either.
+- With Follow the visitor, the replay now plays each tab until the visitor turns to another tab, and goes on there at
+  that moment. In 0.6.4, it went on to the other tab as soon as the tab's last recorded event had played, and skipped
+  the time between. After a pause and a jump past a tab's last recorded event, Play now plays on from there too. In
+  0.6.4, it played that tab again from its start.
+- When you pick one tab instead of Follow the visitor, Play in the time between two parts of that tab now plays on into
+  the second part. A tab has two parts when it went quiet for 30 minutes and then went on. In 0.6.4, Play there played
+  the first part again from its start.
+- When a replay ends, or you jump to its end, the animations of the recorded page now stop, as they do when you pause.
+  In 0.6.4, they kept moving.
+- The replay no longer moves the keyboard focus into the recorded page at a moment when the visitor focused a field,
+  such as by clicking into it. In 0.6.4, it did, so after that moment the arrow keys no longer moved the timeline. Such
+  a field now shows without the browser's focus outline.
+- When AgentCake can't write a file in its data folder, such as when the disk is full, its error now names the file. In
+  0.6.4, a deletion said "could not finish the deletion: [Errno 28] No space left on device" without the file, and
+  `cake.log` said the same. When AgentCake may not create its lock files in the data folder, such as in a folder that
+  belongs to another user, the error now says that permission was denied, with the file's name. In 0.6.4, it said that
+  the file didn't exist.
+- `agentcake delete --session <id>`, with or without `--dry-run`, now says why it stopped when it can't read a file it
+  needs, such as `config.json` while an antivirus or sync tool on Windows has it open. A deletion says that it deleted
+  nothing, and a dry run that it couldn't check what it would delete. Both give the error, which names the file. In
+  0.6.4, both printed a traceback.
+- When `agentcake delete --session <id>` can't rewrite the database or a backup, which removes the traces of what it
+  deleted from the file's free space, it now says why: the file was in use, the disk had no room, or what the error
+  says. In 0.6.4, it always told you to free some disk space, also when another program had the file open.
+- A `config.json` that isn't valid JSON, such as one that an editor is still saving or one with a typo, no longer makes
+  every command print a traceback. Each command now names the file, the line and the column, and says to wait until the
+  editor is done or to fix that line, and then to try again. It exits with 1. The same goes for a `config.json` that
+  isn't UTF-8 or doesn't hold a JSON object.
+- If AgentCake can't finish writing `srv_secret`, the server middleware's secret, such as on a full disk, it now removes
+  the file and says why. In 0.6.4, the file stayed empty or cut short, and AgentCake never made a new secret.
+- Only one AgentCake process changes a data folder at a time. A running AgentCake holds its folder, and so do `agentcake
+  delete --session <id>` and `agentcake migrate` while they change it. Another process waits up to 3 seconds for the
+  folder, then says which process holds it and changes nothing: `agentcake start` starts no second AgentCake. A command
+  that has to create `cake.db` or update an older one while another process does that waits until it is done, up to
+  `db_timeout_s` (10 seconds by default), and then goes on with it. In 0.6.4, `start` and `migrate` looked for an
+  AgentCake on the configured port only, and `delete` also at the process in `cake.pid`, which only `agentcake start`
+  writes. After `agentcake config set port`, a second AgentCake of the same folder could start beside the first, and
+  `migrate` could run beside it, as could `delete` beside one run with `agentcake serve`, all writing to `cake.db` and
+  the replays.
+- `agentcake delete --session <id>` names a damaged `cake.db` with SQLite's own words and says how to go on: stop
+  AgentCake, delete `cake.db-wal` and `cake.db-shm`, and put a backup of `cake.db` in its place. A file that another
+  program is using, such as a backup or sync tool, a virus scan or an editor, is named too, with what to do. In 0.6.4,
+  a dry run, or a deletion with AgentCake not running, ended there with a traceback.
+- `agentcake delete --session <id>` now deletes nothing when the replay data that `cake.db` gives for the session
+  doesn't name a session, as it already did when that data named another session or wasn't replay data. In 0.6.4, it
+  overwrote those bytes with zeros.
+- `agentcake config set` refuses `nan` and `inf` for a number setting, as it refuses any other value that's no number.
+  In 0.6.4, it saved them, and the commands that use those settings then had no number to wait or compare with.
+- `POST /api/delete` deletes every session only for `{"all": true}`. Any other value, such as `{"all": 1}`, is a bad
+  request (400). In 0.6.4, `{"all": 1}` deleted every session too.
+- The commands that ask AgentCake's local page, such as `agentcake status`, `stop` and `delete`, read at most 16 MiB of
+  an answer, and print the words of an error answer as one line of printable text, at most 400 characters. In 0.6.4,
+  another program on AgentCake's port could make them read without end, or print a terminal's control characters.
+- When AgentCake fails while it answers a request, it now writes one line in `cake.log` that names the request and the
+  error, and answers 500 if its answer hasn't begun. A request whose client has gone writes no line. In 0.6.4, on each
+  port that AgentCake listens on, each such request ended without an answer and wrote a whole traceback in `cake.log`.
+- After `agentcake logs import`, a page view that has the visitor's address but no `User-Agent` header no longer counts
+  as one without an address. In 0.6.4, when no line of the log matched a visit, such page views could make `agentcake
+  doctor` say that the uploads carry no visitor address, and to turn on `trust_lb`.
+- A round of classification that fails no longer holds back the night work, in which AgentCake compresses older
+  replays again. In 0.6.4, that work didn't run while classification kept failing.
+- While AgentCake classifies sessions in the background, an upload from your site and `agentcake doctor` now wait at
+  most for the one session being classified, and go before the next one. The dashboard no longer waits for it: a page
+  shows each session's last classification, and newer data is classified with the next upload, the next page or the
+  background round. After an upgrade, when AgentCake classifies every session again, a busy small server could make them
+  wait for several sessions in a row: the dashboard took up to 10 seconds to open, and `agentcake doctor` said that
+  AgentCake on this computer wasn't responding and skipped three checks. 0.6.4 did this too. Opening a session
+  classified before the upgrade classifies it first, and a very large session can take a minute; uploads still
+  wait for the one session being classified. Once it has connected, `agentcake doctor` now waits up to a minute for
+  AgentCake to take its self-check, and for the answer to its test upload through your server's address. If AgentCake is
+  still busy, or something in front of it stops waiting first, doctor says that AgentCake isn't responding and skips
+  those checks, instead of reporting a problem with the route. If it can't connect, it says so at once, as before.
+- While AgentCake classifies your sessions again after an upgrade, the dashboard, the session list and a session's page
+  now open faster: the classification in progress pauses while a page loads, for up to 5 seconds in all for each
+  session. This needs Python 3.12 or later, which the Docker image has. On a small server, a page can still take a few
+  seconds while AgentCake classifies, more often with Python 3.11.
+- The dashboard, the session list, web analytics and the funnel no longer slow down with the square of the number of
+  sessions: with 10,000 sessions, the overview of the last 7 days took about 4 minutes, and now takes under a
+  second.
+
+### Evaluation
+
+- In `agentcake eval`, the takeover measures A3 and A4 now count each action as the session page shows it. In a
+  session with the Limited evidence tag, the actions of an agent stretch that the classification didn't count are
+  Unknown. A session that AgentCake leaves out, such as a page that was prerendered and never shown, is no longer
+  scored, as a Script bot's isn't. In 0.6.4, A3 and A4 counted such actions as the agent's, and scored a session left
+  out. In the takeover data sets the gate judges, four sessions have the Limited evidence tag, and none is left out.
+  All four are splices of a person's recording with Claude in Chrome. On those splices, A4 goes from 6.35 to 6.56
+  points, within its limit of 10, and A3 doesn't change.
+- `agentcake eval`'s calibration table now checks the session percent without Script bot sessions. The check reads a
+  session's percent as the chance that an agent acted, and a Script bot's percent says how sure AgentCake is of the
+  bot's name. The data sets AgentCake is tested on have no Script bot session with an answer, so no figure changes.
+
+### Documentation
+
+- [`docs/agents.md`](docs/agents.md) lists every AI agent and bot AgentCake can name and how it recognizes each: by
+  User-Agent, signature, published address range or traces in the page. It's written from the lists that ship with
+  AgentCake. It has a table of the agents that act for people in a browser, and it names the agents AgentCake can't
+  name yet.
+- [`docs/compare.md`](docs/compare.md) sets AgentCake beside web analytics, bot protection and botscent. It asks eight
+  questions and answers each for every tool from the tool's own documentation, with the page and the day it was read.
+- `llms.txt` now lists both pages.
+- The install guides now cover Windows 10 and 11. Where a command for macOS or Linux doesn't work on Windows,
+  [`INSTALL.md`](INSTALL.md) and the [manual install guide](docs/manual-install.md) give one that works in Windows
+  PowerShell 5.1 and PowerShell 7.
+- With [`INSTALL.md`](INSTALL.md), a coding agent that installs or upgrades AgentCake now looks for the shop's pages in
+  the website's code. Its plan always shows what it found for you to confirm, also when the website isn't a shop. It
+  then sets the pages you confirmed under Your shop, and its last message says what it set, or why it set none.
+
+### Other changes
+
+- When your coding agent asks where AgentCake runs, it recommends a server, which receives the visits of all your
+  website's visitors. It says that AgentCake on your computer receives none of your website's visits. It no longer
+  calls your computer a trial or gives it a price.
+- The shadcn CLI, which adds components to the local page's source, is now 4.23.1. Its newer ts-morph brings minimatch
+  11.0.10, so `web/package.json` no longer sets minimatch's version. With 11.0.9, set before, an options object with a
+  `__proto__` key could change how later calls with the same pattern match (GHSA-3924-r96c-gp9w). minimatch is used
+  only during development and is in no release file. The built local page is unchanged, apart from the shadcn version
+  that its third-party notices name.
+- AgentCake's page on PyPI now has keywords, classifiers and a Documentation link to the README of the release.
+
+### Known limits
+
+- Deleting a session also removes the lines of `cake.log` that contain the session's ID as a word. `cake.log` is the log
+  that `agentcake start` writes on your computer. A visitor's browser picks its own session's ID, so if a visitor names
+  a session after a common word in the log, such as `Traceback`, deleting that session, or deleting all data, removes
+  every line with that word. Your settings and recorded visits aren't affected.
+
 ## 0.6.4
 
 Session replay lists every route of a single-page app, and the session list and the session page count them as the

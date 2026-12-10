@@ -5,11 +5,11 @@ default certificate check (ssl.create_default_context: the chain up to a trusted
 browser checks them). A test stands its own in (tests/doctor_public_fixtures.FakeNet): made-up DNS leading to servers on
 127.0.0.1, and a certificate check that trusts only a test authority.
 
-exchange(net, url, method, headers, body, timeout) -> Exchange(answer, error, certificate): the answer (status, its
-headers in order, its body), or the error that kept the request from being answered (no DNS record, no connection, a
-certificate the check refused, an answer that is not HTTP), and for https the certificate that passed the check (the
-dictionary ssl.SSLSocket.getpeercert() gives). The request goes to the addresses the resolver gives, in order, with the
-URL's host name as Host and as the TLS server name.
+exchange(net, url, method, headers, body, timeout) -> Exchange(answer, error, certificate, sent): the answer (status,
+its headers in order, its body), or the error that kept the request from being answered (no DNS record, no connection,
+a certificate the check refused, an answer that is not HTTP), for https the certificate that passed the check (the
+dictionary ssl.SSLSocket.getpeercert() gives), and whether the request went out before the error. The request goes to
+the addresses the resolver gives, in order, with the URL's host name as Host and as the TLS server name.
 """
 import errno
 import http.client
@@ -32,7 +32,8 @@ DAY_FORMAT = "%Y-%m-%d"
 UNANSWERED = (OSError, ValueError, http.client.HTTPException)
 
 Answer = namedtuple("Answer", "status headers body")  # headers: [(name, value)] as they came
-Exchange = namedtuple("Exchange", "answer error certificate")
+# sent: whether the request went out (was written) before an error; an answered exchange's always did
+Exchange = namedtuple("Exchange", "answer error certificate sent", defaults=(True,))
 
 
 class Network:
@@ -81,21 +82,33 @@ class _Connection(http.client.HTTPConnection):
         raise refused
 
 
-def exchange(net, url, method, headers, body=None, timeout=None):
-    """One request and its answer (the module docstring)."""
+def exchange(net, url, method, headers, body=None, timeout=None, cut_body=False, read_s=None):
+    """One request and its answer (the module docstring), and whether the request went out before an error. cut_body:
+    an answer whose body fails to come whole once its status and headers did (cut short, or stalled past the timeout)
+    keeps them, with what came of the body, as for an upload, whose answer cake.js reads by its status alone. read_s:
+    once the request went out, how long each read of the answer may wait, in place of timeout."""
+    sent = False
     try:
         parts = urlsplit(url)
         host, port = parts.hostname, parts.port or DEFAULT_PORTS[parts.scheme]
         connection = _Connection(net, parts.scheme, host, port, net.resolve(host, port), timeout)
         try:
             connection.request(method, (parts.path or "/") + ("?" + parts.query if parts.query else ""), body, headers)
+            sent = True  # the name, the connection and the TLS handshake are behind it: errors now come after it
+            if read_s is not None:
+                connection.sock.settimeout(read_s)
             response = connection.getresponse()
-            return Exchange(Answer(response.status, response.getheaders(), response.read()), None,
-                            connection.certificate)
+            try:
+                content = response.read()
+            except UNANSWERED as cut:
+                if not cut_body:
+                    raise
+                content = getattr(cut, "partial", b"")
+            return Exchange(Answer(response.status, response.getheaders(), content), None, connection.certificate)
         finally:
             connection.close()
     except UNANSWERED as error:
-        return Exchange(None, error, None)
+        return Exchange(None, error, None, sent)
 
 
 def header(answer, name):

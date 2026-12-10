@@ -1,13 +1,22 @@
 # AgentCake: the recommended Apache access log for `agentcake logs import` (SERVER.md, "Server logs").
 #
 # It adds what Apache's combined format leaves out: the time in milliseconds, the Host header (checking a Web Bot Auth
-# signature over @authority needs it), Accept-Language, the Sec-Fetch-* headers, Sec-CH-UA and the three Web Bot Auth
-# headers (Signature-Agent, Signature-Input, Signature). AgentCake finds the format by itself, or takes
-# `--format apache-agentcake`. The log stays yours: AgentCake reads it where it is, never copies it, and keeps nothing
+# signature over @authority needs it), Accept-Language, the Sec-Fetch-* headers, Sec-CH-UA, the three Web Bot Auth
+# headers (Signature-Agent, Signature-Input, Signature) and Sec-Purpose, which a page request that the browser makes in
+# advance (a prefetch or a prerender) carries. AgentCake finds the format by itself, or takes
+# `--format apache-agentcake-2`. The log stays yours: AgentCake reads it where it is, never copies it, and keeps nothing
 # of a line that matches no visit. Like any access log it holds visitors' addresses: rotate it as you rotate the others.
+#
+# The format that AgentCake recommended up to 0.6.4 (apache-agentcake) ends before Sec-Purpose. AgentCake still
+# reads it. Once `agentcake logs import` runs AgentCake 0.6.5 or later, `agentcake doctor` names Sec-Purpose as
+# missing. To add it, first upgrade AgentCake on your AgentCake server, and then on the machine that runs
+# `agentcake logs import`. An earlier server doesn't keep Sec-Purpose, and an earlier import can't read the new lines.
+# Then replace your LogFormat ... agentcake with the one below and reload Apache.
+# AgentCake reads the lines from before and after the change in the same file. The key in front of Sec-Purpose
+# (sec_purpose=) tells this format apart from an older one with a field of your own added at the end.
 
 # mod_log_config, in the server configuration or in your site's <VirtualHost>:
-LogFormat "%a [%{msec}t] \"%r\" %>s \"%{Host}i\" \"%{User-Agent}i\" \"%{Accept-Language}i\" \"%{Sec-Fetch-Site}i\" \"%{Sec-Fetch-Mode}i\" \"%{Sec-Fetch-Dest}i\" \"%{Sec-Fetch-User}i\" \"%{Sec-CH-UA}i\" \"%{Signature-Agent}i\" \"%{Signature-Input}i\" \"%{Signature}i\"" agentcake
+LogFormat "%a [%{msec}t] \"%r\" %>s \"%{Host}i\" \"%{User-Agent}i\" \"%{Accept-Language}i\" \"%{Sec-Fetch-Site}i\" \"%{Sec-Fetch-Mode}i\" \"%{Sec-Fetch-Dest}i\" \"%{Sec-Fetch-User}i\" \"%{Sec-CH-UA}i\" \"%{Signature-Agent}i\" \"%{Signature-Input}i\" \"%{Signature}i\" sec_purpose=\"%{Sec-Purpose}i\"" agentcake
 CustomLog "${APACHE_LOG_DIR}/agentcake.log" agentcake
 
 # %a has to be the visitor's address, the same one your load balancer sends AgentCake as its client IP header.

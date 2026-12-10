@@ -11,13 +11,13 @@ never answers is NotSent, saying why. What a data folder sent is kept in its dat
 import json
 import os
 import sys
-import tempfile
 import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
 sys.path.insert(0, HERE)
 from receiver import Receiver, closed_url  # noqa: E402
+import cake_home  # noqa: E402
 from agentcake import config, register, store  # noqa: E402
 from agentcake.wording import product  # noqa: E402
 
@@ -151,7 +151,7 @@ class Send(unittest.TestCase):
 
 class Kept(unittest.TestCase):
     def setUp(self):
-        os.environ["CAKE_HOME"] = tempfile.mkdtemp(prefix="cake-test-")
+        cake_home.scratch(self.addCleanup)
         os.environ.pop("CAKE_PORT", None)
         config.save_user(site_key="ck_registration", disk_min_free_mb=0)
 
@@ -163,7 +163,7 @@ class Kept(unittest.TestCase):
             self.assertEqual(register.kept(con), {"body": written(), "sent_ms": 1_794_475_800_000})
         finally:
             con.close()
-        os.environ["CAKE_HOME"] = tempfile.mkdtemp(prefix="cake-test-")
+        cake_home.scratch(self.addCleanup)
         con = store.db()
         try:
             self.assertIsNone(register.kept(con), "another data folder has not registered")

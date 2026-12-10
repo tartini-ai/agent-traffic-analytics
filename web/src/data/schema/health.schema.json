@@ -5,10 +5,11 @@
   "description": "GET /api/health : read by `agentcake doctor` and the install check (the same fields as AgentCake 0.3.4); the pages don't use it.",
   "type": "object",
   "additionalProperties": false,
-  "required": ["ok", "version", "home", "site_key", "sessions", "real_sessions", "selfcheck_visits", "space", "address_check", "places", "updates"],
+  "required": ["ok", "version", "pid", "home", "site_key", "sessions", "real_sessions", "selfcheck_visits", "space", "address_check", "places", "updates"],
   "properties": {
     "ok": { "type": "boolean" },
     "version": { "$ref": "common.schema.json#/$defs/Text" },
+    "pid": { "type": "integer", "minimum": 1, "description": "The server's process id: on Windows `agentcake stop` checks that cake.pid names it." },
     "home": { "$ref": "common.schema.json#/$defs/Text" },
     "site_key": { "type": ["string", "null"] },
     "sessions": { "$ref": "common.schema.json#/$defs/Count" },

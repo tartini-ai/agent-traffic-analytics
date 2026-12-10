@@ -15,7 +15,6 @@ import http.client
 import json
 import os
 import sys
-import tempfile
 import threading
 import time
 import unittest
@@ -24,6 +23,7 @@ from unittest import mock
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(HERE, "tests"))
+import cake_home  # noqa: E402
 from agentcake import collect, config, edge_secret, edge_token, evidence, server, store, streams  # noqa: E402
 from agentcake.detect import lists, verdict, webbotauth  # noqa: E402
 from agentcake.responses import Request  # noqa: E402
@@ -55,7 +55,7 @@ class CollectCase(unittest.TestCase):
     settings = {}
 
     def setUp(self):
-        os.environ["CAKE_HOME"] = tempfile.mkdtemp(prefix="cake-test-")
+        cake_home.scratch(self.addCleanup)
         os.environ.pop("CAKE_PORT", None)
         # replays are stored whatever this computer's free disk (disk_min_free_mb, is test_space's)
         config.save_user(site_key=KEY, disk_min_free_mb=0, **self.settings)
@@ -156,7 +156,7 @@ class VerifierKeys(CollectCase):
     restart."""
 
     def test_the_verifier_is_made_once_and_again_after_an_update_of_the_lists(self):
-        from test_lists import copy_bundled, shifted
+        from test_lists_snapshot import copy_bundled, shifted
         lists.reload()
         self.addCleanup(lists.reload)
         first = collect._session_verifier()
@@ -290,8 +290,9 @@ class Token(CollectCase):
 
 
 class SaltOrder(CollectCase):
-    """A fresh install's first two uploads take their time before they wait for store.LOCK, so the one stamped later
-    can be stored first (6 ms apart in a real run through Caddy). They share one salt: their address hashes match."""
+    """A fresh install's first two uploads, the one stamped later stored first: an upload used to take its time before
+    it waited for store.LOCK (6 ms apart in a real run through Caddy); it reads it holding the lock now, and a clock set
+    back between two uploads does the same. They share one salt: their address hashes match."""
     settings = {"public_listen": "127.0.0.1:9", "path_prefix": "/cake", "trust_lb": True}
 
     def test_two_first_uploads_that_reach_the_lock_in_reverse_order_share_one_salt(self):

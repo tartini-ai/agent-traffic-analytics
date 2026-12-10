@@ -15,12 +15,12 @@ import http.client
 import json
 import os
 import sys
-import tempfile
 import unittest
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(HERE, "tests"))
+import cake_home  # noqa: E402
 from test_judging_cloud_brands import MUSE_BRANDS, MUSE_GPU, MUSE_RULE, MUSE_UA, PASSWORD_MANAGER  # noqa: E402
 from agentcake import collect, config, judging, store, visit_batches  # noqa: E402
 from agentcake.responses import Request  # noqa: E402
@@ -61,7 +61,7 @@ def indicator(on_ms, off_ms):
 
 class ContinuedPage(unittest.TestCase):
     def setUp(self):
-        os.environ["CAKE_HOME"] = tempfile.mkdtemp(prefix="cake-test-")
+        cake_home.scratch(self.addCleanup)
         os.environ.pop("CAKE_PORT", None)
         config.save_user(site_key=KEY, disk_min_free_mb=0)
         self.con = store.db()

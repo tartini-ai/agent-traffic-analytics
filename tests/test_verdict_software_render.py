@@ -17,6 +17,7 @@ sys.path.insert(0, ROOT)
 sys.path.insert(0, os.path.join(ROOT, "tests"))
 
 from verdict_cases import AGENT_RUN, HUMAN_RUN, behavior, evidence, hit  # noqa: E402
+import cake_home  # noqa: E402
 from agentcake.detect import verdict, verdict_soft  # noqa: E402
 
 FAMILY = ("env.cloud.linux-swiftshader", "env.auto.software-render-headless", "env.auto.chromium-only-brand")
@@ -25,6 +26,10 @@ DEVTOOLS = "env.auto.cdp-runtime-leak"  # soft: a person with DevTools open has 
 
 def decided(hits, behavior_result):
     return verdict.decide(evidence(hits=[hit(rule) for rule in hits], behavior_result=behavior_result))
+
+
+def setUpModule():
+    cake_home.scratch(unittest.addModuleCleanup)  # the lists in use are read from the data folder
 
 
 class APersonsMachine(unittest.TestCase):
@@ -61,8 +66,8 @@ class CountsAsBefore(unittest.TestCase):
         settings = verdict.load_settings()
         for member in FAMILY:
             with self.subTest(member):
-                self.assertTrue(verdict_soft.counts([hit(member)], [hit("env.cloud.password-manager")], False,
-                                                    settings))
+                self.assertTrue(verdict_soft.counted([hit(member)], [hit("env.cloud.password-manager")], False,
+                                                     settings))
 
 
 Hit = collections.namedtuple("Hit", "rule kind family")
@@ -79,7 +84,7 @@ class TwoFamilies(unittest.TestCase):
     OTHER = Hit("other-rule", "automation", "other")
 
     def counts(self, *soft):
-        return verdict_soft.counts(soft, [], False, self.SETTINGS)
+        return verdict_soft.counted(soft, [], False, self.SETTINGS)
 
     def test_a_family_that_leaves_the_others_hit_neither_backs_it_nor_is_backed(self):
         self.assertFalse(self.counts(self.POINTER, self.CLOUD))

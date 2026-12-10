@@ -23,6 +23,12 @@ from agentcake import geoip
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
+# The two tests that swap the folder of a database in use: Windows refuses to rename a folder while a file in it is
+# open or mapped, as geoip.py maps the database for its lookups. Only a server has a city database, and servers run
+# Linux (Windows as a server is not supported), so geoip_build.py's swap has no Windows branch.
+SWAP_ON_WINDOWS = "Windows refuses to rename a folder while a file in it is mapped; only servers, not Windows, swap one"
+
+
 def offline(*args, **kwargs):
     raise AssertionError("a lookup opened a connection")
 
@@ -74,6 +80,7 @@ class Folders(GeoCase):
         self.assertIsNone(geoip.place("192.0.2.10"))
         self.assertIsNone(geoip.status())
 
+    @unittest.skipIf(os.name == "nt", SWAP_ON_WINDOWS)
     def test_a_database_replaced_while_running_is_used_from_the_next_lookup(self):
         geo_fixtures.install(geoip.user_folder(), geo_fixtures.single("192.0.2.10", "US"), month="2026-10")
         self.assertEqual(geoip.place("192.0.2.10")["country"], "US")
@@ -126,6 +133,7 @@ class Folders(GeoCase):
         self.assertIsNone(geoip.place("192.0.2.10"))
         self.assertIn("records", geoip.status()["errors"][0])
 
+    @unittest.skipIf(os.name == "nt", SWAP_ON_WINDOWS)
     def test_a_database_swapped_in_while_it_is_being_opened_is_not_read_half_old_half_new(self):
         """Its files are opened one after the other: when `agentcake lists update` swaps the folder in between, the
         old record files' place numbers would be read in the new table of places (here 1 is US in the old database

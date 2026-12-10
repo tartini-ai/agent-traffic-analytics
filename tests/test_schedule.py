@@ -16,11 +16,16 @@ sys.path.insert(0, os.path.join(ROOT, "tests"))
 
 import synthetic_sessions  # noqa: E402  (made up by rule: no recording)
 from verdict_cases import T0, UPTIMEROBOT, evidence  # noqa: E402
+import cake_home  # noqa: E402
 from agentcake import config  # noqa: E402
 from agentcake.detect import model, schedule, verdict  # noqa: E402
 
 QUIET_S, INTERVAL_MS = 60, 15000
 MS = 1000
+
+
+def setUpModule():
+    cake_home.scratch(unittest.addModuleCleanup)  # the settings and the lists in use are read from the data folder
 
 
 class Clock:

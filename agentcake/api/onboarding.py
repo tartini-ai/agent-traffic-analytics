@@ -2,7 +2,8 @@
 0.4.0 there is no demo shop: a fresh AgentCake's home page connects its owner's website, as PostHog 1.0's setup page did.
 
     sentence          the one sentence for a coding agent, in English, as the page shows it and `agentcake sentence`
-                      prints it (copy.en.json site_sentence), with this installation's launcher, ~ for the home folder
+                      prints it (copy.en.json site_sentence), with this installation's launcher as pages show it
+                      (paths.page_launcher: ~ for the home folder, on Windows $env:USERPROFILE)
     terminal          the commands of the Terminal tab, one per line, placeholders only (api.en.json setup_terminal)
     server            the On a server tab's three things for the subdomain route, each one per line with placeholders
                       only (api.en.json setup_server): install, the two commands that start AgentCake and Caddy from
@@ -27,8 +28,8 @@ from agentcake.wording import product, text
 @answers.view
 def view(request):
     words, example = answers.words(), load("data/example.json")
-    launcher = paths.launcher()
-    commands = dict(product(), launcher=paths.tilde(launcher))
+    launcher = paths.page_launcher()
+    commands = dict(product(), launcher=launcher)
     con = visits.connect()
     try:
         counts = visits.counts(con, visits.Scope())
@@ -36,7 +37,7 @@ def view(request):
     finally:
         con.close()
     return answers.ok({
-        "sentence": paths.tilde(text("site_sentence", launcher=launcher)),
+        "sentence": text("site_sentence", launcher=launcher),
         "terminal": "\n".join(line.format(**commands) for line in words["setup_terminal"]),
         "server": {part: "\n".join(line.format(**commands) for line in lines)
                    for part, lines in words["setup_server"].items()},

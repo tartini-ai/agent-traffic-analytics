@@ -22,6 +22,7 @@ from unittest import mock
 
 TESTS = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [os.path.dirname(TESTS), TESTS]
+import cake_home  # noqa: E402
 from agentcake import config, space, store, streams  # noqa: E402  (needs the path above)
 from agentcake.storage_config import SETTINGS  # noqa: E402
 from api_client import Client, contract_problems  # noqa: E402
@@ -37,8 +38,7 @@ class DiskFloor(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         # recorded once; every test works on a copy (sealing eleven sessions is most of what a setup costs)
-        cls.cake, cls.recorded_home = fresh_cake()
-        cls.addClassCleanup(shutil.rmtree, cls.recorded_home, True)
+        cls.cake, cls.recorded_home = fresh_cake(cls.addClassCleanup)
         cls.now = int(time.time() * 1000)
         con = cls.cake.db()
         add_mix(cls.cake, con, cls.now)
@@ -46,10 +46,8 @@ class DiskFloor(unittest.TestCase):
         con.close()  # the last connection: its write-ahead log goes into cake.db, so the folder copies whole
 
     def setUp(self):
-        self.home = tempfile.mkdtemp(prefix="cake-test-")
-        self.addCleanup(shutil.rmtree, self.home, True)
+        self.home = cake_home.scratch(self.addCleanup)
         shutil.copytree(self.recorded_home, self.home, dirs_exist_ok=True)
-        os.environ["CAKE_HOME"] = self.home
         self.con = store.db()
         self.addCleanup(self.con.close)
         self.c = config.load_cfg()
@@ -93,7 +91,7 @@ class SharedFile(unittest.TestCase):
     compact_min_dead_share dead, and the next reclaim leaves it as it is."""
 
     def setUp(self):
-        self.cake, self.home = fresh_cake()
+        self.cake, self.home = fresh_cake(self.addCleanup)
         self.addCleanup(shutil.rmtree, self.home, True)
         self.now = int(time.time() * 1000)
         self.con = store.db()
@@ -147,7 +145,7 @@ class FloorOverHttp(unittest.TestCase):
     """A real collect POST while the disk is below its floor, auto_free on (off too: tests/test_space.py)."""
 
     def setUp(self):
-        self.cake, self.home = fresh_cake()
+        self.cake, self.home = fresh_cake(self.addCleanup)
         self.addCleanup(shutil.rmtree, self.home, True)
         self.key = config.ensure_cfg()["site_key"]
         con = store.db()

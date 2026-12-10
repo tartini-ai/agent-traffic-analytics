@@ -2,8 +2,9 @@
 
 cake 0.3.4 kept every rrweb event of a replay as an uncompressed row of the events table. migrate():
 
-1. stops when cake is running on this data folder (it writes the same files), when there is nothing to copy, or when
-   the disk cannot hold a backup (backup_free_space_factor times the database);
+1. stops when cake is running on this data folder (it writes the same files), when another process owns the data
+   folder (locks.owner: it waits for it up to owner_wait_s first), when there is nothing to copy, or when the disk
+   cannot hold a backup (backup_free_space_factor times the database);
 2. backs cake.db up with SQLite's backup API to backups/cake-<UTC time>Z.db and checks the copy (integrity_check,
    the same row counts) before anything changes;
 3. opens the database the new way (store.db(): WAL mode, the new tables);
@@ -12,8 +13,9 @@ cake 0.3.4 kept every rrweb event of a replay as an uncompressed row of the even
    no chunks reads back as its rows byte for byte; one that had (a visit that went on after the upgrade, which the
    new collect wrote into chunks; or rows 0.3.4 added after an earlier migrate) holds every row once more
    than before, and no chunk is deleted. A row and its copy are the same time and the same JSON text
-   (session_replay.py). A session that fails is rolled back and reported, the others go on; a session whose rows
-   are all in its chunks is skipped;
+   (session_replay.py). A session that fails is rolled back and reported, the others go on, and so is one a window
+   of which could not be written to a chunk file (sealing leaves it open, still read: streams.py); a session whose
+   rows are all in its chunks is skipped;
 5. records what it did in the settings table (key "migration").
 
 The 0.3.4 rows stay, for a cake 0.3.4 the person may go back to: session_replay.py gives each of them once next to
@@ -28,7 +30,7 @@ import shutil
 import sqlite3
 from itertools import zip_longest
 
-from agentcake import daemon, paths, store, streams
+from agentcake import daemon, locks, paths, store, streams
 from agentcake.session_replay import OLD_ROWS, STREAM, stream_keys, take
 from agentcake.storage_config import SETTINGS, now_ms as clock_ms, when
 
@@ -59,6 +61,17 @@ def migrate(dry_run=False, now_ms=None, cfg=SETTINGS):
     if daemon.running_here():
         print(f"cake is running on this data folder; stop it first ({paths.launcher()} stop), then migrate")
         return 1
+    if dry_run:
+        return _migrate(db, dry_run, now_ms, cfg)
+    try:
+        with locks.owner():  # from what it finds to copy to the last copy, no other process writes the folder
+            return _migrate(db, dry_run, now_ms, cfg)
+    except locks.Owned as owned:
+        print(owned)
+        return 1
+
+
+def _migrate(db, dry_run, now_ms, cfg):
     todo = _sessions_to_copy(db)
     if not todo:
         print("nothing to migrate: every replay is already in chunks")
@@ -87,11 +100,11 @@ def _copy_all(todo, backup, now_ms, cfg):
                 con.commit()
             except ValueError as e:  # a row that is not one line of JSON, or a copy that reads back differently
                 con.rollback()
-                failed.append(f"{sid}: {e}")
+                failed.append(f"{sid}{store.MIGRATION_SEPARATOR}{e}")
         ids = [sid for sid, _ in copied]
         rows_bytes, chunk_bytes, chunks = _sizes(con, ids)
         events = sum(n for _, n in copied)
-        store.set_setting(con, "migration", {"from": "0.3.4", "at_ms": now_ms, "backup": backup,
+        store.set_setting(con, store.MIGRATION, {"from": "0.3.4", "at_ms": now_ms, "backup": backup,
                                              "sessions": len(copied), "events": events, "row_bytes": rows_bytes,
                                              "chunk_bytes": chunk_bytes, "failed": failed}, now_ms)
         con.commit()
@@ -118,6 +131,8 @@ def _copy_session(con, sid, now_ms, cfg):
         streams.append(con, sid, STREAM, todo, now_ms, cfg)
         n += len(todo)
     streams.seal(con, now_ms, force=True, session_id=sid, cfg=cfg)
+    if con.execute("SELECT 1 FROM open_chunks WHERE session_id=? AND stream=?", (sid, STREAM)).fetchone():
+        raise ValueError("a window of its replay could not be written to a chunk file")  # the log says why
     if fresh:
         _check_same(con, sid, cfg)
     else:

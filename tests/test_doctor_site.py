@@ -25,7 +25,7 @@ sys.path.insert(0, os.path.dirname(HERE))
 sys.path.insert(0, HERE)
 from agentcake import config, doctor, doctor_lines, doctor_site, paths, site_setup, wording  # noqa: E402
 from cake_server import free_port  # noqa: E402
-from site_fixtures import (NODE_COPY, NODE_KINDS, NODE_PACKAGE, T7_KINDS, WORDPRESS_PARTS,  # noqa: E402
+from site_fixtures import (NODE_COPY, NODE_KINDS, NODE_PACKAGE, NPM, T7_KINDS, WORDPRESS_PARTS,  # noqa: E402
                            copy_node_middleware, make_site)
 
 SITE_KEY = "ck_doctorsite"
@@ -228,13 +228,12 @@ class NodeCopy(Site):
                 self.depend_on(None if key is None else "file:" + NODE_COPY, key or "dependencies")
                 ok, info = self.line("doctor_site_middleware")
                 self.assertIs(ok, False)
-                self.assertTrue(info.endswith(f"npm install --save-prod ./{NODE_COPY}"), info)
+                self.assertTrue(info.endswith(f"{NPM} install --save-prod ./{NODE_COPY}"), info)
 
     def test_each_command_leaves_the_package_manager_to_the_site_as_setup_does(self):
         """setup says to install the copy with the site's own package manager (npm in a pnpm or Yarn site writes a
         package-lock.json of its own); doctor's lines say so too before they give npm's command."""
-        setup = wording.text("setup_site_mw_express", edge="<edge>", file="<file>", beside="", folder=NODE_COPY,
-                             mounting="")
+        setup = wording.text("setup_site_mw_express", source="<source>", file="<file>", folder=NODE_COPY, mounting="")
         self.assertIn("the package manager that the site uses", setup)
         for entry in ("doctor_site_middleware_unlisted", "doctor_site_middleware_package"):
             with self.subTest(entry=entry):

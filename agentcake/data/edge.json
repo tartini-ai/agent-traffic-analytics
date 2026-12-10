@@ -12,6 +12,7 @@
   "verdict_id_max": 80,
   "verdict_reasons_max": 20,
   "version_max": 40,
+  "secret_trim_chars": " \t\r\n",
   "max_header_names": 40,
   "cut": {
     "path": 200,

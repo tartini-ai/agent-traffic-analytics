@@ -1,16 +1,26 @@
 # AgentCake: the recommended nginx access log for `agentcake logs import` (SERVER.md, "Server logs").
 #
 # It adds what nginx's combined format leaves out: the time in milliseconds, the Host header (checking a Web Bot Auth
-# signature over @authority needs it), Accept-Language, the Sec-Fetch-* headers, Sec-CH-UA and the three Web Bot Auth
-# headers (Signature-Agent, Signature-Input, Signature). AgentCake finds the format by itself, or takes
-# `--format nginx-agentcake`. The log stays yours: AgentCake reads it where it is, never copies it, and keeps nothing
+# signature over @authority needs it), Accept-Language, the Sec-Fetch-* headers, Sec-CH-UA, the three Web Bot Auth
+# headers (Signature-Agent, Signature-Input, Signature) and Sec-Purpose, which a page request that the browser makes in
+# advance (a prefetch or a prerender) carries. AgentCake finds the format by itself, or takes
+# `--format nginx-agentcake-2`. The log stays yours: AgentCake reads it where it is, never copies it, and keeps nothing
 # of a line that matches no visit. Like any access log it holds visitors' addresses: rotate it as you rotate the others.
+#
+# The format that AgentCake recommended up to 0.6.4 (nginx-agentcake) ends before Sec-Purpose. AgentCake still
+# reads it. Once `agentcake logs import` runs AgentCake 0.6.5 or later, `agentcake doctor` names Sec-Purpose as
+# missing. To add it, first upgrade AgentCake on your AgentCake server, and then on the machine that runs
+# `agentcake logs import`. An earlier server doesn't keep Sec-Purpose, and an earlier import can't read the new lines.
+# Then replace your log_format agentcake with the one below and reload nginx.
+# AgentCake reads the lines from before and after the change in the same file. The key in front of Sec-Purpose
+# (sec_purpose=) tells this format apart from an older one with a field of your own added at the end.
 
 # In the http { } block (log_format is allowed only there):
 log_format agentcake '$remote_addr [$msec] "$request" $status $scheme "$http_host" '
                      '"$http_user_agent" "$http_accept_language" '
                      '"$http_sec_fetch_site" "$http_sec_fetch_mode" "$http_sec_fetch_dest" "$http_sec_fetch_user" '
-                     '"$http_sec_ch_ua" "$http_signature_agent" "$http_signature_input" "$http_signature"';
+                     '"$http_sec_ch_ua" "$http_signature_agent" "$http_signature_input" "$http_signature" '
+                     'sec_purpose="$http_sec_purpose"';
 
 # In your site's server { } block, next to the access_log you have (a request can go to several logs):
 access_log /var/log/nginx/agentcake.log agentcake;

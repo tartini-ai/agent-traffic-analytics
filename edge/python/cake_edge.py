@@ -87,13 +87,16 @@ def settings_from(options):
     return chosen
 
 
-def _as_bytes(secret):
-    return secret.encode("utf-8") if isinstance(secret, str) else bytes(secret)
+def _trimmed(secret):  # the secret's bytes without what is around them: see secret_bytes
+    key = secret.encode("utf-8") if isinstance(secret, str) else bytes(secret)
+    return key.strip(FIXED["secret_trim_chars"].encode("ascii"))
 
 
 def secret_bytes(secret):
-    """The secret's bytes (text is UTF-8), or None when there is none or it is shorter than min_secret_bytes."""
-    key = _as_bytes(secret) if isinstance(secret, (str, bytes, bytearray)) else b""
+    """The secret's bytes (text is UTF-8) without the spaces, tabs and line breaks around them (secret_trim_chars: what
+    a pipe, a paste or a file leaves there, while a secret AgentCake makes holds none), or None when there is none or it
+    is shorter than min_secret_bytes."""
+    key = _trimmed(secret) if isinstance(secret, (str, bytes, bytearray)) else b""
     return key if len(key) >= FIXED["min_secret_bytes"] else None
 
 
@@ -202,7 +205,7 @@ def network_key(secret, ip, now_ms):
         return None
     day = time.strftime("%Y-%m-%d", time.gmtime(now_ms / MS_PER_S))
     text = f"{FIXED['network_key_label']}|{day}|{prefix}"
-    return hmac.new(_as_bytes(secret), text.encode("utf-8"), hashlib.sha256).hexdigest()[:FIXED["network_key_hex_chars"]]
+    return hmac.new(_trimmed(secret), text.encode("utf-8"), hashlib.sha256).hexdigest()[:FIXED["network_key_hex_chars"]]
 
 
 def _b64url(data):

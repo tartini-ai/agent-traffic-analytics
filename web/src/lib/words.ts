@@ -36,14 +36,14 @@ export const WORDS = {
     pending: "Deleting session…",
     failed: "Couldn't delete this session.",
     unexpected: "The server didn't confirm the deletion. Try again.",
-    cleanup: "Some data may still be in the database or a backup. Try deleting the session again to finish cleanup.",
+    cleanup: "Some data may still be in the database, a backup or cake.log. Try deleting the session again to finish cleanup.",
     gone: "This session is already gone.",
     back: "Back to session list",
     retry: "Try again in a moment.",
   },
   /** Settings' Delete all data, when the answer says a backup, the database's rewrite or cake.log is left to clean. */
   deleteAll: {
-    cleanup: "All sessions are deleted. Some data may still be in the database or a backup. Select Delete to finish cleanup.",
+    cleanup: "All sessions are deleted. Some data may still be in the database, a backup or cake.log. Select Delete to finish cleanup.",
   },
   watchReplays: "Watch replays",
   whoUnknown: "Actor not identified",
@@ -68,6 +68,18 @@ export const WORDS = {
     completion: (share: string) => share + " completion rate",
     denominator: "Percentages are relative to the sessions that reached the first step in each column.",
     lost: (count: string) => count + " dropped off",
+    unreadable: (count: string) => count + " of the sessions in the first step were saved in a format this Python installation can't read. The funnel can't follow them to later steps.",
+  },
+  shop: {
+    title: "Your shop",
+    about: "Likely intent uses these pages to find sessions that shopped or compared products. If you leave a kind of page empty, AgentCake uses common shop addresses for it.",
+    parts: "Enter parts of a path, separated by commas. A page whose path contains one is that kind of page. When parts of two kinds fit, the longer one decides, so /checkout/success is an order page.",
+    fields: {
+      shop_product_paths: { label: "Product pages", example: "/product/" },
+      shop_cart_paths: { label: "Cart", example: "/cart" },
+      shop_checkout_paths: { label: "Checkout", example: "/checkout" },
+      shop_order_paths: { label: "Order page", example: "/checkout/success" },
+    },
   },
   sessionsGroup: "Sessions",
   visitorsGroup: "Visitors",
@@ -107,6 +119,15 @@ export const WORDS = {
   noAgentSessionsInRange: "No Agent sessions in the selected date range",
   chart: "chart",
   agentsChart: "Top agents",
+  /** A session's likely intent: the session page's card and the filter of the session list and of Top agents. The
+   *  intents' own names, and the reasons for one, come with the data (agentcake/data/intent.json). */
+  intent: {
+    name: "Likely intent",
+    all: "All intents",
+    noAgentSessions: "No Agent sessions with this likely intent in the selected date range",
+    noMatches: "Try selecting another likely intent or a longer date range, or clearing the agent filter.",
+    chartNote: "Select a likely intent to count only the sessions with that intent. A session whose intent isn't worked out yet counts only under All intents.",
+  },
   agentsChartLead: "This chart shows the selected metric for each agent's sessions, with or without a human.",
   demoShop: "Demo shop",
   demoShopAbout: "This session was recorded in the demo shop, not on your website.",
@@ -155,6 +176,8 @@ export const WORDS = {
   replayLoading: "Loading replay…",
   replayFailed: "Couldn't load the replay.",
   replayFreed: "This replay was deleted to free up disk space. You can still see the session's classification and timeline.",
+  replayUnreadable: "An earlier version of AgentCake saved this replay in a format this Python installation can't read. To watch it, run AgentCake with a Python 3.14 or later that includes the compression.zstd module. You can still see the session's classification and timeline.",
+  replayNoLzma: "This replay was saved in a format this Python installation can't read, because it was built without the lzma module. To watch it, run AgentCake with a Python that includes the lzma module. You can still see the session's classification and timeline.",
   replayDropped: "Part of this replay wasn't saved because the disk space limit was reached at the time.",
   replayNone: "There's nothing to replay because this visit didn't send any page events.",
   replayWaiting: "Loading the next part…",
@@ -175,6 +198,34 @@ export const WORDS = {
   reasonsTab: "Tab classified",
   /** What Crumb's drawing is to a screen reader where it stands for a state. */
   crumb: { loading: "Loading illustration", error: "Error illustration", empty: "Empty state illustration" },
+  /** The login page of the dashboard at a web address, its sign-up while no account is set up, the top bar's way out,
+   *  and Settings' "Your account" (DESIGN.md §6.7, §6.5); every sentence about a press that didn't log in, set up the
+   *  account or change the password is the server's own (/api/login, /api/signup, /api/password). passwordHint is
+   *  agentcake/data/login.json's min_chars (tests/test_api_signup.py holds them to one number). */
+  login: {
+    title: (product: string) => `Log in to ${product}`,
+    email: "Email address",
+    loginName: "You log in with this email address.",
+    password: "Password",
+    passwordHint: "Use at least 15 characters.",
+    button: "Log in",
+    forgot: "Forgot password?",
+    /** The sign-up once this data folder has registered (the registration card's form otherwise, src/lib/registration.ts). */
+    createTitle: "Create your account",
+    createLead: "No account is set up yet. The email address and password you set here open this dashboard.",
+    createButton: "Create account",
+    logOut: "Log out",
+    logOutFailed: "Unable to log out",
+  },
+  /** Settings' "Your account", on the dashboard at a web address only (DESIGN.md §6.5). */
+  account: {
+    title: "Your account",
+    change: "Change password",
+    current: "Current password",
+    new: "New password",
+    note: "This browser stays logged in. Every other browser is logged out.",
+    changed: "Password changed. Every other browser is logged out.",
+  },
   jumpToHandoff: "Jump to hand-off",
   pagesVisited: "Pages visited",
   noActions: "No actions recorded",

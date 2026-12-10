@@ -25,6 +25,10 @@
   "hook_dom": false,
   "hide_selectors": ".account-email, #address",
   "timezone": "",
+  "shop_product_paths": "/demo/product",
+  "shop_cart_paths": "/cart",
+  "shop_checkout_paths": "/checkout",
+  "shop_order_paths": "/demo/done",
   "timezone_machine": { "name": "America/Los_Angeles", "short": "PST" },
   "database": { "path": "/var/lib/cake/cake.db", "sessions": 150 }
 }

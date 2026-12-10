@@ -6,8 +6,9 @@ two runtime markers (with_runtime), gzipped for a browser that accepts gzip and 
 
 The local pages are the web/ app compiled to static files (paths.web_folder, like PostHog 1.0's frontend build that
 Django serves): / is its index.html, and the pages route by the URL's # part, so no other path needs it; any other
-file of the build is served by its suffix (data/web.json). Without a build (a checkout where `npm run build` has not
-run) / answers 503 with how to build it. The pages read their data from /api (agentcake/api/).
+file of the build is served by its suffix (data/web.json), and a path with a NUL, which no file name holds and os.path
+refuses with an error, is none. Without a build (a checkout where `npm run build` has not run) / answers 503 with how
+to build it. The pages read their data from /api (agentcake/api/).
 """
 import json
 import os
@@ -21,6 +22,7 @@ from agentcake.responses import CSS, JS, TEXT, Response, not_found
 from agentcake.wording import text
 
 CACHE_CONTROL = "Cache-Control"
+NUL = "\x00"  # protocol: the character no file name holds (POSIX, Windows)
 CAKEJS = "data/cakejs.json"
 
 
@@ -59,6 +61,13 @@ def static_file(request):
     return not_found()
 
 
+def player_file(request):
+    """/static/<file> on the dashboard listener: the replay player's files only (data/login.json player_files)."""
+    if os.path.basename(request.path) not in load("data/login.json")["player_files"]:
+        return not_found()
+    return static_file(request)
+
+
 def local_pages(request):
     """/ on the local listener: the compiled pages' index.html."""
     root = os.path.realpath(paths.web_folder())
@@ -70,8 +79,10 @@ def local_pages(request):
 
 def web_file(request):
     """Any other GET of the local listener that no route takes: a file of the compiled pages, else 404."""
-    root = os.path.realpath(paths.web_folder())
-    target = os.path.realpath(os.path.join(root, unquote(request.path).lstrip("/")))
+    root, name = os.path.realpath(paths.web_folder()), unquote(request.path).lstrip("/")
+    if NUL in name:
+        return not_found()
+    target = os.path.realpath(os.path.join(root, name))
     if not target.startswith(root + os.sep) or not os.path.isfile(target):
         return not_found()
     return _web_file(target, root)

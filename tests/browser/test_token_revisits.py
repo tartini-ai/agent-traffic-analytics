@@ -37,7 +37,7 @@ class TokenRevisits(unittest.TestCase):
             raise unittest.SkipTest("browser tests need " + "; ".join(lacking))
         out = harness.out_dir("token-revisits")
         cls.walk = subprocess.run(["node", REVISITS, "--out", out, "--browsers", ",".join(BROWSERS), "--sites", ",".join(SITES)],
-                                  capture_output=True, text=True, timeout=harness.DRIVE_TIMEOUT_S,
+                                  capture_output=True, text=True, encoding="utf-8", timeout=harness.DRIVE_TIMEOUT_S,
                                   env=dict(os.environ, CAKE_PLAYWRIGHT=harness.playwright_dir()))
         report = os.path.join(out, "token-revisits.json")
         if not os.path.exists(report):

@@ -1,8 +1,10 @@
 // The fixed sample props of the component overview (./components.tsx) for the components it shows without cake's own
-// data: layers, a server half, pages, a path funnel, the replay stage and controls with no player behind them, a long
-// visit's timeline and row, and the upgrade note's three states; and which of cake's sessions show each row's look.
+// data: layers, likely intents, a server half, pages, a path funnel, the replay stage and controls with no player
+// behind them, a long visit's timeline and row, the upgrade note's three states and agent tags; and which of cake's
+// sessions show each row's look.
 import { timelineView } from "@/components/cake/timeline"
-import type { AgentName, FunnelReport, LayerReasons, ServerHalf, SessionPage, SessionSummary, TabTrack, VisitUpgrade } from "@/data/types"
+import type { AgentName, FunnelReport, Intent, IntentKey, LayerReasons, ServerHalf, SessionPage, SessionSummary, TabTrack, VisitUpgrade } from "@/data/types"
+import { INTENTS } from "@/lib/intents"
 import { TAXONOMY, UNNAMED } from "@/lib/taxonomy"
 import type { ReplayState } from "@/lib/use-replay"
 
@@ -10,6 +12,18 @@ import type { ReplayState } from "@/lib/use-replay"
 export const LAYER_LOOKS: LayerReasons[] = [
   { layer: "environment", state: "agent", leans: "agent", percent: 99, reasons: [{ kind: "page", tone: "agent", text: "Automation software controls this browser.", detail: "navigator.webdriver is true" }, { kind: "browser", tone: "none", text: "Real GPU, normal screen.", detail: null }] },
   { layer: "verify", state: "off", leans: null, percent: null, reasons: [] },
+]
+/** An intent's name as the API gives it (agentcake/data/intent.json names). */
+const intentLabel = (key: IntentKey) => INTENTS.find((intent) => intent.key === key)?.label ?? key
+/** A likely intent for each look, in the API's words (agentcake/data/intent.json): one whose shop pages the settings
+ *  name, and one that rests on a product page recognized by a common address, which ends with the note that says so.
+ *  The shop's pages are not the demo shop's, so no sample session's sentence is in the release (check:dist). */
+export const INTENT_LOOKS: Intent[] = [
+  { key: "shopping", label: intentLabel("shopping"), guessed: false,
+    reasons: [{ text: "The agent opened the cart (/cart)." }, { text: "The agent reached checkout (/checkout). Didn't open the order page." }] },
+  { key: "comparing", label: intentLabel("comparing"), guessed: true,
+    reasons: [{ text: "Searched the site 2 times." }, { text: "Opened 4 different product pages." },
+      { text: "Some shop pages are recognized by common addresses. Name your shop's pages in Settings to be sure." }] },
 ]
 /** A server half with each kind of row: a plain page request, and a signed one from another network. */
 export const SERVER_LOOKS: ServerHalf = {
@@ -31,10 +45,11 @@ export const FUNNEL_LOOK: FunnelReport = {
     { path: "/pricing", agent: 1, human: 1 },
     { path: "/signup", agent: 1, human: 0 },
   ],
+  unreadable: 0,
 }
 export const nothing = () => undefined
-/** The replay stage and its controls as they look with no player behind them (the session page plays for real). */
 export const EXAMPLE_SITE = "https://shop.example.com/"
+/** The replay stage and its controls as they look with no player behind them (the session page plays for real). */
 
 export function stillReplay(address: string, status: ReplayState["status"]): ReplayState {
   return { status, missing: "freed", error: null, timeMs: 52000, playing: false, waiting: false, noPage: false, speed: 1, address, mount: nothing,
@@ -76,7 +91,7 @@ const { kinds, separator } = TAXONOMY.names
 const joined = (...parts: string[]) => parts.join(separator)
 export const AGENT_LOOKS: AgentName[] = [
   { name: "Playwright", label: "Playwright", category: null, operator: null, form: null, certainty: null },
-  { name: "ChatGPT", label: "ChatGPT", category: null, operator: null, form: null, certainty: "verified" },
+  { name: "ChatGPT", label: joined("ChatGPT", kinds.cloud_browser.label), category: null, operator: null, form: "cloud_browser", certainty: "verified" },
   { name: "Claude in Chrome", label: "Claude in Chrome", category: null, operator: null, form: null, certainty: "likely" },
   { name: "Muse", label: joined("Muse", kinds.cloud_browser.label), category: null, operator: null, form: "cloud_browser", certainty: "likely" },
   { name: null, label: "OpenAI", category: "infrastructure", operator: "OpenAI", form: null, certainty: null },

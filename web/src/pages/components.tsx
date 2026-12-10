@@ -1,7 +1,7 @@
 // Component overview: every component and every variant cake uses, like the shadcn docs.
 // This page is in the visual baseline: any change to a component shows up here first (DESIGN.md §12).
-// Components that draw data show cake's own (/api/overview, /api/register and /api/sessions); the rest show fixed sample props.
-import type { ReactNode } from "react"
+// Components that draw data show cake's own (/api/overview, /api/register, /api/sessions, /api/web and /api/timezones);
+// the rest show fixed sample props.
 import { Activity, ChevronDown, Copy, Cpu, Download, MoreHorizontal, Play, Plus, Trash2, User, UsersRound } from "lucide-react"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
@@ -21,6 +21,7 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { BudgetWarning, CopyBlock, DiskStoppedWarning, DocumentLink, Hint, InfoTip, PageHeader, StatCard, StorageMeter, StorageUse } from "@/components/cake/bits"
 import { Crumb, CrumbHead } from "@/components/cake/crumb"
 import { DeleteSession } from "@/components/cake/delete-session"
+import { IntentFilter } from "@/components/cake/intent"
 import { FunnelResults, PathFunnel } from "@/components/cake/path-funnel"
 import { OnboardingStep, OrSeparator } from "@/components/cake/onboarding"
 import { ProjectLink } from "@/components/cake/project-link"
@@ -28,53 +29,41 @@ import { CardError, Loaded, PageError, PageLoading } from "@/components/cake/pag
 import { DemoShopTag, SessionRow } from "@/components/cake/session-row"
 import { Spotlight, SpotlightEmpty } from "@/components/cake/spotlight"
 import { MiniTimeline, SessionTimeline, spansOf, timeLabel, timelineView } from "@/components/cake/timeline"
-import { ReplayControls, ReplayStage } from "@/components/cake/replay-stage"
-import { ReasonLayer } from "@/components/cake/reasons"
-import { ServerHalfTable } from "@/components/cake/server-half"
-import { SessionPages } from "@/components/cake/session-pages"
 import { Legend, Swatch, ThinEvidenceTag, TurnsBadge, VERDICTS, VerdictBadge } from "@/components/cake/verdict"
 import { AVATAR_SHAPES, AgentAvatar, AgentTag } from "@/components/cake/avatar"
 import { BotHelp, Taxonomy } from "@/components/cake/coverage"
-import { TopAgentsChart } from "@/components/cake/top-agents"
 import { TrendsChart } from "@/components/cake/trends-chart"
 import { TimezonePicker } from "@/components/cake/timezone-picker"
 import { PathsTable, TABLE_ICONS, WebStatsTable } from "@/components/cake/web-stats"
-import { RegisterCard } from "@/components/cake/register-card"
 import { StyleMenu } from "@/components/cake/style-menu"
 import { VisitUpgradeNote } from "@/components/cake/visit-upgrade"
 import { UNREACHABLE, api, useApi } from "@/data/api"
-import type { Overview, Registration, SessionSummary, Timezones, WebAnalytics } from "@/data/types"
+import type { IntentKey, Overview, Registration, SessionSummary, Timezones, WebAnalytics } from "@/data/types"
+import { DEFAULT_RANGE } from "@/lib/filters"
 import { NO_VALUE, integer, mbToBytes } from "@/lib/format"
-import { AGENT_LOOKS, EXAMPLE_SITE, FUNNEL_LOOK, LAYER_LOOKS, LONG_ROW, LONG_VIEW, PAGE_LOOKS, ROW_LOOKS, SERVER_LOOKS, UPGRADE_LOOKS, nothing, stillReplay, stillTabs } from "@/pages/component-samples"
+import { AgentBars, TopAgentsChart } from "@/components/cake/top-agents"
+import { AGENT_LOOKS, FUNNEL_LOOK, LONG_VIEW, ROW_LOOKS, UPGRADE_LOOKS, nothing } from "@/pages/component-samples"
 import { PRODUCT_NAME } from "@/lib/product"
+import { Block } from "@/pages/component-block"
+import { SessionPageBlocks } from "@/pages/component-session"
+import { GateBlocks } from "@/pages/components-gates"
 import { UNNAMED } from "@/lib/taxonomy"
 import { CLARITY, WORDS } from "@/lib/words"
-
-/** One component's part of the overview: its name, what it is for in plain words (a paragraph, or several for a longer
- *  rule), the code it names (props, tokens, files, the API it reads), in code type like the name, and the component. */
-function Block({ name, use, code, children }: { name: string; use: string | string[]; code?: string; children: ReactNode }) {
-  return (
-    <section className="flex flex-col gap-3 border-t-2 border-dashed border-border pt-6 minimal:border-t minimal:border-solid">
-      <div className="flex flex-col gap-0.5"><h2 className="font-mono text-base font-bold">{name}</h2>
-        {[use].flat().map((paragraph) => <p key={paragraph} className="text-sm text-muted-foreground">{paragraph}</p>)}
-        {code && <p className="font-mono text-xs text-muted-foreground">{code}</p>}</div>
-      <div className="flex flex-wrap items-center gap-3">{children}</div>
-    </section>
-  )
-}
+import { TopAgents } from "@/pages/dashboard"
 
 export function ComponentsPage() {
   const data = useApi((signal) => Promise.all([api.overview({}, signal), api.registration(signal), api.sessions({}, signal), api.web({}, signal), api.timezones(signal)]), [])
   return (
     <div className="flex flex-col gap-6">
       <PageHeader title="Components" lead={<>This page shows every component and variant that {PRODUCT_NAME} uses. Add new styles as variants here and in <DocumentLink path="DESIGN.md" />.</>} />
-      <Loaded state={data} what="the component overview">{([overview, registration, sessions, web, timezones]) => <Overview overview={overview} registration={registration} sessions={sessions.results} web={web} zones={timezones.zones} />}</Loaded>
+      <Loaded state={data} what="the component overview">{([overview, registration, sessions, web, timezones]) => <Overview overview={overview} registration={registration} sessions={sessions.results} intentCounts={sessions.intent_counts} web={web} zones={timezones.zones} />}</Loaded>
     </div>
   )
 }
 
-function Overview({ overview: o, registration, sessions, web, zones }: {
-  overview: Overview; registration: Registration; sessions: SessionSummary[]; web: WebAnalytics; zones: Timezones["zones"]
+function Overview({ overview: o, registration, sessions, intentCounts, web, zones }: {
+  overview: Overview; registration: Registration; sessions: SessionSummary[]; intentCounts: Record<IntentKey, number>; web: WebAnalytics
+  zones: Timezones["zones"]
 }) {
   const rows = ROW_LOOKS.flatMap((look) => sessions.find(look) ?? [])
   const human = sessions.find((s) => s.verdict === "human")
@@ -270,11 +259,28 @@ function Overview({ overview: o, registration, sessions, web, zones }: {
         <DeleteSession sessionTitle="An example session" session={{ id: "1234abcd", when: "Today 09:28" }}
           onDelete={async () => ({ sessions: [{ found: true }], database: { error: null, log_cleared: true }, backups: [], log_lines: 0 })} onDone={nothing} />
       </Block>
-      <Block name="TopAgentsChart · MetricPicker" use={[
+      <Block name="TopAgentsChart · MetricPicker · IntentFilter" use={[
           "Top agents shows a bar for each agent, based on the metric that you select. The metric menu works the same way as on Trends. The agent with the highest value appears first.",
           "Each agent gets its own row, and Unnamed agents appear with the gray avatar. Each bar ends with its value, or a dash when there's no value. Script bots never appear in this chart.",
-        ]} code="MetricPicker · /api/web">
-        <div className="w-full"><TopAgentsChart agents={web.agents} /></div>
+          "Select a likely intent to count only the sessions with that intent. While that intent's agents load, the card shows that it's loading.",
+        ]} code="MetricPicker · IntentFilter · /api/web?intent=">
+        <div className="w-full"><TopAgents agents={web.agents} range={DEFAULT_RANGE} /></div>
+      </Block>
+      <Block name="TopAgentsChart: one likely intent" use={[
+          "With an intent selected, Top agents says when the intent has no Agent sessions in the date range.",
+          "When the agents can't load, the card says why and offers Try again.",
+        ]} code="AgentBars · CardEmpty · CardError">
+        <div className="grid w-full gap-3 md:grid-cols-2">
+          <TopAgentsChart intent="comparing" onIntent={nothing}>{(metric) => <AgentBars agents={[]} metric={metric} intent="comparing" />}</TopAgentsChart>
+          <TopAgentsChart intent="comparing" onIntent={nothing}>{() => <CardError text={`Unable to load ${WORDS.agentsChart}. ${UNREACHABLE}`} onRetry={nothing} />}</TopAgentsChart>
+        </div>
+      </Block>
+      <Block name="IntentFilter" use={[
+          "Session replay and Top agents use this menu to show one likely intent. All intents comes first, then the six intents in the order they're checked.",
+          "In Session replay, each intent shows how many sessions have it under the other filters. Top agents' menu shows no counts, because the chart's numbers depend on the metric you select.",
+        ]} code="Select · /api/sessions intent_counts · agentcake/data/intent.json names">
+        <IntentFilter label={WORDS.intent.name} value="shopping" onValue={nothing} counts={intentCounts} />
+        <IntentFilter label={`${WORDS.agentsChart}: ${WORDS.intent.name}`} value="shopping" onValue={nothing} />
       </Block>
       <Block name="TrendsChart (shadcn Chart + recharts)" use={[
           "Trends shows one line for Human sessions and one for Agent sessions, by hour or by day.",
@@ -351,46 +357,8 @@ function Overview({ overview: o, registration, sessions, web, zones }: {
         </div>
         <div className="w-full"><CardError text={`Unable to load ${WORDS.funnel.loading}. ${UNREACHABLE}`} onRetry={nothing} /></div>
       </Block>
-      <Block name="ReplayStage · ReplayControls" use="During playback, a label on the cursor shows who is acting. A message appears when there's no replay. Controls include play, time, speed, and Jump to hand-off." code="rrweb-player">
-        <Card className="w-full max-w-xl gap-0 py-0">
-          <ReplayStage replay={stillReplay(EXAMPLE_SITE, "missing")} />
-          <ReplayControls replay={stillReplay(EXAMPLE_SITE, "ready")} durationMs={96400} />
-        </Card>
-      </Block>
-      <Block name="Sessions of several tabs: SessionRow · ReplayControls tab menu" use={[
-          "A session can include more than one tab of the same browser. Its row shows the number of tabs. Its timeline is one line, like the session page's, shortened in the same places.",
-          "On the session page, the timeline doesn't show tabs, and the replay shows one tab at a time. By default, it follows the tab where the visitor is active. To watch one tab from start to end, select it in the tab menu. The address bar names the tab that the replay shows.",
-          "Pages visited, All actions, and Server middleware add a Tab column. Why this classification shows the reasons for each tab, picked in a tab menu like the replay's, starting with the tab that the classification is based on.",
-        ]} code="MiniTimeline view (rowView) · /api/sessions tabs · /api/session tabs, follow, verdict_tab · replay?tab=">
-        {tabbed?.tabs && (
-          <div className="flex w-full flex-col gap-4">
-            <SessionRow s={tabbed} />
-            <SessionRow s={LONG_ROW} />
-            <Card className="w-full max-w-xl gap-0 py-0">
-              <ReplayStage replay={stillTabs("missing")} />
-              <ReplayControls replay={stillTabs("ready")} durationMs={tabbed.duration_ms} />
-            </Card>
-          </div>
-        )}
-      </Block>
-      <Block name="SessionPages" use="The pages in the replay, in the order they opened, with the entry and exit pages marked. Each row shows when the page opened, the time on it, who acted, and their actions. Selecting a row plays the replay from that page.">
-        <div className="w-full max-w-xl"><SessionPages pages={PAGE_LOOKS} onJump={nothing} /></div>
-      </Block>
-      <Block name="ReasonLayer" use="Each of the four layers in Why this classification lists its reasons. Below each reason's explanation, smaller text lists the details that were detected. When a layer is turned off, it has a dashed border and a note that explains why.">
-        <div className="grid w-full items-start gap-3 md:grid-cols-2">{LAYER_LOOKS.map((layer) => <ReasonLayer key={layer.layer} layer={layer} />)}</div>
-      </Block>
-      <Block name="ServerHalfTable" use="This table shows the details that your site's server middleware reported for each page request. In server mode, the table also shows the network line. A network line that shows a country ends with the city database credit.">
-        <div className="w-full"><ServerHalfTable server={SERVER_LOOKS} /></div>
-      </Block>
-      <Block name="RegisterCard" use={[
-          `The registration card appears before every page until this ${PRODUCT_NAME} is registered. Select View registration data to see the exact JSON that the button sends. The button stays disabled until the email address is valid.`,
-          `In this example, the registration couldn't be sent, so the card shows the reason and a Continue button. ${PRODUCT_NAME} doesn't retry, and the card appears again the next time you open it.`,
-        ]} code="src/lib/registration.ts">
-        <div className="w-full">
-          <RegisterCard rules={registration} outcome={{ state: "not_sent", message: `${PRODUCT_NAME} couldn't reach tartini.ai ([Errno 8] nodename nor servname provided, or not known). Check your internet connection, and then try again.` }}
-            onRegister={nothing} onContinue={nothing} initial={{ email: "owner@example.com", company: "Example Shop" }} />
-        </div>
-      </Block>
+      <SessionPageBlocks tabbed={tabbed} />
+      <GateBlocks registration={registration} />
 
     </>
   )

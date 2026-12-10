@@ -27,12 +27,13 @@ deletes data for disk space and today's PostHog expires data by age; Elasticsear
 writing and deletes nothing; a deletion cannot be undone and would not free a disk other files fill.
 
 Dropping a replay deletes its rows at once (streams.drop_replay); reclaim_if_due(), which every maintenance round
-runs, then gives the chunk files' bytes back (recompress.reclaim). The thresholds are settings (budget_*, auto_free_*,
-disk_min_free_mb: defaults.json); the replay streams are storage.json's replay_streams.
+runs, then gives the chunk files' bytes back (recompress.reclaim) and writes zeros over the dead bytes a file keeps
+(chunk_erase.erase), so nothing of the dropped replay can be read there. The thresholds are settings (budget_*,
+auto_free_*, disk_min_free_mb: defaults.json); the replay streams are storage.json's replay_streams.
 """
 import shutil
 
-from agentcake import paths, recompress, replay_chunks, store, streams
+from agentcake import chunk_erase, paths, recompress, replay_chunks, store, streams
 from agentcake.judging import FAILED
 from agentcake.config import DEFAULTS
 from agentcake.storage_config import SETTINGS, now_ms as clock_ms
@@ -114,14 +115,30 @@ def space_status(con, c, now=None, usage=None):
             "auto_free": bool(c["auto_free"]), "disk": disk, "replays_stopped": stopped}
 
 
-def reclaim_if_due(con, now_ms, cfg=SETTINGS):
-    """Give back the file space of the chunks dropped since the last reclaim (freeing space, a retention, a deletion):
-    every maintenance round runs this, by day as well as at night, so the bytes do not wait for a quiet night. Returns
-    recompress.reclaim()'s result, or None when nothing was dropped. The caller holds store.LOCK and has committed."""
-    if store.setting(con, store.RECLAIM_DUE) is None:
+def reclaim_if_due(con, now_ms, cfg=SETTINGS, wait=False, unlisted=None):
+    """Give back the file space of the chunks dropped since the last reclaim (freeing space, a retention, a deletion),
+    and zero the dead bytes files keep: every maintenance round runs this, by day as well as at night, so the bytes do
+    not wait for a quiet night. Returns reclaim()'s result, or None when nothing was dropped and no dead bytes wait.
+    The caller holds store.LOCK and has committed."""
+    if store.setting(con, store.RECLAIM_DUE) is None and not chunk_erase.pending(con):
         return None
-    result = recompress.reclaim(con, now_ms, cfg)
-    store.delete_setting(con, store.RECLAIM_DUE)
+    return reclaim(con, now_ms, cfg, wait, unlisted)
+
+
+def reclaim(con, now_ms, cfg=SETTINGS, wait=False, unlisted=None):
+    """recompress.reclaim(), then chunk_erase.erase() over the dead bytes left in files (the result's "erased"): all of
+    them in a deletion's round; in another, whole files until erase_bytes_per_round bytes were read. After it no reclaim
+    is due, unless Windows would not delete a file (another process had it open), a folder could not be listed, or dead
+    bytes are left (a replay being read holds some): then one is, and the next round goes on. wait: a deletion's, which
+    waits for such a file or read and raises when it outlasts the wait, and raises for a file it cannot zero
+    (recompress.reclaim, chunk_erase.erase); unlisted: a deletion's list, which gets the errors of such folders, for it
+    to raise once it has done the rest. The caller holds store.LOCK and has committed."""
+    result = recompress.reclaim(con, now_ms, cfg, wait, unlisted)
+    result["erased"] = chunk_erase.erase(con, cfg, wait)
+    if result["left"] or result["erased"]["left"]:
+        store.mark_reclaim_due(con, now_ms)
+    else:
+        store.delete_setting(con, store.RECLAIM_DUE)
     con.commit()
     return result
 

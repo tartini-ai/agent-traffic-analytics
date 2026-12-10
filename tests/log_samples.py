@@ -55,7 +55,8 @@ SIGNED_FROM_S = 1794499000  # before every sample's first request
 SIGNED_FOR_S = 4 * 3600
 LOG_OFFSET = datetime.timezone(datetime.timedelta(hours=-8))  # the web server's local time in $time_local and %t
 MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
-FORMATS = ("nginx-combined", "nginx-agentcake", "apache-combined", "apache-agentcake", "caddy-json")
+FORMATS = ("nginx-combined", "nginx-agentcake", "apache-combined", "apache-agentcake", "caddy-json",
+           "nginx-agentcake-2", "apache-agentcake-2")
 FORMAT_OF_SAMPLE = {"nginx-combined": "combined", "apache-combined": "combined"}  # both servers write combined alike
 WHOLE_SECONDS = {"nginx-combined", "apache-combined"}  # $time_local and %t have no fraction of a second
 LOGGED_HEADERS = {
@@ -65,6 +66,14 @@ LOGGED_HEADERS = {
                         "sec-fetch-user", "sec-ch-ua", "signature-agent", "signature-input", "signature"),
 }
 LOGGED_HEADERS["apache-agentcake"] = LOGGED_HEADERS["nginx-agentcake"]
+# the recommended formats since 0.6.5: the ones before them, and Sec-Purpose at the end of the line
+LOGGED_HEADERS["nginx-agentcake-2"] = LOGGED_HEADERS["apache-agentcake-2"] = LOGGED_HEADERS["nginx-agentcake"] + (
+    "sec-purpose",)
+# what Chrome sends on a page request it makes in advance: speculation rules' prefetch, a prerender, a prefetch
+# through its private prefetch proxy (developer.chrome.com, "Prerender pages"; "Private prefetch proxy")
+SEC_PURPOSES = ("prefetch", "prefetch;prerender", "prefetch;anonymous-client-ip")
+KEYED = {"sec-purpose": "sec_purpose="}  # the key the recommended formats write in front of a field (data/logs.json)
+PURPOSE_STREAM = 1000  # added to a sample's seed: Sec-Purpose is drawn apart, so the other fields stay as they were
 
 
 @dataclass(frozen=True)
@@ -131,8 +140,9 @@ def browser_headers(rng, ua, language, dest="document", signed=False):
 
 def requests(count, seed, start_ms):
     """count requests over about an hour from start_ms: mostly page views, then static files, uploads to AgentCake,
-    redirects, 404s and HEADs, a few signed, a few from IPv6."""
+    redirects, 404s and HEADs, a few signed, a few from IPv6, a few page requests made in advance (Sec-Purpose)."""
     rng, ipv6, out, t = random.Random(seed), published_ipv6(), [], start_ms
+    purposes = random.Random(seed + PURPOSE_STREAM)
     for _ in range(count):
         t += rng.randrange(50, 40_000)
         kind = rng.choices(("page", "static", "upload", "redirect", "missing", "head"), (60, 20, 8, 5, 4, 3))[0]
@@ -142,6 +152,8 @@ def requests(count, seed, start_ms):
         signed = kind == "page" and rng.random() < 0.08
         dest = {"static": "image", "upload": "empty"}.get(kind, "document")
         headers = browser_headers(rng, ua, language, dest, signed)
+        if kind == "page" and purposes.random() < 0.1:
+            headers["sec-purpose"] = purposes.choice(SEC_PURPOSES)
         if kind == "static":
             target, status = rng.choice(STATIC), rng.choice((200, 304))
         elif kind == "upload":
@@ -208,17 +220,17 @@ def apache_combined(truth):
             f'"{apache_value(truth.referer)}" "{apache_value(truth.headers.get("user-agent"))}"')
 
 
-def nginx_agentcake(truth):
+def nginx_agentcake(truth, sample="nginx-agentcake"):
     seconds, millis = divmod(truth.t_ms, 1000)
-    names = LOGGED_HEADERS["nginx-agentcake"]
-    quoted = " ".join(f'"{nginx_value(truth.headers.get(name))}"' for name in names)
+    names = LOGGED_HEADERS[sample]
+    quoted = " ".join(f'{KEYED.get(name, "")}"{nginx_value(truth.headers.get(name))}"' for name in names)
     return (f'{truth.ip} [{seconds}.{millis:03d}] "{nginx_escape(request_line(truth))}" {truth.status} '
             f'{truth.scheme} "{nginx_escape(truth.host)}" {quoted}')
 
 
-def apache_agentcake(truth):
-    names = LOGGED_HEADERS["apache-agentcake"]
-    quoted = " ".join(f'"{apache_value(truth.headers.get(name))}"' for name in names)
+def apache_agentcake(truth, sample="apache-agentcake"):
+    names = LOGGED_HEADERS[sample]
+    quoted = " ".join(f'{KEYED.get(name, "")}"{apache_value(truth.headers.get(name))}"' for name in names)
     return (f'{truth.ip} [{truth.t_ms}] "{apache_escape(request_line(truth))}" {truth.status} '
             f'"{apache_escape(truth.host)}" {quoted}')
 
@@ -241,7 +253,9 @@ def caddy_json(truth):
 
 
 LINE_WRITERS = {"nginx-combined": nginx_combined, "nginx-agentcake": nginx_agentcake,
-                "apache-combined": apache_combined, "apache-agentcake": apache_agentcake, "caddy-json": caddy_json}
+                "apache-combined": apache_combined, "apache-agentcake": apache_agentcake, "caddy-json": caddy_json,
+                "nginx-agentcake-2": functools.partial(nginx_agentcake, sample="nginx-agentcake-2"),
+                "apache-agentcake-2": functools.partial(apache_agentcake, sample="apache-agentcake-2")}
 
 
 def parsed_view(sample, truth):
@@ -256,5 +270,5 @@ def parsed_view(sample, truth):
     if "referer" in logged and truth.referer:
         headers["referer"] = truth.referer
     host = truth.host if "agentcake" in sample else None
-    scheme = truth.scheme if sample == "nginx-agentcake" else None
+    scheme = truth.scheme if sample.startswith("nginx-agentcake") else None
     return replace(truth, t_ms=t_ms, headers=headers, host=host, scheme=scheme)

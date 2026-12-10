@@ -28,7 +28,6 @@ the page shows a dash, as no one acted on it).
         .path_of(action)                               the address of the page an action was taken on
         .listed(length) -> [SessionPage]               the answer's "pages", in the order they opened
 """
-import json
 import math
 from collections import namedtuple
 
@@ -57,11 +56,11 @@ def signals(con, session_id):
     is {page view} for the page views this tab session began on while they were open already (RESUMED records)."""
     routes, opens, resumed = {}, [], set()
     marks = (f'"{web_time.PAGE}"', f'"{web_time.PATH}"', f'"{RESUMED}"')
-    for ts, _, text, pv in streams.read_events(con, session_id, [web_time.SIGNALS], with_page=True):
+    for ts, _, text, pv in streams.readable_events(con, session_id, [web_time.SIGNALS], with_page=True):
         if not any(mark in text for mark in marks):
             continue
-        record = json.loads(text)
-        ty = record.get("ty")
+        record = streams.stored_record(text)
+        ty = record.get("ty") if isinstance(record, dict) else None
         if ty == RESUMED:
             if pv is not None:
                 resumed.add(pv)

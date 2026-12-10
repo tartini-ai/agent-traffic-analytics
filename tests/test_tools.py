@@ -1,14 +1,20 @@
 """The three code checks: tools/check_hardcode.py, check_size.py and check_imports.py each find what they are
-for and skip what they must skip, and the repository itself passes all three.
+for and skip what they must skip, and the repository itself passes all three. Every check writes a path as
+tools/limits.json does, with / between the folders, on Windows too.
 
     python3 -I -m unittest discover -s tests -v      (from the AgentCake folder)
 
-Each check runs as people run it, as a script, on a scratch folder holding the case.
+Each check runs as people run it, as a script, on a scratch folder holding the case. The path they share
+(tools/code_checks.py) is also tested by itself, with Windows' path rules.
 """
-import json, os, shutil, subprocess, sys, tempfile, textwrap, unittest
+import json, ntpath, os, shutil, subprocess, sys, tempfile, textwrap, unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TOOLS = os.path.join(ROOT, "tools")
+if ROOT not in sys.path:
+    sys.path.insert(0, ROOT)
+from tools import code_checks  # noqa: E402  (the repository is put on sys.path first)
+
 with open(os.path.join(TOOLS, "limits.json"), encoding="utf-8") as _f:
     _SIZE = json.load(_f)["check_size"]
 MAX_LINES = _SIZE["max_lines"]
@@ -17,7 +23,8 @@ SIZE_EXEMPT = [rel if os.path.splitext(rel)[1] else rel + "/tool.py" for rel in 
 
 
 def run_tool(script, *args, stderr=False):
-    out = subprocess.run([sys.executable, "-I", os.path.join(TOOLS, script), *args], capture_output=True, text=True)
+    out = subprocess.run([sys.executable, "-I", os.path.join(TOOLS, script), *args], capture_output=True, text=True,
+                         encoding="utf-8")
     return (out.returncode, out.stdout, out.stderr) if stderr else (out.returncode, out.stdout)
 
 
@@ -161,6 +168,24 @@ class CheckImports(ScratchFolder):
         code, out = run_tool("check_imports.py", os.path.join(self.root, "tools"))
         self.assertEqual(code, 1)
         self.assertIn("tools/blockers/check.py:1: imports adblock", out)
+
+
+class RepositoryPaths(unittest.TestCase):
+    """os.walk gives \\ on Windows. Compared as they were with tools/limits.json, which writes /, check_hardcode and
+    check_size reported there the files limits.json exempts (agentcake/static/cake.js among them). ntpath applies
+    Windows' path rules on any system."""
+
+    def test_a_windows_path_is_written_with_slashes(self):
+        for path, written in (("C:\\repo\\agentcake\\static\\cake.js", "agentcake/static/cake.js"),
+                              ("C:\\repo\\web", "web"),
+                              ("C:\\repo\\tools\\blockers\\match.py", "tools/blockers/match.py")):
+            with self.subTest(path=path):
+                self.assertEqual(code_checks.repository_path(path, "C:\\repo", ntpath), written)
+
+    def test_a_path_on_this_system_is_written_the_same_way(self):
+        start = os.path.join(os.sep, "repo")
+        self.assertEqual(code_checks.repository_path(os.path.join(start, "agentcake", "static", "cake.js"), start),
+                         "agentcake/static/cake.js")
 
 
 class CommandLine(ScratchFolder):

@@ -1,15 +1,17 @@
 # AgentCake on a server
 
-By default, AgentCake runs on your computer as one process with one SQLite database. Its local page is at
-http://127.0.0.1:7878/, as described in `INSTALL.md`.
+On a server that you control, AgentCake receives the visits of all your website's visitors. It runs there as one
+process with one SQLite database.
 
-Visitors to a public website can't reach a program on your computer. To record their visits, install AgentCake and its
-database on a server that you control.
+AgentCake can also run on your computer, as `INSTALL.md` describes. There it records only the visits made on that
+computer. Your website's visitors can't reach it, so it receives none of their visits.
 
 Your website can stay on its current host, such as WordPress hosting, Shopify, Wix, Vercel, or AWS, including sites behind
-Cloudflare. The
-dashboard is never exposed to the internet. It runs at http://127.0.0.1:7878/ on the server, and you can open it through
-an SSH tunnel.
+Cloudflare.
+
+By default, the dashboard opens only on the server, at http://127.0.0.1:7878/. From your computer, you open it through
+an SSH tunnel. You can also open it at a web address of your own, such as `https://agentcake.example.com`, with an
+email address and a password. For details, see [The dashboard](#the-dashboard).
 
 Visitor data goes directly from browsers to your server. The data doesn't pass through a relay, a data tunnel, or a
 third party. AgentCake also doesn't send telemetry.
@@ -31,8 +33,8 @@ The load balancer or reverse proxy sends two paths of your site, `/cake/cake.js`
 | Installation | Docker Compose or systemd | Docker Compose or systemd |
 | Required setup | One DNS record | Path rules in your load balancer |
 | HTTPS certificate | Caddy obtains and renews it automatically | Your load balancer manages the certificate for your domain |
-| Dashboard | http://127.0.0.1:7878/ on the server | http://127.0.0.1:7878/ on the server |
-| Dashboard access | Through an SSH tunnel | Through an SSH tunnel |
+| Dashboard | http://127.0.0.1:7878/ on the server, and optionally a web address such as `https://agentcake.example.com` | http://127.0.0.1:7878/ on the server |
+| Dashboard access | Through an SSH tunnel, or at the web address with a password | Through an SSH tunnel |
 
 ## How it fits together
 
@@ -46,8 +48,10 @@ DNS: cake.example.com -> your server's IP address (on Cloudflare: DNS only)
 your server
   :80, :443        Caddy: gets and renews the certificate; sends only /cake/cake.js and /cake/collect on, with the
                    visitor's address in X-Cake-Client-IP; answers 404 to everything else
+                   optional: sends https://agentcake.example.com on to the dashboard listener
   127.0.0.1:8080   AgentCake's public listener: the page script, collect and a health check, under /cake
   127.0.0.1:7878   the local page: dashboard, sessions, replay, settings
+  127.0.0.1:7879   optional: the dashboard listener, for the dashboard at a web address, with a password
         ^
         +-- your computer: an SSH tunnel to 127.0.0.1:7878, then http://127.0.0.1:7878/
 ```
@@ -128,6 +132,14 @@ following:
 - Caddy sends each visitor's IP address to AgentCake in the `X-Cake-Client-IP` header.
 - Caddy removes any other `X-Cake-` header from visitor requests.
 - Caddy forwards the original `Host`, `User-Agent`, and `Accept-Language` headers, which AgentCake checks.
+- Over HTTP/1.1 and HTTP/2, Caddy closes the connection when a client takes more than a minute to send a request's
+  headers or its body.
+- Over HTTP/1.1 and HTTP/2, Caddy closes a connection that stays idle for 5 minutes.
+- Over any protocol, AgentCake itself drops a request that arrives too slowly. It allows a minute for the request's
+  headers. It allows a minute for the body, plus a second for every 500 bytes that arrive.
+
+The file also holds a block for the dashboard at a web address. The block is off by default. To turn it on, see
+[At a web address](#at-a-web-address).
 
 ### 4. Start AgentCake
 
@@ -140,6 +152,11 @@ The first command builds the AgentCake image from the wheel in `dist/`. The seco
 server's host network: `agentcake` and `caddy`. Both services restart automatically after a reboot.
 
 To check the services, run `docker compose ps`. The `agentcake` service shows `healthy` when its local page responds.
+
+To read their logs, run `docker compose logs agentcake` or `docker compose logs caddy`. Docker keeps at most three log
+files of 10 MB for each service. So the logs can't fill the disk. For this, `docker-compose.yml` sets Docker's
+json-file log driver. If you set a log driver in Docker's `daemon.json`, edit or remove the `logging` blocks in
+`docker-compose.yml`.
 
 With Docker Compose, the `agentcake` commands in this guide use the following alias. Run them from the release folder:
 
@@ -185,8 +202,12 @@ Run doctor on the server to test the full setup. Doctor shows one line for each 
 - The collect endpoint allows cross-origin uploads from your site's pages.
 - Doctor sends a test upload in the same way as your site's pages, and the headers arrive unchanged.
 - AgentCake receives each visitor's real IP address.
+- The subdomain doesn't open the dashboard.
 
 Each line shows PASS, WARN, FAIL, or SKIP. A FAIL line also explains how to fix the problem.
+
+With the dashboard at a web address, doctor also checks the dashboard. For these checks, see
+[At a web address](#at-a-web-address).
 
 ### 7. Add the script tag to every page
 
@@ -202,14 +223,16 @@ change anything else on your website, such as its hosting, load balancer, or CDN
 
 ### 8. Open the dashboard
 
-On your computer, open an SSH tunnel to the server:
+By default, the dashboard opens only on the server. On your computer, open an SSH tunnel to the server:
 
 ```sh
-ssh -N -L 127.0.0.1:7878:127.0.0.1:7878 <you>@<server>
+ssh -N -o ServerAliveInterval=30 -L 127.0.0.1:7878:127.0.0.1:7878 <you>@<server>
 ```
 
-Then open http://127.0.0.1:7878/. A visit appears a few seconds after a visitor opens a page with the script tag. For
-more information, see [The dashboard](#the-dashboard-127001-only-through-a-tunnel).
+Then open http://127.0.0.1:7878/. A visit appears a few seconds after a visitor opens a page with the script tag.
+
+To also open the dashboard at a web address of your own, such as `https://agentcake.example.com`, see
+[At a web address](#at-a-web-address). For both options, see [The dashboard](#the-dashboard).
 
 ## Install with systemd
 
@@ -247,18 +270,65 @@ alias agentcake='sudo -u cake env CAKE_HOME=/var/lib/cake python3 -I /opt/cake/a
 In scripts, use the full command instead of the alias. The same applies to coding agents that run one command
 at a time.
 
-Run the commands from step 5, except the last line. Then start AgentCake and install the Caddyfile for Caddy:
+Run the commands from step 5, except the last line. Then start AgentCake:
 
 ```sh
 sudo systemctl daemon-reload
 sudo systemctl enable --now cake
 curl -s --retry 5 --retry-connrefused --retry-delay 1 http://127.0.0.1:8080/cake/healthz
 caddy version
-sudo install -m 644 deploy/Caddyfile /etc/caddy/Caddyfile
+```
+
+Make sure that `healthz` returns `ok` and that `caddy version` shows v2.8 or newer.
+
+Then add AgentCake's site to Caddy. Your Caddyfile, `/etc/caddy/Caddyfile`, keeps what it has. These commands save a
+copy of it, put AgentCake's Caddyfile next to it as `agentcake.caddyfile`, and add a line at its top that imports that
+file. The last one checks the result as the user `caddy`, which runs Caddy. Run them only once: a second run adds the
+line again, and replaces the copy with the changed file. AgentCake's file begins with global options: a `servers` block
+that makes Caddy trust Cloudflare's proxy for a visitor's address. It applies to every site of this Caddy, your own
+sites too.
+
+If your Caddyfile imports files by a pattern that matches `/etc/caddy/agentcake.caddyfile`, such as
+`import *.caddyfile`, leave out the `sed` command: that pattern already imports AgentCake's file. A pattern for
+another folder, such as `import sites-enabled/*`, doesn't.
+
+```sh
+sudo cp -p /etc/caddy/Caddyfile /etc/caddy/Caddyfile.before-agentcake-$(date +%F)
+sudo install -m 644 deploy/Caddyfile /etc/caddy/agentcake.caddyfile
+sudo sed -i '1i import agentcake.caddyfile' /etc/caddy/Caddyfile
+sudo -u caddy caddy validate --config /etc/caddy/Caddyfile
+```
+
+If `caddy validate` prints `Valid configuration`, load the new settings:
+
+```sh
 sudo systemctl reload caddy
 ```
 
-Make sure that `healthz` returns `ok` and that `caddy version` shows v2.8 or newer. Then follow steps 6 to 8.
+If it prints an error instead, Caddy keeps running with its current settings. Put your Caddyfile back from the copy,
+such as with `sudo cp -p /etc/caddy/Caddyfile.before-agentcake-2026-12-05 /etc/caddy/Caddyfile`. Then fix what the
+error names. The most common one is
+`server block without any key is global configuration, and if used, it must be first`. It means that something comes
+before AgentCake's global options: your Caddyfile's own, a block in braces at its top, with no site name before it,
+such as one that sets `email`, or a site above the pattern that imports AgentCake's file. Caddy accepts global options
+only as the first block of a Caddyfile, and AgentCake's file begins with its own. In `/etc/caddy/agentcake.caddyfile`,
+move its `servers` block into your global options, or, if your Caddyfile has none, into a new pair of braces at its
+top. If your global options already have a `servers` block, delete AgentCake's instead, and keep AgentCake's DNS record
+set to DNS only. Either way, then delete the pair of braces that held it, now empty.
+
+Then add the import line once: after your global options if your Caddyfile has them, or else at its top with the `sed`
+command. With a pattern that imports AgentCake's file, add none. Run the `caddy validate` command again, and reload
+Caddy once it prints `Valid configuration`. If your global options turn off Caddy's admin endpoint with `admin off`, a
+reload can't reach Caddy: run `sudo systemctl restart caddy` instead.
+
+If you decide not to add AgentCake's site, delete `/etc/caddy/agentcake.caddyfile` after you put your Caddyfile back:
+a pattern such as `*.caddyfile` would still import it.
+
+On a new server, your Caddyfile holds only Caddy's example site, `:80`. It shows Caddy's welcome page to anyone who
+opens the server's address over HTTP. To remove it, delete that site from `/etc/caddy/Caddyfile`, from `:80 {` to its
+`}`. Then check and reload Caddy as above.
+
+Then follow steps 6 to 8.
 
 - City database: By default, AgentCake downloads the city database at its first check. To download the database now,
   run `agentcake lists update`. For more information, see [Location](#location-country-region-and-city).
@@ -348,8 +418,12 @@ A third party runs sslip.io as a free service. An sslip.io name has the followin
   data to any server.
 - Your pages also send their visit data to that server instead of your AgentCake server.
 - Scripts from other services, such as chat widgets, have the same risk.
-- This risk doesn't affect your AgentCake server or the data that's stored on it. The local page (dashboard, sessions,
-  replay, settings) always listens on 127.0.0.1, at `port` (7878 by default).
+- This risk doesn't affect your AgentCake server or the data that's stored on it while the dashboard opens only on the
+  server. The local page (dashboard, sessions, replay, settings) always listens on 127.0.0.1, at `port` (7878 by
+  default).
+- The dashboard at a web address can use an sslip.io name too. Then the operators of sslip.io could point that name at
+  their own server. Your browser would send them your login when you open the dashboard. They could also show a fake
+  login page and take your password. For the dashboard, use a domain that you control.
 - If sslip.io is unavailable, browsers can't load the script. Your pages still load, but AgentCake doesn't record
   visits.
 - Let's Encrypt limits new certificates across all sslip.io names. If this limit is reached, Caddy might not get a
@@ -406,24 +480,234 @@ else:
   session keeps at most 200,000 replay events (`max_events_per_session`); a session is judged at most every 15 s while
   its visits arrive (`public_judge_interval_ms`), and again when you open the dashboard, the sessions or its replay.
 
-## The dashboard: 127.0.0.1 only, through a tunnel
+## The dashboard
+
+The dashboard shows the sessions, their replays, and the settings. You can open it in one of two ways.
+
+| | On the server only (default) | At a web address |
+|---|---|---|
+| How you open it | Open an SSH tunnel, and then open http://127.0.0.1:7878/ | Open `https://agentcake.example.com`, and then log in with your email address and password. The first time, you create the account there. |
+| Login | None. Only people who can log in to the server can open it. | The dashboard's account: an email address and a password |
+| Login page | None | Anyone on the internet can see it |
+| What you add | Nothing | A DNS record, the Caddyfile's dashboard block turned on, two settings, and an account |
+| Extra cost | None | None. It uses the same server and the same Caddy. |
+| Setup options | Subdomain and path | Subdomain only |
+
+The dashboard at a web address doesn't replace the tunnel. The tunnel still opens the dashboard. You can turn the web
+address on or off at any time. Your visits and sessions stay as they are.
+
+The dashboard's dates and times are in AgentCake's time zone. By default, that's the server's own time zone, which is
+often UTC. The Trends chart names it, such as "Times in UTC". To see your own time zone, choose it under Time zone in
+Settings. You can also run `agentcake config set timezone America/Los_Angeles` with your IANA time zone name.
+
+### On the server only (default)
 
 The local page (dashboard, sessions, replay, settings) always listens on 127.0.0.1, at `port` (7878 by default). No
 setting makes it listen anywhere else. It has no login: nothing outside the server can reach it, and anyone who can log
 in to the server can open it. From your computer, open a tunnel, then http://127.0.0.1:7878/:
 
 ```sh
-ssh -N -L 127.0.0.1:7878:127.0.0.1:7878 <you>@<server>
-gcloud compute ssh <vm> --zone=<zone> --tunnel-through-iap -- -N -L 127.0.0.1:7878:127.0.0.1:7878
+ssh -N -o ServerAliveInterval=30 -L 127.0.0.1:7878:127.0.0.1:7878 <you>@<server>
+gcloud compute ssh <vm> --zone=<zone> --tunnel-through-iap --ssh-flag="-N -o ServerAliveInterval=30 -L 127.0.0.1:7878:127.0.0.1:7878"
 ```
+
+With `-o ServerAliveInterval=30`, ssh checks the connection every 30 seconds. A tunnel that stops working then closes
+after about 90 seconds, instead of hanging.
+
+On Windows, gcloud runs PuTTY, which has no `-o` option: leave out `-o ServerAliveInterval=30`. The tunnel then opens
+in a PuTTY window and stays open while that window does.
+
+To open the tunnel again each time it closes, run it in a loop:
+
+```sh
+while true; do ssh -N -o ServerAliveInterval=30 -o ExitOnForwardFailure=yes -L 127.0.0.1:7878:127.0.0.1:7878 <you>@<server>; sleep 5; done
+```
+
+To stop the loop, press Ctrl+C twice: once to close ssh, and once more within 5 seconds to end the loop.
 
 If 7878 is taken on your computer, pick another port on your side: `-L 127.0.0.1:7979:127.0.0.1:7878`, then
 http://127.0.0.1:7979/. With Docker, `docker-compose.yml` runs AgentCake on the server's host network. This way, the
 tunnel can reach the local page. On a separate Docker network, 127.0.0.1 would refer to the container itself.
 
-Its dates and times are in AgentCake's time zone: by default the server's own, which is often UTC, and the Trends chart
-names it ("Times in UTC"). To see your own, choose it under Time zone in Settings, or run
-`agentcake config set timezone America/Los_Angeles` with your IANA time zone name.
+### At a web address
+
+You can also open the dashboard at a web address of your own, such as `https://agentcake.example.com`, from any
+browser. Anyone on the internet can see its login page. Only the dashboard's account opens the dashboard.
+
+This option needs the subdomain option, with Caddy on the server. With the path option, use the tunnel.
+
+The dashboard gets a subdomain of its own, such as `agentcake.example.com`. Browsers keep the dashboard's pages and its
+login cookie to its own name. So a script on your website can't read the dashboard or its login. The subdomain that receives visits,
+such as `cake.example.com`, never opens the dashboard.
+
+Let's Encrypt publishes each certificate that it issues in public logs. So the dashboard's name becomes public as soon
+as Caddy obtains its certificate. Expect people to try passwords from the first day.
+
+Until an account is set up, the dashboard's page asks for one, as PostHog asks its first user to sign up. Whoever opens
+it first creates the account and opens the dashboard. Programs that read the certificate logs can open it before you do.
+So open it and create your account right after you restart AgentCake and Caddy in step 4.
+
+To turn it on, follow these steps. Run steps 2 to 6 on the server, in the release folder.
+
+1. Add a DNS record for the dashboard's name, such as `agentcake`, with the same address as the record for your
+   subdomain, such as `cake`. On Cloudflare, set it to DNS only. Otherwise, Cloudflare can read the dashboard and its
+   password. With an sslip.io name, such as `agentcake.203-0-113-10.sslip.io`, skip this step. Before you use one, read
+   its risks in [Sites without their own domain](#sites-without-their-own-domain).
+2. Add the dashboard's name to `deploy/Caddyfile`, and turn on its block:
+
+   ```sh
+   sed -i -e 's/^#dashboard [^ ]* {/#dashboard agentcake.<your-domain> {/' -e 's/^#dashboard //' deploy/Caddyfile
+   ```
+
+   With systemd, run it on the file that Caddy reads instead:
+
+   ```sh
+   sudo sed -i -e 's/^#dashboard [^ ]* {/#dashboard agentcake.<your-domain> {/' -e 's/^#dashboard //' /etc/caddy/agentcake.caddyfile
+   ```
+
+   If AgentCake's site is in `/etc/caddy/Caddyfile` itself, as older releases installed it, run the command on that
+   file.
+
+   The block sends requests for that name to AgentCake's dashboard listener, at `127.0.0.1:7879`. Caddy adds each
+   visitor's IP address in the `X-Cake-Client-IP` header. AgentCake counts failed login attempts by that address.
+3. Set the two settings:
+
+   ```sh
+   agentcake config set dashboard_listen 127.0.0.1:7879
+   agentcake config set dashboard_url https://agentcake.<your-domain>
+   ```
+
+4. Restart AgentCake and Caddy. With Docker Compose, run `docker compose restart agentcake caddy`. With systemd, run
+   `sudo systemctl restart cake`, and then check Caddy's settings:
+
+   ```sh
+   sudo -u caddy caddy validate --config /etc/caddy/Caddyfile
+   ```
+
+   Once it prints `Valid configuration`, run `sudo systemctl reload caddy`, or `sudo systemctl restart caddy` if your
+   global options have `admin off`.
+5. Right away, open `https://agentcake.<your-domain>` in your browser, and create your account there: your email
+   address and a password. Creating it logs you in.
+6. Run `agentcake doctor`.
+
+#### The account
+
+The dashboard at a web address has one account: an email address and a password. Only the site owner creates it. A
+coding agent never opens the dashboard's page or creates the account for you. It tells you to open the page at once.
+
+- The first time anyone opens the dashboard's page, it asks for an email address and a password. If this AgentCake
+  isn't registered yet, the same form registers it, as the local page does. Creating the account logs you in.
+- You log in with that email address and password. You type the password once. To check what you typed, select the
+  eye button in the field.
+- The password needs at least 15 characters. It can't be one character repeated. It can't contain AgentCake's name,
+  your site's domain, or the dashboard's name.
+- Once an account is set up, the page can't create another one. It asks you to log in instead.
+- If the page asks you to log in and you never created an account, someone else created it first. Set a new password
+  on the server right away. That ends their login.
+- To change the password, use **Change password** in Settings. It asks for the current password. Your browser stays
+  logged in, and every other browser is logged out.
+- If you forget the password, set it again on the server. On the login page, **Forgot password?** shows how.
+
+To set the password again on the server:
+
+- Run this command in a terminal:
+
+  ```sh
+  agentcake dashboard password
+  ```
+
+- It shows the account's email address. Press Enter to keep it, or type a new one. Then it asks for the new password
+  twice and doesn't show it.
+- It doesn't read the password from an argument, a variable, or a pipe. So the password stays out of your shell's
+  history.
+- From your computer, connect with `ssh -t <you>@<server>`, and then run the command.
+- With Docker Compose, the full command is `docker compose exec agentcake python3 -I -m agentcake dashboard password`.
+  Run it in the release folder.
+- With systemd, the full command is
+  `sudo -u cake env CAKE_HOME=/var/lib/cake python3 -I /opt/cake/app/agentcake/__main__.py dashboard password`.
+  `sudo` might first ask for your own password on the server. Then the command asks for the email address and the new
+  dashboard password.
+- The command needs both settings from step 3, and follows the same rules as the page. It doesn't ask for the current
+  password: only someone who can run commands on the server can run it.
+- The new password works at once, even while AgentCake runs.
+
+#### Logging in
+
+- A login lasts 14 days. Using the dashboard doesn't extend it.
+- **Log out** in the dashboard ends that login.
+- Setting the password again ends every login. Changing it in Settings ends every login except yours.
+- After 5 failed login attempts in a row from one IP address, that address waits 15 minutes. A wrong email address
+  counts as a failed attempt, and so does a wrong current password in Settings. The login page doesn't say which one
+  was wrong.
+- After 100 failed login attempts in a row from anywhere, logging in closes. Anyone on the internet can cause this on
+  purpose. To open it again, set the password again on the server. The tunnel still opens the dashboard.
+- **Delete all data** in Settings doesn't delete the account or the logins. To delete them, turn off the dashboard at a
+  web address.
+- If this AgentCake isn't registered when you log in, the dashboard asks you to register, as the local page does.
+
+#### What the dashboard listener answers
+
+- It answers only requests for the name in `dashboard_url`. AgentCake refuses a request for any other name.
+- The dashboard's page files load without a login, so that the login page can show. The data in them needs a login,
+  such as the sessions, the replays, and the settings.
+- Until an account is set up, its page asks for one. Whoever opens it first creates it.
+- It accepts changes only from the dashboard's own page.
+- It doesn't serve the page script or the collect endpoint. It also doesn't serve the local page's stop command or its
+  health check.
+- Each response carries security headers. `Strict-Transport-Security` keeps browsers on HTTPS for a year.
+  `Content-Security-Policy` lets only the dashboard's own scripts run. `X-Frame-Options` stops other sites from showing
+  the dashboard in a frame. Responses with data aren't cached.
+- You can't change some settings at the web address, such as `public_listen` and both dashboard settings. Change them
+  on the server with `agentcake config set`.
+
+With the dashboard at a web address, `agentcake doctor` also checks these:
+
+- Both settings are set correctly.
+- An account is set up, with an email address. Until one is, doctor warns you to open the dashboard's address and
+  create it.
+- The dashboard's name has a DNS record, and its HTTPS certificate is valid.
+- `http://` at that name redirects to `https://`.
+- Without a login, the dashboard's API answers with HTTP 401.
+- Each response has all the security headers.
+- Logging in is open. Doctor warns at 20 or more failed login attempts in a row.
+
+Doctor never logs in. It doesn't know the password, and it doesn't show the email address.
+
+The dashboard at a web address shows the same as the local page. A replay shows what your pages showed, such as the
+names and addresses on an order page. To hide them in new recordings, use **Mask elements** in Settings. Don't use
+the dashboard's password anywhere else. For what AgentCake keeps and logs about logins, see
+[Opening the dashboard at a web address](PRIVACY.md#opening-the-dashboard-at-a-web-address-optional).
+
+To turn it off:
+
+1. Empty both settings, and then restart AgentCake. This deletes the account and every login.
+
+   ```sh
+   agentcake config set dashboard_listen ""
+   agentcake config set dashboard_url ""
+   ```
+
+2. Turn off the dashboard's block. With Docker Compose, run this in the release folder, and then run
+   `docker compose restart caddy`:
+
+   ```sh
+   sed -i -e '/^agentcake\.[^ ]* {/,/^}/s/^/#dashboard /' deploy/Caddyfile
+   ```
+
+   With systemd, run it on the file that Caddy reads instead, and check Caddy's settings:
+
+   ```sh
+   sudo sed -i -e '/^agentcake\.[^ ]* {/,/^}/s/^/#dashboard /' /etc/caddy/agentcake.caddyfile
+   sudo -u caddy caddy validate --config /etc/caddy/Caddyfile
+   ```
+
+   Once it prints `Valid configuration`, run `sudo systemctl reload caddy`, or `sudo systemctl restart caddy` if your
+   global options have `admin off`.
+3. You can keep or delete the DNS record. Without the block, the name doesn't open the dashboard.
+
+If you turn it on again later, it has no account. As the first time, whoever opens it first creates it. So open it and
+create your account right after you restart AgentCake and Caddy.
+
 
 ## Firewall
 
@@ -433,8 +717,10 @@ names it ("Times in UTC"). To see your own, choose it under Time zone in Setting
 | 22 (SSH) | Only you | Only you, through IAP on Google Cloud |
 | 8080 (public port) | Closed | Only your load balancer |
 | 7878 (local page) | Closed | Closed |
+| 7879 (dashboard listener) | Closed. Only Caddy on the server connects to it. | Not used |
 
-A closed port listens only on 127.0.0.1. Computers outside the server can't connect to a closed port. To set up the load
+A closed port listens only on 127.0.0.1. Computers outside the server can't connect to a closed port. The dashboard at
+a web address needs no new open port: Caddy receives its requests on port 443. To set up the load
 balancer rules, see [Firewall for the path option](#firewall-for-the-path-option).
 
 Each release includes the name lists and published ranges. To check their date, run `agentcake lists`. AgentCake
@@ -458,6 +744,8 @@ AgentCake with `docker compose restart agentcake` or `sudo systemctl restart cak
 | `public_listen` | `127.0.0.1:8080` | The public listener's address and port. If this setting is empty, server mode is off. The setting is empty by default. If you use the path option, set it to `0.0.0.0:8080` so that your load balancer can reach the public listener. |
 | `path_prefix` | `/cake` | The path that the public listener uses. To choose one, see Path rules. |
 | `public_url` | `https://cake.example.com` | The address where browsers reach AgentCake on a subdomain. The script tag, doctor, and the setup page use this address. If this setting is empty, AgentCake uses the path option. The setting is empty by default. |
+| `dashboard_listen` | `127.0.0.1:7879`, for the dashboard at a web address | The address and port of the dashboard listener. Only Caddy on the same server connects to it. The address must be 127.0.0.1 or [::1]. Set it together with `dashboard_url`. If both settings are empty, the dashboard opens only on the server. Both are empty by default. |
+| `dashboard_url` | `https://agentcake.example.com` | The address where browsers open the dashboard: `https://` and a name, without a path or a final `/`. Set it together with `dashboard_listen`. |
 | `trust_lb` | `true` | If this setting is on, AgentCake reads the visitor's IP address from headers that Caddy or your load balancer sets on the public listener. Off by default. |
 | `proxy_hops` | `0` (default) | This setting applies only to the path option. The number of proxies in front of AgentCake that add an address to `X-Forwarded-For`. AgentCake counts that number of entries from the right to find the visitor's address. If the value is 0, AgentCake reads only `X-Cake-Client-IP`. |
 | `site_key` | Created on first use | The key in your script tag. The collect endpoint rejects any other key. |
@@ -569,7 +857,7 @@ If nginx runs in front of your site, add the following lines to your site's `ser
 ```nginx
 location ~ ^/cake/(cake\.js|collect)$ {
     proxy_pass http://192.0.2.10:8080;                # the AgentCake server's public listener
-    proxy_set_header Host $host;                      # your site's own name, which signed requests sign
+    proxy_set_header Host $http_host;                 # your site's own name and port, which signed requests sign
     proxy_set_header X-Cake-Client-IP $remote_addr;
     proxy_set_header X-Cake-Proto $server_protocol;
     proxy_set_header X-Cake-JA4 "";                   # nginx knows no TLS fingerprint: an empty value drops a visitor's own
@@ -611,14 +899,25 @@ For **Origin domain**, enter a public DNS name for the server, not an IP address
 set **Protocol** to **HTTP only** and **HTTP port** to `8080`. Requests from CloudFront to the server aren't encrypted
 and travel over the internet.
 
-Use the managed origin request policy **AllViewer**, which appears in
-[AWS's list of managed policies](https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/using-managed-origin-request-policies.html).
+Create an origin request policy for this behavior. For **Headers**, include all viewer headers except
+`X-Cake-Client-IP`, `X-Cake-JA4`, and `X-Cake-Proto`. In the CloudFront API, this header behavior is `allExcept`. For
+more information, see
+[OriginRequestPolicyHeadersConfig](https://docs.aws.amazon.com/cloudfront/latest/APIReference/API_OriginRequestPolicyHeadersConfig.html).
+AgentCake trusts these three headers from a load balancer, so CloudFront must not forward what a visitor sends in them.
 
-Without this policy, CloudFront removes `Accept-Language` before the request reaches AgentCake. CloudFront also replaces
-`User-Agent` and `Host`.
+Without such a policy, CloudFront removes `Accept-Language` before the request reaches AgentCake. CloudFront also
+replaces `User-Agent` and `Host`.
 
-You can also use **AllViewerExceptHostHeader**. Don't use **UserAgentRefererHeaders**. This policy removes the
-`Signature` headers, so AgentCake can't verify signed agents.
+Don't use the managed policies **AllViewer** and **AllViewerExceptHostHeader**. They also forward a visitor's own
+`X-Cake-` headers. Don't use **UserAgentRefererHeaders** either. This policy removes the `Signature` headers, so
+AgentCake can't verify signed agents.
+
+CloudFront also forwards every header in the behavior's cache key. Keep the `X-Cake-` headers out of its cache policy
+too.
+
+If your origin answers only to its own host name, also leave out `Host`. CloudFront then sends the origin's name. As a
+result, `agentcake doctor` reports a changed `Host`. AgentCake still verifies signed agents, because it also checks
+their signatures against `site_domain`.
 
 With CloudFront's default settings, AgentCake doesn't classify human visitors as agents. The session page lists the
 missing `Accept-Language` header as a weak signal. A proxy in front of AgentCake might have removed this header.
@@ -732,13 +1031,22 @@ with some of what only the server sees: an agent's Web Bot Auth signature, the b
 one to the visit it opened and keeps what it says with that visit, as it keeps a page's token.
 
 1. Log the recommended format. AgentCake reads nginx's and Apache's combined format too, but combined has no Host,
-   no `Accept-Language`, no `Sec-Fetch-*` and no signature headers, and its time is in whole seconds.
-   `docs/nginx.conf.example`, `docs/apache.conf.example` and `docs/Caddyfile.example` hold the lines to add, and so
-   does this command:
+   no `Accept-Language`, no `Sec-Fetch-*`, no `Sec-Purpose` and no signature headers, and its time is in whole
+   seconds. `docs/nginx.conf.example`, `docs/apache.conf.example` and `docs/Caddyfile.example` hold the lines to add,
+   and so does this command:
 
 ```sh
 agentcake logs formats
 ```
+
+   The nginx and Apache formats that AgentCake recommended up to 0.6.4 have no `Sec-Purpose`. Caddy's JSON log
+   already has every header. If a log filter of yours deletes `Sec-Purpose`, AgentCake reads each page request as sent
+   without it. Upgrade AgentCake on your AgentCake server first, and then on the machine that runs `agentcake logs
+   import`. An earlier server doesn't keep `Sec-Purpose`, and an earlier import can't read the new lines. AgentCake
+   still reads the older formats. To add `Sec-Purpose`, replace the format with the one these files show and reload
+   the web server. AgentCake reads the lines from before and after the change in the same file. Once an import from
+   AgentCake 0.6.5 or later has run, doctor names `Sec-Purpose` as missing from an older format. When you change from
+   another format, such as combined, start a new log file at the change.
 
 2. If another machine, such as your web server or load balancer, writes the log, also install AgentCake on that machine.
    Then run this command on your computer to send the secret through a pipe:
@@ -775,12 +1083,15 @@ How it works:
   your load balancer provides. When `trust_lb` is off, AgentCake can't match log lines to visits. The log must record
   the visitor's IP address rather than the address of a CDN. To log the visitor's address behind a CDN, use nginx's
   realip module, Apache's mod_remoteip, or Caddy's `trusted_proxies`.
-- A line that matches no visit is dropped, and nothing of it is kept: that visitor never ran the page script, because
-  they did not agree to analytics or ran no JavaScript.
+- A line that matches no visit is dropped, and nothing of it is kept. Most often that visitor never ran the page
+  script, because they did not agree to analytics or ran no JavaScript. A page that the browser requested in advance
+  and never showed matches no visit, unless a page view from the same address and User-Agent sent its first upload
+  within the matching window. That page view can be someone else's, such as a person on the same office network.
 - Of a matched line AgentCake keeps what it keeps of an upload: the values of `User-Agent`, `Accept-Language`,
-  `Sec-Fetch-*`, `Sec-CH-UA` and the signature headers, the method, the path without its query, the status, which
-  published range holds the address, and the two salted hashes of the address; and whether a Web Bot Auth signature
-  verifies with the bundled keys, checked at the time the line was logged. Never the address, the query, cookies or
+  `Sec-Fetch-*`, `Sec-CH-UA`, `Sec-CH-UA-Mobile`, `Sec-CH-UA-Platform` and the signature headers, the method, the path
+  without its query, the status, which published range holds the address, and the two salted hashes of the address;
+  and whether a Web Bot Auth signature verifies with the bundled keys, checked at the time the line was logged. It
+  also keeps `Sec-Purpose`, as the server middleware's token does. Never the address, the query, cookies or
   credentials.
 - The log stays yours: it is read line by line where it lies, never copied, and only page requests leave the machine:
   a GET of a page, not a redirect or a static file.
@@ -839,13 +1150,14 @@ computer. It is the only place AgentCake writes: the service may write nowhere e
 
 | File | What |
 |---|---|
-| `config.json` | the settings |
+| `config.json`, `config.lock` | the settings. The lock file keeps two changes to the settings from overwriting each other. |
+| `owner.lock` | Held by the one AgentCake process that uses the data folder: the server while it runs, or a command that writes the folder itself (`agentcake delete` when AgentCake is not running, `agentcake migrate`, and any command while it upgrades a database an older AgentCake made). It holds that process's id. Another process waits a few seconds for it, then says which process holds it. |
 | `cake.db` | the database (SQLite in WAL mode, with `cake.db-wal` and `cake.db-shm` beside it): sessions, classifications, events, the index of the replay chunks, the server middleware's tokens, and, after you delete sessions, the ids of those sessions and their tab sessions until AgentCake has removed those sessions from `backups/` and the lines that name them from `cake.log` |
 | `replays/` | replays as compressed 10-second chunks, appended to `replays/<date>/<hour>.bin` (UTC) |
 | `backups/` | copies of `cake.db`: the one `agentcake migrate` makes before it changes anything, and the one AgentCake makes after an upgrade from a version before 0.6.2, before it joins older sessions' tabs into sessions. They are not counted in the disk budget and are not deleted by age: delete them once you no longer need them. Both **Delete session** on the replay page and `agentcake delete` remove a session's data from these backups too. If the replay page warns that cleanup is incomplete, choose **Delete session** again before you leave the page. If the command reports a cleanup problem, follow its message and run the same command again. |
 | `srv_secret` | the server middleware's secret, readable by its owner only |
 | `cake.log`, `cake.pid` | only with `agentcake start` on your own computer; the service logs to the journal |
-| `lists/` | This folder holds the name and address lists that AgentCake downloads once a month or when you run `agentcake lists update`. Without these lists, AgentCake uses the lists that come with the release. |
+| `lists/` | This folder holds the name and address lists that AgentCake downloads once a month or when you run `agentcake lists update`. AgentCake uses the newest lists here that it can read and that one update wrote whole, built the way this version builds them, if they were built on the day the release's lists were built or later. Otherwise it uses the release's lists. So after an upgrade, lists that the version before built differently aren't used. |
 | `geo/` | On a server, this folder contains the city database (DB-IP's IP to City Lite) and its notice. The monthly update and `agentcake lists update` download these files. |
 | `updates.json`, `updates.lock` | When the lists and the city database were last updated, and whether the update succeeded. The lock file keeps two updates from running at the same time. |
 
@@ -924,16 +1236,22 @@ ones automatically.
 
 ## Upgrading
 
+A coding agent upgrades AgentCake as [`INSTALL.md`](INSTALL.md) says, from its
+[step 1](INSTALL.md#step-1-review-the-website-and-this-computer): it changes nothing here before you approve its plan.
+
 Before you upgrade, back up your data and check the new release against the new `SHA256SUMS`.
 
 With Docker Compose, unpack the new release into a separate folder next to the current one. Then add your subdomain to
-its `deploy/Caddyfile`, as in step 3. In the old folder, stop the old containers:
+its `deploy/Caddyfile`, as in step 3. If you open the dashboard at a web address, also turn on the dashboard's block
+in that file, with the `sed` command in [At a web address](#at-a-web-address). In the old folder, stop the old
+containers:
 
 ```sh
 docker compose down
 ```
 
-Then start the new containers in the new folder:
+Then start the new containers in the new folder. With the path option, start only AgentCake, as when you installed
+it: run `docker compose up -d agentcake` in place of `docker compose up -d`.
 
 ```sh
 docker compose build
@@ -945,24 +1263,61 @@ Caddy's volume stores its certificates.
 
 After the upgrade, run the `agentcake` alias in the new release folder.
 
-With systemd, keep the previous program next to the new one:
+With systemd, also unpack the new release into a separate folder, and run the commands below in it.
+
+If you unpacked the wheel into `/opt/cake/app`, keep the previous program next to the new one:
 
 ```sh
 sudo systemctl stop cake
 sudo mv /opt/cake/app /opt/cake/app-<old version>
 sudo python3 -I -m zipfile -e dist/agentcake-<new version>-py3-none-any.whl /opt/cake/app
+```
+
+If you installed the wheel in a virtual environment, update it there instead:
+
+```sh
+sudo systemctl stop cake
+sudo /opt/cake/venv/bin/pip install --no-index --no-deps dist/agentcake-<new version>-py3-none-any.whl
+```
+
+If the new release's `deploy/cake.service` differs from the installed one, install it again with
+`sudo install -m 644 deploy/cake.service /etc/systemd/system/cake.service`, and run `sudo systemctl daemon-reload`.
+Then start the service:
+
+```sh
 sudo systemctl start cake
 ```
 
-If the new release's `deploy/cake.service` differs from the installed one, install it again and run
-`sudo systemctl daemon-reload`. If the new `deploy/Caddyfile` is different, add your subdomain to the new
-file. Then install the file again and run `sudo systemctl reload caddy`.
+If you use Caddy, and the new `deploy/Caddyfile` is different, update AgentCake's site in Caddy:
+
+- Add your subdomain to the new file. If you open the dashboard at a web address, also turn on the dashboard's block in
+  that file, with the `sed` command in [At a web address](#at-a-web-address). If you moved its `servers` block into your
+  own global options, change the lines that came from it to match the new file's, and delete the block from the new
+  file. If you deleted it, delete it from the new file too. Then install the new file again as
+  `/etc/caddy/agentcake.caddyfile`.
+- Older releases installed AgentCake's Caddyfile as `/etc/caddy/Caddyfile` itself. If yours is that file and you
+  changed nothing in it but the subdomain, add your subdomain to the new file and install it there instead. If you
+  added other sites or options to it, change AgentCake's site and the lines of its `servers` block in it to match the
+  new file.
+
+Then check the result with `sudo -u caddy caddy validate --config /etc/caddy/Caddyfile`. Once it prints
+`Valid configuration`, run `sudo systemctl reload caddy`, or `sudo systemctl restart caddy` if your global options have
+`admin off`.
 
 A newer AgentCake brings an older database up to date when it opens it. The way back is the previous program together
-with the backup, not the previous program alone. With Docker Compose, the previous program is the previous release
-folder. Each release builds an image of the same name, and Docker's containerd image store doesn't keep the previous
-image once the new one is built. To go back, run `docker compose build` in the previous release folder before
-`docker compose up -d`.
+with the backup, not the previous program alone. Restore the backup before the previous program starts, as
+[Backups](#backups) says.
+
+- With systemd, stop the service, and restore the backup. Then put the previous program back: move `/opt/cake/app`
+  aside and `/opt/cake/app-<old version>` back to its place, or install the previous wheel in the virtual environment.
+  If you installed the new `deploy/cake.service`, install the previous one again, and run
+  `sudo systemctl daemon-reload`. Then start the service. If you updated AgentCake's site or its `servers` lines in
+  Caddy, make them match the previous release's `deploy/Caddyfile` again, and then check Caddy and reload it, or
+  restart it, as after the upgrade.
+- With Docker Compose, the previous program is the previous release folder. Each release builds an image of the same
+  name, and Docker's containerd image store doesn't keep the previous image once the new one is built. Run
+  `docker compose down` in the new folder, and restore the backup. Then, in the previous folder, run
+  `docker compose build`, and then `docker compose up -d`, or `docker compose up -d agentcake` with the path option.
 
 Coming from a version before 0.6.2, which counted each tab as a session of its own: as soon as it starts, AgentCake
 joins the tabs of the sessions it already has into sessions across tabs, in the background. First it copies `cake.db`
@@ -991,6 +1346,10 @@ If your systemd service runs `cake.py`, install `deploy/cake.service` again, as 
 
 AgentCake no longer serves `rrweb-record.min.js`. The page script includes the session recorder. If a page still has a
 script tag for this file, remove the tag.
+
+A coding agent that upgrades AgentCake as [`INSTALL.md`](INSTALL.md) says isn't done here: it goes back to INSTALL.md
+for [Set the shop's pages](INSTALL.md#set-the-shops-pages), and then for its [step 6](INSTALL.md#step-6-check) and
+[step 7](INSTALL.md#step-7-finish-the-setup).
 
 ## Upgrading from 0.5.1
 
@@ -1025,21 +1384,31 @@ Then run `docker compose up -d agentcake` to start AgentCake without Caddy. The 
 
 Your site key stays the same. The dashboard keeps all existing data.
 
-## Python 3.14 and zstd
+## Python and replay compression
 
 AgentCake needs Python 3.11 or newer and nothing outside Python's standard library. It keeps replays as compressed
-chunks: with zstd from Python 3.14's standard library (`compression.zstd`) when it can, otherwise with zlib, which every
-Python has and which takes more disk. After 14
-days, at night, the chunks are compressed again, harder; a server without a battery counts as on mains power for that.
-`agentcake doctor` says which compression is in use.
+chunks: with lzma, which python.org's installers, Debian's and Ubuntu's `python3`, the Docker image and uv's Pythons all
+have, otherwise with zlib, which every Python has. After 14 days, at night, the chunks are compressed again, harder; a
+server without a battery counts as on mains power for that. zlib takes about 1.2 times the disk that lzma takes, and
+1.5 times once the chunks are compressed again. `agentcake doctor` says which compression is in use. Any of these
+Pythons reads a data folder another one wrote.
 
-- The Docker image is Python 3.14 (`python:3.14-slim`, built with zstd).
-- A distribution's `python3` older than 3.14 (Debian 12: 3.11, Debian 13: 3.13) uses zlib. For zstd on such a server,
-  use the Docker image, or install Python 3.14 in a folder every user can read (not under `/root` or `/home`: the
-  service runs with `ProtectHome=true`) and put that `python3` in `ExecStart`.
-- Chunks written with zstd can only be read by a Python that has zstd: keep a data folder that Python 3.14 wrote (the
-  Docker image's volume, for one) with Python 3.14. `agentcake doctor` counts the chunks this Python cannot read.
-- To check a Python: `python3 -I -c "import compression.zstd"` prints nothing and exits 0 when it has zstd.
+- AgentCake before 0.6.5 used zstd on Python 3.14 (the Docker image, for one), which Python 3.11 to 3.13 can't read.
+  On Python 3.14, AgentCake rewrites those replays with lzma at night: from 1 to 6 am (the server's time), every 10
+  minutes once no visit has come for 15 minutes and the load per CPU is under 0.5. Each run takes up to 50 sessions,
+  shared with the sessions due to be compressed again. `agentcake doctor` says how many chunks and stylesheets are
+  left.
+- On Python 3.11 to 3.13, a replay still in zstd shows as one this Python can't read, next to the session's verdict and
+  timeline. `agentcake doctor` says so, and so does `agentcake start` when it starts the server. To move such a data
+  folder to an older Python, run it with Python 3.14 until doctor counts no zstd: the Docker image, or Python 3.14
+  installed in a folder every user can read (not under `/root` or `/home`: the service runs with `ProtectHome=true`)
+  and named in `ExecStart`.
+- A Python built without lzma (a pyenv build without liblzma, for one) can't read the replays a Python with lzma saved.
+  They show the same way, and `agentcake doctor` and `agentcake start` say so. Run AgentCake with a Python that has
+  lzma.
+- To check a Python: `python3 -I -c "import lzma"` prints nothing and exits 0 when it has lzma, and
+  `python3 -I -c "import compression.zstd"` does the same when it reads zstd (from Python 3.14, when it was built
+  with libzstd).
 
 ## Check it
 

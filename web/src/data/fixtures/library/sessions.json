@@ -29,8 +29,12 @@
       "pages": 6,
       "share": {
         "human": 0,
-        "agent": 84,
-        "unsure": 16
+        "agent": 82,
+        "unsure": 18
+      },
+      "intent": {
+        "key": "shopping",
+        "label": "Shopping"
       },
       "segments": [
         {
@@ -61,8 +65,12 @@
       "pages": 6,
       "share": {
         "human": 0,
-        "agent": 96,
-        "unsure": 4
+        "agent": 95,
+        "unsure": 5
+      },
+      "intent": {
+        "key": "shopping",
+        "label": "Shopping"
       },
       "segments": [
         {
@@ -78,16 +86,6 @@
         {
           "who": "agent",
           "start_ms": 171,
-          "end_ms": 526
-        },
-        {
-          "who": "agent",
-          "start_ms": 564,
-          "end_ms": 564
-        },
-        {
-          "who": "agent",
-          "start_ms": 614,
           "end_ms": 1148
         }
       ]
@@ -110,6 +108,10 @@
         "human": 0,
         "agent": 100,
         "unsure": 0
+      },
+      "intent": {
+        "key": "browsing",
+        "label": "Browsing"
       },
       "segments": [
         {
@@ -138,6 +140,10 @@
         "agent": 100,
         "unsure": 0
       },
+      "intent": {
+        "key": "browsing",
+        "label": "Browsing"
+      },
       "segments": [
         {
           "who": "agent",
@@ -165,6 +171,10 @@
         "agent": 100,
         "unsure": 0
       },
+      "intent": {
+        "key": "browsing",
+        "label": "Browsing"
+      },
       "segments": [
         {
           "who": "agent",
@@ -191,6 +201,10 @@
         "human": 0,
         "agent": 100,
         "unsure": 0
+      },
+      "intent": {
+        "key": "browsing",
+        "label": "Browsing"
       },
       "segments": [
         {
@@ -224,6 +238,10 @@
         "agent": 100,
         "unsure": 0
       },
+      "intent": {
+        "key": "browsing",
+        "label": "Browsing"
+      },
       "segments": [
         {
           "who": "agent",
@@ -251,6 +269,10 @@
         "agent": 100,
         "unsure": 0
       },
+      "intent": {
+        "key": "browsing",
+        "label": "Browsing"
+      },
       "segments": [
         {
           "who": "agent",
@@ -277,6 +299,10 @@
         "human": 0,
         "agent": 100,
         "unsure": 0
+      },
+      "intent": {
+        "key": "browsing",
+        "label": "Browsing"
       },
       "segments": [
         {
@@ -315,6 +341,10 @@
         "agent": 100,
         "unsure": 0
       },
+      "intent": {
+        "key": "browsing",
+        "label": "Browsing"
+      },
       "segments": [
         {
           "who": "agent",
@@ -341,6 +371,10 @@
         "human": 0,
         "agent": 100,
         "unsure": 0
+      },
+      "intent": {
+        "key": "browsing",
+        "label": "Browsing"
       },
       "segments": [
         {
@@ -369,6 +403,10 @@
         "agent": 100,
         "unsure": 0
       },
+      "intent": {
+        "key": "browsing",
+        "label": "Browsing"
+      },
       "segments": [
         {
           "who": "agent",
@@ -396,6 +434,10 @@
         "agent": 100,
         "unsure": 0
       },
+      "intent": {
+        "key": "browsing",
+        "label": "Browsing"
+      },
       "segments": [
         {
           "who": "agent",
@@ -422,6 +464,10 @@
         "human": 0,
         "agent": 100,
         "unsure": 0
+      },
+      "intent": {
+        "key": "browsing",
+        "label": "Browsing"
       },
       "segments": [
         {
@@ -460,6 +506,10 @@
         "agent": 100,
         "unsure": 0
       },
+      "intent": {
+        "key": "browsing",
+        "label": "Browsing"
+      },
       "segments": [
         {
           "who": "agent",
@@ -486,6 +536,10 @@
         "human": 0,
         "agent": 100,
         "unsure": 0
+      },
+      "intent": {
+        "key": "browsing",
+        "label": "Browsing"
       },
       "segments": [
         {
@@ -514,6 +568,10 @@
         "agent": 100,
         "unsure": 0
       },
+      "intent": {
+        "key": "browsing",
+        "label": "Browsing"
+      },
       "segments": [
         {
           "who": "agent",
@@ -541,6 +599,10 @@
         "agent": 100,
         "unsure": 0
       },
+      "intent": {
+        "key": "browsing",
+        "label": "Browsing"
+      },
       "segments": [
         {
           "who": "agent",
@@ -567,6 +629,10 @@
         "human": 0,
         "agent": 100,
         "unsure": 0
+      },
+      "intent": {
+        "key": "browsing",
+        "label": "Browsing"
       },
       "segments": [
         {
@@ -605,6 +671,10 @@
         "agent": 100,
         "unsure": 0
       },
+      "intent": {
+        "key": "browsing",
+        "label": "Browsing"
+      },
       "segments": [
         {
           "who": "agent",
@@ -614,6 +684,14 @@
       ]
     }
   ],
+  "intent_counts": {
+    "shopping": 2,
+    "quick_visit": 0,
+    "collecting": 0,
+    "comparing": 0,
+    "login": 0,
+    "browsing": 26
+  },
   "next": "MTc5NDM0MDU5ODE2OToxNTRjMmNiMDlkZWJmNzI3Njg3OTA1MDZjYTAxMDQ5Mw",
   "page_size": 20,
   "visit_upgrade": null

@@ -1,8 +1,9 @@
 """One upload from cake.js, checked and read into a Batch (docs/collect-format.md, upload format version 1).
 
 decode_body(body, limit) -> the batch's JSON bytes. cake.js gzips its bigger batches and says so with ?z=gzip, but the
-public listener does not read query strings, so the body's first two bytes decide. A body that
-would unzip to more than `limit` bytes is refused: a small gzip body can hold a huge one.
+body's first two bytes decide, whatever the query says: collect reads the query only to rebuild the target a Web Bot
+Auth signature covers. A body that would unzip to more than `limit` bytes is refused: a small gzip body can hold a
+huge one.
 
 read_batch(data, caps, max_records) -> Batch. The header is checked and cut to the field caps of data/sizes.json: the
 session id `s`, and for a version 1 batch the page view `pv` and the batch number `seq`, the key a batch sent twice is
@@ -92,7 +93,7 @@ def parse(text):
     """The upload's JSON object."""
     try:
         data = json.loads(text)
-    except ValueError:  # also a body that is not UTF-8
+    except (ValueError, RecursionError):  # also a body that is not UTF-8, or one nested deeper than json reads
         raise Refused("bad_body", HTTPStatus.BAD_REQUEST) from None
     if not isinstance(data, dict):
         raise Refused("bad_body", HTTPStatus.BAD_REQUEST)
@@ -141,8 +142,9 @@ def _identify_hash(value):
 
 
 def record_text(record):
-    """A record as compact JSON text, UTF-8 as sent; a string with a lone surrogate (half of a cut emoji, which
-    JSON.stringify writes as an escape) stays escaped, since such text cannot be stored as UTF-8."""
+    """A record as compact JSON text, UTF-8 as sent; a record with a lone surrogate in a string (half of a cut emoji,
+    which JSON.stringify writes as an escape) is stored with every character beyond ASCII escaped, as such text cannot
+    be stored as UTF-8: it reads back the same."""
     text = json.dumps(record, separators=(",", ":"), ensure_ascii=False)
     if not text.isascii():
         try:

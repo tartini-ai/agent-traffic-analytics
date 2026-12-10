@@ -1,7 +1,8 @@
 """POST /edge: a web server's page requests from its access log, signed with the server half's secret.
 
 `agentcake logs import` (logs.py) reads a log where it lies and sends its page requests here in batches, each an
-envelope {"v", "run", "format", "fields", "records"} (data/logs.json "edge"). Only a sender holding this AgentCake's
+envelope {"v", "run", "format", "fields", "records"} (data/logs.json "edge"); fields names the recommended headers the
+format lacks or leaves empty, and, since 0.6.5, the headers it logs (logged). Only a sender holding this AgentCake's
 server-half secret ($CAKE_HOME/srv_secret, the one a site's middleware signs page tokens with) is heard: the header
 Cake-Edge-Signature signs the request's time and body with it (edge_signature.py says how).
 No signature, another secret, a body changed after signing, a time outside the page tokens' window (the settings
@@ -18,7 +19,7 @@ visitors' addresses: log_match looks them up and hashes them, and nothing here k
 import json
 from http import HTTPStatus
 
-from agentcake import config, judging, log_match, log_report, store
+from agentcake import config, judging, log_formats, log_match, log_report, store
 from agentcake.datafiles import load
 from agentcake.edge_secret import srv_secret
 from agentcake.edge_signature import HEADER, verified
@@ -59,7 +60,7 @@ def read_envelope(body):
     in log_match; here only that they are a list of at most max_records."""
     try:
         data = json.loads(body)
-    except ValueError:  # also a body that is not UTF-8
+    except (ValueError, RecursionError):  # also a body that is not UTF-8, or one nested deeper than json reads
         return None
     if not isinstance(data, dict) or data.get("v") != EDGE["version"]:
         return None
@@ -69,13 +70,25 @@ def read_envelope(body):
     if not (log_match.short_text(run, caps["run"]) and log_match.short_text(name, caps["format"])):
         return None
     fields = data.get("fields") if isinstance(data.get("fields"), dict) else {}
+    reported = {kind: _field_names(fields.get(kind), SPEC["recommended"]["fields"]) for kind in REPORTED_FIELDS}
     return {"run": run, "format": name, "records": records,
-            "fields": {kind: _field_names(fields.get(kind)) for kind in REPORTED_FIELDS}}
+            "fields": dict(reported, logged=_logged(fields.get("logged"), name, reported["missing"]))}
 
 
-def _field_names(value):
-    """The recommended fields named in a report, in data/logs.json's order; None when no list was sent."""
+def _logged(value, format_name, missing):
+    """The headers the import says its format logs (fields.logged), without one it also reported missing or, for a
+    named format, one that format does not log: a header reads as not sent only where they agree."""
+    logged = _field_names(value, SPEC["send_headers"]["names"])
+    if logged is None:
+        return None
+    own = set(log_formats.named(format_name).headers_sent()) if format_name in SPEC["formats"] else None
+    return [header for header in logged if header not in (missing or ()) and (own is None or header in own)]
+
+
+def _field_names(value, known):
+    """The names in a list the import sent that are known (data/logs.json's recommended fields, or the headers it
+    sends), in that order; None when no list was sent."""
     if not isinstance(value, list):
         return None
     named = {name.lower() for name in value if isinstance(name, str)}
-    return [name for name in SPEC["recommended"]["fields"] if name in named]
+    return [name for name in known if name in named]

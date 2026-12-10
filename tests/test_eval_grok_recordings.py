@@ -12,12 +12,17 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+import cake_home  # noqa: E402
 from agentcake import cli, collect, config  # noqa: E402
 from agentcake.responses import Request  # noqa: E402
 from test_eval_site import KEY, S, T0, short, visit  # noqa: E402
 from verdict_cases import CHROME_LINUX  # noqa: E402
 
 GROK = "grok-bot"
+
+
+def setUpModule():
+    cake_home.scratch(unittest.addModuleCleanup)  # the lists in use are read from the data folder
 
 
 class GrokRecordings(unittest.TestCase):

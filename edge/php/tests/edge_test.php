@@ -108,6 +108,52 @@ function test_the_secret_can_come_from_the_environment_variable_named_in_the_set
     same(Edge::mintToken(SECRET, 'GET', '/', chrome_page(), now_ms(), 'id-1', CLIENT_IP), $token);
 }
 
+function test_spaces_tabs_and_line_breaks_around_the_secret_are_not_part_of_it_anything_else_around_or_inside_is(): void
+{
+    $mint = function (string $secret): ?string {
+        return Edge::mintToken($secret, 'GET', '/', chrome_page(), now_ms(), 'id-1', CLIENT_IP);
+    };
+    $token = $mint(SECRET);
+    $around = [
+        'a line break after it, as a pipe or a paste leaves it' => SECRET . "\n",
+        'a Windows line break after it' => SECRET . "\r\n",
+        'spaces and a tab before it, line breaks after it' => "  \t" . SECRET . "\r\n\n",
+    ];
+    $key = EdgeFormat::networkKey(SECRET, CLIENT_IP, now_ms());
+    foreach ($around as $why => $secret) {
+        same($token, $mint($secret), $why);
+        same($key, EdgeFormat::networkKey($secret, CLIENT_IP, now_ms()), "$why: the network key too");
+    }
+    $kept = [
+        'a vertical tab after it' => SECRET . "\x0B",
+        'a form feed after it' => SECRET . "\f",
+        'a no-break space after it' => SECRET . "\u{a0}",
+        'a NUL before it (one after it changes nothing: HMAC pads a short key with zeros)' => "\0" . SECRET,
+        'one of its own spaces taken out' => preg_replace('/ /', '', SECRET, 1),
+    ];
+    foreach ($kept as $why => $secret) {
+        $made = $mint($secret);
+        check($made !== null && $made !== $token, "$why: a secret of its own, long enough for a token");
+    }
+    $short = str_repeat('x', EdgeFormat::settings()['fixed']['min_secret_bytes'] - 1) . "\n";
+    same(null, $mint($short), 'its length counts without them');
+}
+
+function test_a_line_break_after_the_secret_in_the_environment_variable_is_not_part_of_it(): void
+{
+    $name = EdgeFormat::settings()['options']['secret_env'];
+    $saved = getenv($name);
+    $expected = Edge::mintToken(SECRET, 'GET', '/', chrome_page(), now_ms(), 'id-1', CLIENT_IP);
+    try {
+        foreach (["\n", "\r\n"] as $ending) {
+            putenv("$name=" . SECRET . $ending);
+            same($expected, edge(['secret' => null])->tokenForRequest(server_vars()), json_encode($ending));
+        }
+    } finally {
+        putenv($saved === false ? $name : "$name=$saved");
+    }
+}
+
 function test_a_site_can_change_the_options_and_a_mistake_is_named_once_and_ignored(): void
 {
     $edge = edge(['cut' => ['user_agent' => 10], 'maxHeaderNames' => 2, 'skipExtensions' => ['.html']]);

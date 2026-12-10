@@ -6,18 +6,23 @@
 // as the cards write it, in the tooltip too. An agent without a value for the metric (no visitor id, no time) keeps its
 // row: no bar, and "—". The names' column and the room for the values are measured, not fixed: as wide as the longest
 // name and the longest value need, and on a narrow screen no more than a share of the chart, so the bars keep room.
-import { useEffect, useState } from "react"
+// Beside the metric, a likely intent narrows the agents to that intent's sessions (IntentFilter): the card stays, with
+// the metric and the intent picked, and the page puts in it what it has for the pick (children): the bars of its agents
+// (AgentBars), or that they are loading, or why they can't.
+import { useEffect, useState, type ReactNode } from "react"
 import { Bot } from "lucide-react"
 import { Bar, BarChart, LabelList, Rectangle, XAxis, YAxis } from "recharts"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { ChartContainer, ChartTooltip, ChartTooltipContent, type ChartConfig } from "@/components/ui/chart"
 import type { AgentNumbers } from "@/data/types"
+import { ALL } from "@/lib/filters"
 import { NO_VALUE } from "@/lib/format"
 import { useStyle } from "@/lib/style"
 import { avatarName } from "@/lib/taxonomy"
 import { WORDS } from "@/lib/words"
 import { AGENT_ROW_PX, AgentTick, TICK_AVATAR } from "./avatar"
 import { CardEmpty, InfoTip } from "./bits"
+import { IntentFilter, type IntentChoice } from "./intent"
 import { METRICS, MetricPicker, TooltipValue, type Metric } from "./metric-picker"
 
 /** The thickest an agent's bar gets (px), so a few agents across a full-width card still read as bars, not blocks. */
@@ -74,8 +79,27 @@ function chartRoom(rows: { name: string; shown: string }[], width: number, frame
   }
 }
 
-export function TopAgentsChart({ agents }: { agents: AgentNumbers[] }) {
+/** The card: its title, the metric and the likely intent picked; children: what it shows for them, given the metric. */
+export function TopAgentsChart({ intent, onIntent, children }: {
+  intent: IntentChoice; onIntent: (intent: IntentChoice) => void; children: (metric: Metric) => ReactNode
+}) {
   const [metric, setMetric] = useState<Metric>("sessions")
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle icon={Bot}>{WORDS.agentsChart}<InfoTip label={`${WORDS.agentsChart} ${WORDS.chart}`} lines={[WORDS.agentsChartLead, WORDS.intent.chartNote, WORDS.botsNotInChart]} /></CardTitle>
+        <div className="flex flex-wrap items-center gap-2">
+          <MetricPicker chart={WORDS.agentsChart} metric={metric} onMetric={setMetric} />
+          <IntentFilter label={`${WORDS.agentsChart}: ${WORDS.intent.name}`} value={intent} onValue={onIntent} />
+        </div>
+      </CardHeader>
+      <CardContent className="flex flex-1 flex-col gap-2">{children(metric)}</CardContent>
+    </Card>
+  )
+}
+
+/** A bar for each of these agents (the intent picked's) by the metric, or, with none, what the card says instead. */
+export function AgentBars({ agents, metric, intent }: { agents: AgentNumbers[]; metric: Metric; intent: IntentChoice }) {
   const { label, value, shown } = METRICS[metric]
   // most first by the metric; ties and agents without a value keep the API's order (most sessions first), those last.
   // An agent without a value gets a bar 0 long, labelled "—" (recharts labels no bar whose value is null).
@@ -88,24 +112,14 @@ export function TopAgentsChart({ agents }: { agents: AgentNumbers[] }) {
   // drawn again when the style switch changes the font, so the names are measured in the new one
   const minimal = useStyle() === "minimal"
   const room = chartRoom(rows, useWidth(frame), frame)
-  return (
-    <Card>
-      <CardHeader>
-        <CardTitle icon={Bot}>{WORDS.agentsChart}<InfoTip label={`${WORDS.agentsChart} ${WORDS.chart}`} lines={[WORDS.agentsChartLead, WORDS.botsNotInChart]} /></CardTitle>
-        <MetricPicker chart={WORDS.agentsChart} metric={metric} onMetric={setMetric} />
-      </CardHeader>
-      <CardContent className="flex flex-1 flex-col gap-2">
-        {rows.length ? (
-          <ChartContainer ref={setFrame} config={config} height={rows.length * AGENT_ROW_PX} className="aspect-auto w-full">
-            <BarChart data={rows} layout="vertical" margin={{ top: 0, bottom: 0, left: 0, right: room.values }} maxBarSize={minimal ? MINIMAL_BAR_PX : AGENT_BAR_PX}>
-              <XAxis type="number" hide /><YAxis type="category" dataKey="name" width={room.names} interval={0} tickLine={false} axisLine={false} tick={<AgentTick avatars={avatars} />} />
-              <ChartTooltip content={<ChartTooltipContent hideLabel={false} formatter={(_value, _name, item) => <TooltipValue label={label} shown={item.payload.shown} />} />} />
-              {/* a shape of its own, drawn as the default one, makes recharts keep a bar 0 long, and its label "—" */}
-              <Bar dataKey="value" fill="var(--color-value)" radius={minimal ? MINIMAL_BAR_RADIUS : 4} shape={<Rectangle />}><LabelList dataKey="shown" position="right" className="fill-foreground font-bold" /></Bar>
-            </BarChart>
-          </ChartContainer>
-        ) : <CardEmpty text={WORDS.noAgentSessionsInRange} />}
-      </CardContent>
-    </Card>
-  )
+  return rows.length ? (
+    <ChartContainer ref={setFrame} config={config} height={rows.length * AGENT_ROW_PX} className="aspect-auto w-full">
+      <BarChart data={rows} layout="vertical" margin={{ top: 0, bottom: 0, left: 0, right: room.values }} maxBarSize={minimal ? MINIMAL_BAR_PX : AGENT_BAR_PX}>
+        <XAxis type="number" hide /><YAxis type="category" dataKey="name" width={room.names} interval={0} tickLine={false} axisLine={false} tick={<AgentTick avatars={avatars} />} />
+        <ChartTooltip content={<ChartTooltipContent hideLabel={false} formatter={(_value, _name, item) => <TooltipValue label={label} shown={item.payload.shown} />} />} />
+        {/* a shape of its own, drawn as the default one, makes recharts keep a bar 0 long, and its label "—" */}
+        <Bar dataKey="value" fill="var(--color-value)" radius={minimal ? MINIMAL_BAR_RADIUS : 4} shape={<Rectangle />}><LabelList dataKey="shown" position="right" className="fill-foreground font-bold" /></Bar>
+      </BarChart>
+    </ChartContainer>
+  ) : <CardEmpty text={intent === ALL ? WORDS.noAgentSessionsInRange : WORDS.intent.noAgentSessions} />
 }

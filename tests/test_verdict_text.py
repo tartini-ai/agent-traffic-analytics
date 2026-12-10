@@ -20,8 +20,8 @@ from agentcake.detect import env_rules, markers, reasons_past, verdict, verdict_
 from tools.reasons_past import FACTS_COMMIT  # noqa: E402
 
 DETECT = os.path.join(ROOT, "agentcake", "detect")
-CODE_FILES = ("verdict.py", "verdict_identity.py", "verdict_marks.py", "verdict_runs.py", "verdict_touch.py",
-              "attribute.py", "crawler.py", "behavior.py", "weak.py")
+CODE_FILES = ("verdict.py", "verdict_exclusion.py", "verdict_identity.py", "verdict_address.py", "verdict_marks.py",
+              "verdict_runs.py", "verdict_touch.py", "attribute.py", "crawler.py", "behavior.py", "weak.py")
 REASON_ID = re.compile(r"""["']((?:exclude|name|verify|env|behavior|crawler|weak)\.[a-z-]+)["']""")  # not rule ids
 LAYERS = {"exclusion", "name", "verify", "environment", "behavior", "weak"}
 TONES = {"agent", "human", "none"}
@@ -162,8 +162,20 @@ class KeptFacts(unittest.TestCase):
     def test_every_wording_from_before_facts_were_kept_can_be_read_back(self):
         """A build without the facts commit judged sessions with its own wordings (a branch merged later too)."""
         done = subprocess.run([sys.executable, "-I", "-B", os.path.join(ROOT, "tools", "reasons_past.py"), "--check"],
-                              cwd=ROOT, capture_output=True, text=True)
+                              cwd=ROOT, capture_output=True, text=True, encoding="utf-8")
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+
+    def test_a_quoted_header_is_said_from_the_kept_value(self):
+        """A prefetch reason kept by 0.6.4 (its detail said the token, Sec-Purpose: prerender) quotes the header as the
+        request sent it, which the reason kept as its value."""
+        kept = {"id": "exclude.prefetch", "value": "prefetch;prerender", "facts": {"page": 1, "purpose": "prerender"},
+                "text": "Old.", "detail": "Its request included the header Sec-Purpose: prerender."}
+        text, detail = verdict_text.words(kept)
+        fresh = verdict_text.reason("exclude.prefetch", "server", "prefetch;prerender", page=1, purpose="prerender")
+        self.assertEqual((text, detail), (fresh["text"], fresh["detail"]))
+        self.assertIn("as a prerender.", detail)
+        self.assertIn("Sec-Purpose: prefetch;prerender.", detail)
+        self.assertIn("Sec-Purpose: unknown.", verdict_text.words(dict(kept, value=None))[1])
 
     def test_text_no_wording_makes_keeps_its_words(self):
         self.assertEqual(verdict_text.words({"id": "behavior.agent", "text": "Unknown words."}), ("Unknown words.", None))
@@ -223,6 +235,8 @@ class JudgingFile(unittest.TestCase):
                          "Muse · Cloud browser")
         self.assertEqual(verdict_text.agent_label({"display_name": "Muse", "kind": "cloud-agent", "form": "extension"}),
                          "Muse · Browser extension", "the rule that named it says its form")
+        self.assertEqual(verdict_text.agent_label({"display_name": "ChatGPT", "kind": "cloud-agent"}),
+                         "ChatGPT · Cloud browser", "ChatGPT's signed requests come from OpenAI's cloud browser")
         self.assertEqual(verdict_text.agent_label({"display_name": "Grok Bot", "kind": "cloud-agent",
                                                    "form": "cloud_browser"}), "Grok Bot", "one form: the name alone")
         forms = {rule.form for rule in env_rules.load_rules().rules} - {None}

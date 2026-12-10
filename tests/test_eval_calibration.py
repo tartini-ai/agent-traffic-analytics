@@ -68,5 +68,33 @@ class CheckTest(unittest.TestCase):
         self.assertIsNone(calibration.check([(0.5, True)], BINS)["brier"])
 
 
+class SessionPercentTest(unittest.TestCase):
+    """The session percent read as the chance of an agent. A Script bot's percent says how sure its name is, not that an
+    agent acted: read as one, a session that becomes a Script bot of a surer name raised the agent's chance (Codex's
+    fourth review of owner list B4, its 7)."""
+
+    SETTINGS = {"calibration": {"sources": ["s"], "prior_count": 0.5, "bins": BINS}}
+
+    @staticmethod
+    def row(cls, percent, truth):
+        return {"source": "s", "class": cls, "percent": percent, "truth": {"class": truth}, "evidence": {}}
+
+    def session(self, *rows):
+        return calibration.build({"s": list(rows)}, self.SETTINGS)["session"]
+
+    def test_a_script_bots_percent_is_no_chance_of_an_agent(self):
+        with_bot = self.session(self.row("agent", 90, "agent"), self.row("bot", 99, "agent"),
+                                self.row("human", 80, "human"))
+        self.assertEqual(with_bot, self.session(self.row("agent", 90, "agent"), self.row("human", 80, "human")))
+        self.assertEqual(with_bot["sessions"], 2)
+
+    def test_a_humans_percent_is_a_persons_and_an_agents_an_agents(self):
+        """A Human on limited evidence has no percent (owner list B1), so the check leaves it out."""
+        out = self.session(self.row("agent", 90, "agent"), self.row("mixed", 70, "agent"),
+                           self.row("human", 80, "human"), self.row("too_little_data", None, "human"))
+        self.assertAlmostEqual(out["brier_natural"], (0.1 ** 2 + 0.3 ** 2 + 0.2 ** 2) / 3)
+        self.assertEqual(out["sessions"], 3)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -7,8 +7,8 @@ tablet (so the model did not run), its environment records fit a real one (the e
 tests/test_touch_device.py), and the name, verification and environment layers found nothing but weak hits. One test
 per condition shows that a visit failing it stays as it was, a Human on limited evidence (Too little data, or Not sure
 with soft traces alone), and that an Agent or a Bot on a phone keeps its class. A computer's visit with too few actions
-keeps the mark whatever its records say. The percent the verdict keeps is computed as before (the session page shows
-none for these visits: tests/test_api_session.py).
+keeps the mark whatever its records say. A Human the verdict keeps a percent for, as before (the session page shows
+none for these visits: tests/test_api_session.py); one on limited evidence has none.
 
 A visit that stays a Human on limited evidence because its records do not fit a real phone or tablet says which check
 they failed (the evidence's touch_failed: touch_device.failed_checks()), one reason per check after the one that says
@@ -24,6 +24,7 @@ sys.path.insert(0, os.path.join(ROOT, "tests"))
 
 from verdict_cases import (ANTIGRAVITY, GOOGLEBOT, IPHONE, MANUS, T0, S, behavior, evidence,  # noqa: E402
                            first_address, hit, run, too_little)
+import cake_home  # noqa: E402
 from agentcake.api import visits  # noqa: E402
 from agentcake.datafiles import load  # noqa: E402
 from agentcake.detect import touch_device, verdict, verdict_text  # noqa: E402
@@ -60,6 +61,10 @@ def limited(result):
     return visits.evidence_of(result["class"], None) == "thin"
 
 
+def setUpModule():
+    cake_home.scratch(unittest.addModuleCleanup)  # the lists in use are read from the data folder
+
+
 class RealPhoneOrTablet(unittest.TestCase):
     def test_a_phone_whose_records_fit_and_no_layer_found_anything_on_is_a_human_without_the_mark(self):
         result = verdict.decide(phone())
@@ -85,8 +90,8 @@ class RealPhoneOrTablet(unittest.TestCase):
         self.assertEqual((result["class"], result["layers"]["verify"]["state"]), ("human", "off"))
 
     def test_the_verdict_keeps_the_percent_it_computed_before(self):
-        self.assertEqual(verdict.decide(phone())["percent"], verdict.decide(phone(touch_fits=False))["percent"])
         self.assertEqual(verdict.decide(phone())["percent"], PERCENT // 2, "no layer leans either way")
+        self.assertIsNone(verdict.decide(phone(touch_fits=False))["percent"], "limited evidence: none")
 
 
 class EachConditionHasToHold(unittest.TestCase):

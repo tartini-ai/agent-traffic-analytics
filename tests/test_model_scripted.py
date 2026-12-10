@@ -17,6 +17,7 @@ sys.path[:0] = [os.path.dirname(TESTS), TESTS]
 
 import autoplay  # noqa: E402  (written from measured browser events: no recording)
 import verdict_cases  # noqa: E402
+import cake_home  # noqa: E402
 from agentcake.detect import model, verdict  # noqa: E402
 from test_model import ev, hand_clicks  # noqa: E402
 
@@ -27,6 +28,10 @@ def judged(events):
     """(the behaviour model's verdict, the session's class) for raw events on this computer's AgentCake."""
     return (model.judge_session(events)["verdict"],
             verdict.judge(verdict_cases.evidence(mode="local"), raw=events)["class"])
+
+
+def setUpModule():
+    cake_home.scratch(unittest.addModuleCleanup)  # the lists in use are read from the data folder
 
 
 class PageScriptTest(unittest.TestCase):

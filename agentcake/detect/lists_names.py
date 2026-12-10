@@ -130,9 +130,10 @@ def _add_posthog(registry, recipe, text, guard):
         if pattern in recipe["hints"]:
             hints.append({"id": recipe["hints"][pattern], "name": fields["name"], "pattern": pattern})
             continue
-        fix, literal = fixes.get(pattern, {}), posthog_literal(pattern)
-        list_id = (registry.find(literal) if literal else None) or slug(literal or fields["name"])
-        entry = registry.get(list_id, "posthog", {"name": fields["name"], "operator": fields["operator"]})
+        fix, literal = fixes.get(pattern, {}), posthog_literal(pattern)  # a fix's id: an entry another source has
+        list_id = fix.get("id") or (registry.find(literal) if literal else None) or slug(literal or fields["name"])
+        operator = None if fields["operator"] in recipe["unknown_operators"] else fields["operator"]
+        entry = registry.get(list_id, "posthog", {"name": fields["name"], "operator": operator})
         registry.set_kind(entry, "posthog", fix.get("kind")
                           or recipe["kinds"].get(f"{fields['traffic_type']}/{fields['category']}"))
         default = {"match": "word", "text": literal} if literal else {"match": "regex", "text": pattern}
@@ -183,17 +184,19 @@ def _add_ai_robots(registry, recipe, text, aliases):
         elif len(name) < recipe["min_length"]:
             skipped[raw] = "too short to name from a User-Agent"
         else:
+            new = slug(name) not in registry.entries  # else another source's, made from a regular expression (OpenCode)
             entry = registry.get(slug(name), "ai-robots-txt",
                                  {"name": name, "operator": _robots_operator(info.get("operator"), recipe)})
             registry.set_kind(entry, "ai-robots-txt", kind)
             registry.add_pattern(entry, "token", name, "ai-robots-txt")
-            named += 1
+            named, attached = named + new, attached + (not new)
     return {"names": len(robots), "named": named, "attached": attached, "skipped": skipped}
 
 
 def _finish(registry, recipe, kinds):
-    """Each name's final kind (override, else the first source in precedence) and display name (override, else the
-    first source's), and the disagreements."""
+    """Each name's final kind (override, else the first source in precedence), display name (override, else the
+    first source's) and operator (override, else the first source's: an override names the company where the source
+    gives none or a sentence, or says with null that no public page names one), and the disagreements."""
     overrides, names, disagreements = without_comments(recipe["overrides"]), [], []
     for list_id in sorted(registry.entries):
         entry = registry.entries[list_id]
@@ -203,8 +206,11 @@ def _finish(registry, recipe, kinds):
         if kind not in kinds:
             raise ValueError(f"{list_id}: kind {kind!r} is not in kinds.json")
         if len({kinds[k]["category"] for k in ranked}) > 1:
-            disagreements.append({"id": list_id, "kinds": entry["kinds"], "chosen": kind, "settled": fix.get("reason")})
-        out = {"id": list_id, "name": fix.get("name") or entry["name"] or list_id, "operator": entry["operator"],
+            # only a kind decision settles the dispute: an override that names the company or the display name doesn't
+            disagreements.append({"id": list_id, "kinds": entry["kinds"], "chosen": kind,
+                                  "settled": fix.get("reason") if "kind" in fix else None})
+        operator = fix["operator"] if "operator" in fix else entry["operator"]
+        out = {"id": list_id, "name": fix.get("name") or entry["name"] or list_id, "operator": operator,
                "kind": kind,
                "patterns": entry["patterns"], "sources": entry["sources"]}
         out.update({k: entry[k] for k in ("evidence", "note", "by_design") if entry.get(k)})

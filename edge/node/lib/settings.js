@@ -69,12 +69,25 @@ function resolveSecret(given, settings, env) {
   return environment ? environment[settings.secret_env] : undefined
 }
 
-// The secret's bytes, or null when there is none or it is shorter than fixed.min_secret_bytes.
+// The secret's bytes without the spaces, tabs and line breaks around them (fixed.secret_trim_chars: what a pipe, a
+// paste or a file leaves there, while a secret AgentCake makes holds none), or null when there is none or it is shorter
+// than fixed.min_secret_bytes.
 function secretBytes(secret, fixed) {
   let bytes = null
   if (typeof secret === "string") bytes = encoder.encode(secret)
   else if (ArrayBuffer.isView(secret)) bytes = new Uint8Array(secret.buffer, secret.byteOffset, secret.byteLength)
+  if (bytes) bytes = trimmed(bytes, fixed.secret_trim_chars)
   return bytes && bytes.length >= fixed.min_secret_bytes ? bytes : null
+}
+
+// The bytes without the characters of `around` (ASCII) at either end; the ones inside stay.
+function trimmed(bytes, around) {
+  const isAround = (byte) => around.includes(String.fromCharCode(byte))
+  let start = 0
+  let end = bytes.length
+  while (start < end && isAround(bytes[start])) start++
+  while (end > start && isAround(bytes[end - 1])) end--
+  return bytes.subarray(start, end)
 }
 
 // A secret that is there but too short: worth one warning, since the site meant to turn the server half on.

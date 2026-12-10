@@ -2,7 +2,8 @@
 // Agent block with each agent by name and avatar, Unnamed's the one grey avatar (no split into Agent only and Human +
 // agent), and the counts in order of importance (sessions, visitors, page views, active time spent and pages per
 // session, each total named by its metric alone); under Deep dive, with no subheadings, Top agents (every agent
-// named, however many), Trends and the four tables (their own file), each as wide as the cards above; Reference last
+// named, however many, and narrowed to one likely intent on request), Trends and the four tables (their own file),
+// each as wide as the cards above; Reference last
 // (three verdicts, Agent's two kinds inside Agent, which visits are counted under it), no Disk section and no coverage
 // note but the disk budget's warnings, the top block before the first Agent session, and the dashboard while only the
 // demo shop's sessions are listed. The date ranges: Last 24 hours first, Last 7 days by default (an old link's Today
@@ -22,6 +23,8 @@ after(() => app?.close())
 
 const overview = sample("overview"), web = sample("web"), setup = sample("setup"), sessions = sample("sessions")
 const judging = JSON.parse(readFileSync(new URL("../../agentcake/data/judging.en.json", import.meta.url), "utf8"))
+/** The likely intents' names, in the order the API tries them (agentcake/data/intent.json). */
+const INTENTS = JSON.parse(readFileSync(new URL("../../agentcake/data/intent.json", import.meta.url), "utf8")).names
 const UNNAMED = judging.names.unnamed.label
 /** What the pages call the samples' agent no name fits: an automated browser. */
 const AUTOMATED = [UNNAMED, judging.names.kinds.automated.label].join(judging.names.separator)
@@ -197,6 +200,7 @@ test("the Path funnel keeps ordered paths across reloads and applies date range 
     await funnel.getByRole("textbox", { name: "Step 2 path" }).press("Enter")
     const completion = funnel.getByRole("status").filter({ hasText: "50% completion rate" })
     await completion.waitFor({ timeout: WAIT_MS })
+    assert.equal(await funnel.getByText(WORDS.funnel.unreadable("0"), { exact: true }).count(), 0, "it can follow them all")
     const rows = funnel.getByRole("row")
     assert.deepEqual(await rows.nth(1).getByRole("cell").allInnerTexts(), ["2 (100%)", "1 (100%)", "1 (100%)"])
     assert.deepEqual(await rows.nth(2).getByRole("cell").allInnerTexts(), ["1 (50%)\n1 dropped off", "1 (100%)\n0 dropped off", "0 (0%)\n1 dropped off"])
@@ -221,6 +225,23 @@ test("the Path funnel keeps ordered paths across reloads and applies date range 
     await funnel.getByRole("button", { name: "Remove step 3" }).click()
     await funnel.getByRole("button", { name: "Run funnel" }).click()
     await completion.waitFor({ timeout: WAIT_MS })
+  } finally { await tab.close() }
+})
+
+test("the Path funnel says how many sessions of its first step it can't follow to the next steps", async () => {
+  const tab = await open()
+  try {
+    const { page } = tab
+    await page.route((url) => url.pathname === "/api/funnel", async (route) => {
+      const answer = await (await route.fetch()).json()
+      await route.fulfill({ json: { ...answer, unreadable: 1 } })  // a session whose records this Python can't read
+    })
+    const funnel = page.getByRole("region", { name: WORDS.funnel.title })
+    await funnel.getByRole("textbox", { name: "Step 1 path" }).fill("/pricing")
+    await funnel.getByRole("textbox", { name: "Step 2 path" }).fill("/signup")
+    await funnel.getByRole("button", { name: "Run funnel" }).click()
+    await funnel.getByText(WORDS.funnel.unreadable("1"), { exact: true }).waitFor({ timeout: WAIT_MS })
+    assert.ok(await funnel.getByRole("status").filter({ hasText: "50% completion rate" }).isVisible(), "the counts as they are")
   } finally { await tab.close() }
 })
 
@@ -278,8 +299,8 @@ test("in Cake, every dropdown is a pill 32 px tall, and the All / Agent / Human 
       return { height: Math.round(box.height), pill: parseFloat(getComputedStyle(el).borderTopLeftRadius) >= box.height / 2 }
     }))
     const dropdowns = await shapes('[data-slot="select-trigger"]')
-    assert.equal(dropdowns.length, 6, "the date range, the two charts' metrics and the three tables' breakdowns")
-    assert.deepEqual(dropdowns, Array(6).fill({ height: 32, pill: true }))
+    assert.equal(dropdowns.length, 7, "the date range, the two charts' metrics, Top agents' likely intent and the three tables' breakdowns")
+    assert.deepEqual(dropdowns, Array(7).fill({ height: 32, pill: true }))
     const chips = await shapes('section [role="radiogroup"] [role="radio"]')
     assert.equal(chips.length, 12, "All, Agent and Human on each of the four tables")
     assert.deepEqual(chips, Array(12).fill({ height: 32, pill: true }))
@@ -395,15 +416,16 @@ test("each chart takes a whole row, wide and at 485, and says when it has nothin
 test("Top agents names every agent, ten too, each in a row of its own; a long name ends with … and shows whole on hover", async () => {
   const names = ["Claude in Chrome", "ChatGPT", "ChatGPT for Chrome", "Cursor in-app browser", "Grok Bot", "Muse", "Manus",
     "Playwright", "Codex in-app browser", "An agent whose name is far too long for two lines on the axis of this chart"]
-  const agents = names.map((name, i) => ({ name, label: name, category: null, sessions: 30 - i, visitors: 30 - i, page_views: 60 - i, active_ms: 60000, pages_per_session: 2 }))
+  const labels = names.map((name) => ({ ChatGPT: "ChatGPT · Cloud browser", Muse: "Muse · Cloud browser" })[name] ?? name)  // as the API labels them
+  const agents = names.map((name, i) => ({ name, label: labels[i], category: null, sessions: 30 - i, visitors: 30 - i, page_views: 60 - i, active_ms: 60000, pages_per_session: 2 }))
   for (const width of [1280, 485]) {
     const tab = await open({ webAnswer: { ...web, agents }, width })
     try {
       const card = tab.page.locator('[data-slot="card"]').filter({ has: tab.page.locator('[data-slot="card-title"]', { hasText: new RegExp(`^${WORDS.agentsChart}$`) }) })
       const ticks = card.locator("foreignObject > div")
       await ticks.first().waitFor({ timeout: WAIT_MS })
-      assert.deepEqual(await ticks.evaluateAll((els) => els.map((el) => el.textContent)), names, `every name, in order, at ${width}`)
-      for (const name of names) assert.ok(await card.locator("foreignObject").getByText(name, { exact: true }).isVisible(), `${name} at ${width}`)
+      assert.deepEqual(await ticks.evaluateAll((els) => els.map((el) => el.textContent)), labels, `every label, in order, at ${width}`)
+      for (const label of labels) assert.ok(await card.locator("foreignObject").getByText(label, { exact: true }).isVisible(), `${label} at ${width}`)
       const rows = await ticks.evaluateAll((els) => els.map((el) => { const b = el.getBoundingClientRect(); return { top: b.top, bottom: b.bottom } }))
       for (let i = 1; i < rows.length; i++) assert.ok(rows[i].top >= rows[i - 1].bottom, `name ${i + 1} under name ${i}, not over it, at ${width}`)
       const long = card.locator("foreignObject").getByText(names.at(-1), { exact: true })
@@ -461,6 +483,142 @@ test("Top agents picks its metric as Trends does, and each bar is its agent's nu
       assert.equal(await card.getByRole("button", { name: `About ${name}`, exact: true }).count(), 0,
         `no information icon beside the metric: ${name} is explained on its total card`)
     }
+  } finally { await tab.close() }
+})
+
+/** Top agents' card and its likely intent menu. */
+const topAgents = (page) => page.locator('[data-slot="card"]').filter({ has: page.locator('[data-slot="card-title"]', { hasText: new RegExp(`^${WORDS.agentsChart}$`) }) })
+const intentMenu = (page) => topAgents(page).getByRole("combobox", { name: `${WORDS.agentsChart}: ${WORDS.intent.name}`, exact: true })
+/** Whether a URL asks /api/web for one likely intent (and range, when given). */
+const asksIntent = (intent, range) => (url) => url.pathname === "/api/web" && url.searchParams.get("intent") === intent &&
+  (range === undefined || url.searchParams.get("range") === range)
+/** How long a test waits to be sure something doesn't happen (ms). */
+const QUIET_MS = 1000
+/** Picks a likely intent on Top agents, once its menu is open. */
+async function pickIntent(page, name) {
+  await intentMenu(page).click()
+  await page.getByRole("listbox").waitFor({ timeout: WAIT_MS })
+  await page.getByRole("option", { name, exact: true }).click()
+}
+/** Waits until Top agents draws exactly these rows, each [the agent's name, the value at its bar's end], in order. */
+async function waitDrawn(page, rows) {
+  await page.waitForFunction(([title, want]) => {
+    const card = [...document.querySelectorAll('[data-slot="card"]')].find((c) => c.querySelector('[data-slot="card-title"]')?.textContent === title)
+    if (!card) return false
+    const names = [...card.querySelectorAll("foreignObject > div")].map((el) => el.textContent)
+    const values = [...card.querySelectorAll(".recharts-label-list text")].map((el) => el.textContent)
+    return JSON.stringify(names.map((name, i) => [name, values[i]])) === JSON.stringify(want)
+  }, [WORDS.agentsChart, rows], { timeout: WAIT_MS })
+}
+/** What Top agents draws by sessions for all intents: the sample's agents (fixtures/web.json). */
+const ALL_ROWS = web.agents.map((agent) => [agent.label, integer(agent.sessions)])
+/** What the sample server counts for Shopping, from the sample list's Agent rows: Claude in Chrome 2 sessions of 12
+ *  pages, Codex in-app browser 2 of 12, Muse 1 of 6; and for Comparing products, ChatGPT (a cloud browser), Grok Bot
+ *  and the automated browser no name fits, 1 session each. */
+const SHOPPING_ROWS = [["Claude in Chrome", "2"], ["Codex in-app browser", "2"], ["Muse · Cloud browser", "1"]]
+const SHOPPING_PAGE_VIEWS = [["Claude in Chrome", "12"], ["Codex in-app browser", "12"], ["Muse · Cloud browser", "6"]]
+const COMPARING_ROWS = [["ChatGPT · Cloud browser", "1"], ["Grok Bot", "1"], [AUTOMATED, "1"]]
+
+test("Top agents counts every likely intent by default; one picked asks /api/web for it in the same range and draws only its agents", async () => {
+  const tab = await open({ query: "?range=30d" })
+  try {
+    assert.equal((await intentMenu(tab.page).innerText()).trim(), WORDS.intent.all)
+    await intentMenu(tab.page).click()
+    await tab.page.getByRole("listbox").waitFor({ timeout: WAIT_MS })
+    assert.deepEqual(await tab.page.getByRole("option").allInnerTexts(), [WORDS.intent.all, ...Object.values(INTENTS)],
+      "no counts: the chart's numbers depend on the metric picked")
+    const answered = tab.page.waitForResponse((r) => asksIntent("shopping", "30d")(new URL(r.url())), { timeout: WAIT_MS })
+    await tab.page.getByRole("option", { name: INTENTS.shopping, exact: true }).click()
+    await answered
+    await waitDrawn(tab.page, SHOPPING_ROWS)
+    assert.equal(new URL(tab.page.url()).hash, "#/dashboard?range=30d", "the pick is the card's own, as its metric is")
+    // an intent without Agent sessions says so in the card
+    await pickIntent(tab.page, INTENTS.login)
+    await topAgents(tab.page).getByText(WORDS.intent.noAgentSessions, { exact: true }).waitFor({ timeout: WAIT_MS })
+    // All intents draws the dashboard's own answer again, without asking
+    const asked = tab.page.waitForRequest((r) => new URL(r.url()).pathname === "/api/web", { timeout: QUIET_MS }).then(() => true, () => false)
+    await pickIntent(tab.page, WORDS.intent.all)
+    await waitDrawn(tab.page, ALL_ROWS)
+    assert.equal(await asked, false, "All intents asks /api/web for nothing")
+  } finally { await tab.close() }
+})
+
+test("while a newly picked intent's agents load, Top agents says so and never draws the ones picked before; a late answer is dropped", async () => {
+  const tab = await open()
+  try {
+    let held
+    await tab.page.route(asksIntent("shopping"), (route) => { held = route })
+    const asked = tab.page.waitForRequest((r) => asksIntent("shopping")(new URL(r.url())), { timeout: WAIT_MS })
+    const card = topAgents(tab.page)
+    await waitDrawn(tab.page, ALL_ROWS)
+    await pickIntent(tab.page, INTENTS.shopping)
+    await asked
+    await card.getByRole("status").filter({ hasText: `Loading ${WORDS.agentsChart}…` }).waitFor({ timeout: WAIT_MS })
+    assert.equal(await card.locator("foreignObject > div").count(), 0, "no bars: All intents' would read as Shopping's")
+    assert.equal(await tab.page.evaluate(() => document.activeElement?.getAttribute("aria-label")), `${WORDS.agentsChart}: ${WORDS.intent.name}`,
+      "the menu keeps the focus: only the card's content waits")
+    await pickIntent(tab.page, INTENTS.login)
+    await card.getByText(WORDS.intent.noAgentSessions, { exact: true }).waitFor({ timeout: WAIT_MS })
+    await held.fulfill({ json: web }).catch(() => {})  // Shopping's answer comes after Login was picked (or its request was dropped)
+    await tab.page.waitForTimeout(QUIET_MS)
+    assert.equal(await card.locator("foreignObject > div").count(), 0)
+    assert.equal(await card.getByText(WORDS.intent.noAgentSessions, { exact: true }).count(), 1, "Login's answer stays")
+  } finally { await tab.close() }
+})
+
+test("with an intent picked, a new date range asks /api/web once for that intent in it, keeps the pick and draws its agents", async () => {
+  const tab = await open({ query: "?range=30d" })
+  try {
+    const week = { ...web.agents[0], sessions: 4 }
+    await tab.page.route(asksIntent("shopping", "7d"), (route) => route.fulfill({ json: { ...web, agents: [week] } }))
+    await pickIntent(tab.page, INTENTS.shopping)
+    await waitDrawn(tab.page, SHOPPING_ROWS)
+    const pageAnswered = tab.page.waitForResponse((r) => {
+      const u = new URL(r.url())
+      return u.pathname === "/api/web" && !u.searchParams.has("intent") && u.searchParams.get("range") === "7d"
+    }, { timeout: WAIT_MS })
+    await tab.page.getByRole("combobox", { name: "Date range" }).click()
+    await tab.page.getByRole("option", { name: RANGES["7d"], exact: true }).click()
+    await pageAnswered
+    await waitDrawn(tab.page, [[week.label, "4"]])
+    await tab.page.waitForTimeout(QUIET_MS)
+    assert.equal(tab.requests.filter((u) => asksIntent("shopping", "7d")(new URL(u))).length, 1, "asked once, not again when the page's own answer comes")
+    assert.equal((await intentMenu(tab.page).innerText()).trim(), INTENTS.shopping)
+  } finally { await tab.close() }
+})
+
+test("Top agents keeps the metric picked when an intent is picked: Page views, counted on that intent's sessions", async () => {
+  const tab = await open()
+  try {
+    const metric = topAgents(tab.page).getByRole("combobox", { name: `${WORDS.agentsChart}: ${WORDS.metric}` })
+    await metric.click()
+    await tab.page.getByRole("option", { name: "Page views", exact: true }).click()
+    await pickIntent(tab.page, INTENTS.shopping)
+    await waitDrawn(tab.page, SHOPPING_PAGE_VIEWS)
+    assert.equal((await metric.innerText()).trim(), "Page views")
+  } finally { await tab.close() }
+})
+
+test("when Top agents can't load one intent's agents, the error stays in its card; Try again asks again, and All intents draws the dashboard's own", async () => {
+  const tab = await open()
+  try {
+    const comparing = asksIntent("comparing")
+    await tab.page.route(comparing, (route) => route.fulfill({ status: 500, json: { error: "The database is busy." } }))
+    const card = topAgents(tab.page)
+    await pickIntent(tab.page, INTENTS.comparing)
+    await card.getByText(/The database is busy\./).waitFor({ timeout: WAIT_MS })
+    assert.equal(await card.getByRole("button", { name: "Try again" }).count(), 1)
+    assert.equal(await tab.page.getByRole("heading", { name: WORDS.deepDive }).count(), 1, "the page stays")
+    await pickIntent(tab.page, WORDS.intent.all)
+    await waitDrawn(tab.page, ALL_ROWS)
+    assert.equal(await card.getByText(/The database is busy\./).count(), 0)
+    await pickIntent(tab.page, INTENTS.comparing)
+    await card.getByText(/The database is busy\./).waitFor({ timeout: WAIT_MS })
+    await tab.page.unroute(comparing)
+    const asked = tab.page.waitForRequest((r) => comparing(new URL(r.url())), { timeout: WAIT_MS })
+    await card.getByRole("button", { name: "Try again" }).click()
+    await asked
+    await waitDrawn(tab.page, COMPARING_ROWS)
   } finally { await tab.close() }
 })
 
@@ -808,6 +966,42 @@ test("the component overview renders Spotlight without adding range when the ran
     assert.equal(watchHref, "#/sessions?filter=agent")
     for (const href of [...agentHrefs, watchHref]) {
       assert.equal(new URLSearchParams(href.split("?")[1]).has("range"), false, `no range= in ${href}`)
+    }
+  } finally { await tab.close() }
+})
+
+test("the component overview draws the likely intent menu with Shopping's count beside Top agents' without one, and Top agents' other states", async () => {
+  const tab = await openTab(app)
+  try {
+    await tab.page.goto(app.url("#/components"))
+    const block = (name) => tab.page.locator("section").filter({ has: tab.page.getByRole("heading", { name, exact: true }) })
+    const menus = block("IntentFilter").getByRole("combobox")
+    await menus.first().waitFor({ timeout: WAIT_MS })
+    assert.deepEqual((await menus.allInnerTexts()).map((text) => text.replace(/\s+/g, " ").trim()),
+      [`${INTENTS.shopping} ${integer(sessions.intent_counts.shopping)}`, INTENTS.shopping])
+    const states = block("TopAgentsChart: one likely intent")
+    await states.getByText(WORDS.intent.noAgentSessions, { exact: true }).waitFor({ timeout: WAIT_MS })
+    assert.equal(await states.getByRole("button", { name: "Try again" }).count(), 1)
+  } finally { await tab.close() }
+})
+
+test("the component overview's cards side by side are as tall as each other: Top agents' two states, the two likely intents and the reason layers", async () => {
+  const tab = await openTab(app)
+  try {
+    await tab.page.goto(app.url("#/components"))
+    for (const name of ["TopAgentsChart: one likely intent", "LikelyIntent", "ReasonLayer"]) {
+      const grid = tab.page.locator("section").filter({ has: tab.page.getByRole("heading", { name, exact: true }) }).locator("div.grid").first()
+      await grid.waitFor({ timeout: WAIT_MS })
+      const boxes = await grid.locator(":scope > *").evaluateAll((cards) => cards.map((card) => {
+        const box = card.getBoundingClientRect()
+        return { top: Math.round(box.top), height: Math.round(box.height) }
+      }))
+      const rows = Map.groupBy(boxes, (box) => box.top)
+      const sideBySide = [...rows.values()].filter((row) => row.length > 1)
+      assert.ok(sideBySide.length > 0, `${name}: no two cards side by side`)
+      for (const row of sideBySide) {
+        assert.equal(new Set(row.map((box) => box.height)).size, 1, `${name}: the cards of one row are ${row.map((box) => box.height).join(" and ")} px tall`)
+      }
     }
   } finally { await tab.close() }
 })

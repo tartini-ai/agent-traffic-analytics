@@ -18,7 +18,7 @@ import { Crumb } from "./crumb"
 import { RetryButton } from "./page-state"
 
 /** What the stage says when the replay is gone or cut short. */
-const MISSING: Record<ReplayMissing, string> = { freed: WORDS.replayFreed, dropped: WORDS.replayDropped, none: WORDS.replayNone }
+const MISSING: Record<ReplayMissing, string> = { freed: WORDS.replayFreed, unreadable: WORDS.replayUnreadable, no_lzma: WORDS.replayNoLzma, dropped: WORDS.replayDropped, none: WORDS.replayNone }
 export const missingText = (missing: ReplayMissing | null) => MISSING[missing ?? "none"]
 
 type StageProps = Pick<ReplayState, "status" | "missing" | "error" | "waiting" | "address" | "mount" | "retry" | "tabs">

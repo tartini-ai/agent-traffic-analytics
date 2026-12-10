@@ -1,0 +1,6 @@
+# Text files are checked out with LF line endings on every system, Windows included, so the tests that compare a
+# file's bytes or hash read the same bytes everywhere. Images and fonts are never converted.
+* text=auto eol=lf
+*.png binary
+*.ttf binary
+*.ico binary

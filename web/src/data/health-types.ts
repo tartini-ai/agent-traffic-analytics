@@ -12,6 +12,8 @@ export type AddressCheck = { sessions: number; cdn: number; misconfigured: boole
 export type Health = {
   ok: boolean
   version: string
+  /** The server's process id: on Windows `agentcake stop` checks that cake.pid names it. */
+  pid: number
   home: string
   site_key: string | null
   sessions: number

@@ -10,9 +10,12 @@ build(events): {"actions", "evidence", "runs", "shares", "handoffs", "marks", "c
   who is "agent", "human" or "unsure" by the labels' band.
 - runs: consecutive actions with the same who, [{"who", "start", "end", "n", "acts", "p"}]: start is when the run's
   actor began, end its last action's t, n its steps, acts those that are clicks or inputs (not the evidence below),
-  p their mean p. A human (or unsure) run begins where its first action's activity
-  began; an agent run with its first action's own first event: the judge calls an action an agent's when nothing
-  led up to it (no approach, a jump to the target), so the activity before it belongs to whoever acted before.
+  p their mean p. A human (or unsure) run begins where its first step's activity began; one that a bound's step
+  (below) begins, no later than its first other step's (the timeline orders a step by its last moment, so a later
+  step's activity can begin first), where it began while the bound counted: a bound's step that joins it at its
+  front never makes it shorter. An agent run begins with its first action's own first event: the judge calls an
+  action an agent's when nothing led up to it (no approach, a jump to the target), so the activity before it belongs
+  to whoever acted before.
 - evidence: the scored stretches that are not actions (see build()), with their p and who.
 - shares: {"human", "agent", "unsure"}, each a share of the actions (all "unsure" when there is none).
 - handoffs: [{"t", "from", "to", "after"}]: where a decided run follows a run of the other actor (unsure runs, and
@@ -24,6 +27,7 @@ build(events): {"actions", "evidence", "runs", "shares", "handoffs", "marks", "c
 - marks: the turn spans build() was given (see below), [{"marker", "from", "to", ...}], with "held_to" where the
   indicator decided only up to then (its tail, below).
 - checks: the stretches of the behaviour model's session-level checks build() was given, [{"check", "from", "to"}].
+- bounds: the stretches build() was given as bounds (below), in the same form.
 
 An agent product's indicator (markers.turn_spans: cake.js's watch, or the recorder's check) says when its agent was
 working. build(..., turns=spans) gives every step inside a span to the agent whatever its score (who "agent", p 1,
@@ -47,9 +51,16 @@ after its last action), so a hand-off next to a span carries that moment beside 
 indicator lit (to the agent) or went off (from the agent).
 
 The behaviour model's session-level checks (model.py: the typing rhythm, the pointer's move rate, teleport clicks) read
-the session as a whole, so no action's own score shows them; each says which stretch its evidence covers, and
-build(..., checks=spans) gives the steps inside that stretch to the agent the same way ("check": the check's name
-instead of a marker). They are not an indicator: they make no marks, no "turn" step and no lit or off moment.
+the session as a whole, so no action's own score shows them; each says which stretch its evidence covers, and build(...,
+checks=spans) gives the steps inside that stretch to the agent the same way ("check": the check's name instead of a
+marker). They are not an indicator: they make no marks, no "turn" step and no lit or off moment. A check that no longer
+counts where it did (model.py: a stretch the checks gave before a teleport needed a seen jump and a fast arrival a
+press's own part, owner list O1 and O2) is handed over as a bound, build(..., bounds=spans): the smoothing is still cut
+at its edges, and its steps are judged on their own evidence, smoothed among themselves, never given to the agent (a
+step inside a span or a counted check too stays the agent's, see _by_turn()). So every step outside it is smoothed with
+the same neighbours as when it counted, and the check going away only takes the agent's steps away: without the edges,
+the steps on both sides would be smoothed as one group across it, and the agent's steps on one side could pull a
+person's on the other its way (an earlier human run smoothed away made a session go from Human to Agent).
 
 The method is cake 0.3.4's per-action judge (its cake.py: rr_actions, p_agent, hmm_smooth; kept as
 tests/judge_0_3_4.py, which tests/test_timeline.py checks this module against), which our study of PostHog replays found the
@@ -87,7 +98,7 @@ def load_params():
     return datafiles.load(PARAMS_FILE)
 
 
-def build(events, params=None, session_start=None, evidence=(), turns=(), checks=()):
+def build(events, params=None, session_start=None, evidence=(), turns=(), checks=(), bounds=()):
     """The timeline of one session (see the module docstring).
 
     params: the whole behavior_model.json (default: the packaged one). session_start: when the session began
@@ -98,6 +109,7 @@ def build(events, params=None, session_start=None, evidence=(), turns=(), checks
     said its agent was working (markers.turn_spans), each {"marker", "from", "to"} in ms and "went_off" when its mark
     went away in sight (see the module docstring: the indicator's tail). checks: the stretches the
     behaviour model's session-level checks cover, each {"check", "from", "to"} in ms (see the module docstring).
+    bounds: the stretches of checks that no longer count there, in the same form: edges of the smoothing only.
     """
     p = (params or load_params())["timeline"]
     acts = actions(events, params, session_start)
@@ -105,38 +117,47 @@ def build(events, params=None, session_start=None, evidence=(), turns=(), checks
         action["score"] = p_agent(action["features"], params)
     spans = sorted(turns, key=lambda span: span["from"])
     checked = sorted((dict(check) for check in checks), key=lambda span: span["from"])
+    bounded = sorted((dict(bound) for bound in bounds), key=lambda span: span["from"])
     inputs = sorted(e["t"] for e in events if e.get("ty") in segment.INPUT_TYPES) if spans else []
     acted = visitor_actions.times(events)
     held, marks = _held(spans, acted, p["indicator_tail"]["ms"])
     steps = acts + [dict(stretch) for stretch in evidence]
     steps = sorted(steps + _quiet_turns(held, steps, inputs), key=lambda step: step["t"])
-    for span, group in _by_turn(steps, sorted(held + checked, key=lambda span: span["from"])):
+    for span, group in _by_turn(steps, sorted(held + checked, key=lambda span: span["from"]), bounded):
         if span is not None:
             for step in group:
-                step.update(p=1.0, who="agent", **({"marker": span["marker"]} if "marker" in span else
-                                                   {"check": span["check"]}))
+                step.update(p=1.0, who="agent", **{key: span[key] for key in ("marker", "check") if key in span})
             continue
         for step, probability in zip(group, smooth([step["score"] for step in group], p["hmm"])):
             step["p"] = probability
             step["who"] = label(probability, p["labels"])
     began = {}
-    runs_ = runs(steps, spans, began)
+    runs_ = runs(steps, spans, began, bounded)
     _start_lit_runs(runs_, inputs, began)
     return {"actions": [s for s in steps if s["kind"] in ACTION_KINDS],
             "evidence": [s for s in steps if s["kind"] not in ACTION_KINDS], "runs": runs_,
             "shares": shares([a["who"] for a in acts]), "handoffs": handoffs(runs_, steps, acted, p["logit_limit"]),
-            "marks": marks, "checks": checked}
+            "marks": marks, "checks": checked, "bounds": bounded}
 
 
-def _by_turn(steps, spans):
-    """The steps in time order, cut into groups at every span's start and end: (span, its steps) for the steps inside
-    one, (None, steps) for each stretch between spans. A step inside overlapping spans goes with the last to start."""
+def _by_turn(steps, spans, bounds=()):
+    """The steps in time order, cut into groups at every span's and bound's start and end: (span, its steps) for the
+    steps inside a span, (None, steps) for those inside a bound and no span, and for each stretch between them. A step
+    in overlapping stretches goes with the last to start, as while every bound counted; where that is a bound and a span
+    holds it too, to the agent with that span's check but no marker: its run notes no indicator it did not then."""
     groups, current, key = [], [], None
-    starts = [span["from"] for span in spans]
+    edges = sorted([(True, span) for span in spans] + [(False, bound) for bound in bounds],
+                   key=lambda edge: edge[1]["from"])  # (gives its steps to the agent, the stretch)
+    starts = [stretch["from"] for _, stretch in edges]
     for step in steps:
         index = bisect.bisect_right(starts, step["t"]) - 1
-        inside = next((i for i in range(index, -1, -1) if spans[i]["from"] <= step["t"] <= spans[i]["to"]), None)
-        step_key = ("in", inside) if inside is not None else ("between", index)
+        holding = [i for i in range(index, -1, -1) if edges[i][1]["from"] <= step["t"] <= edges[i][1]["to"]]
+        last = holding[0] if holding else None
+        giving = next((i for i in holding if edges[i][0]), None) if last is not None and not edges[last][0] else None
+        span = edges[last][1] if last is not None and edges[last][0] else None  # the span its steps go to, or None
+        if giving is not None:  # a bound's step a span holds too: the agent's, with that span's check, never its marker
+            span = {name: value for name, value in edges[giving][1].items() if name == "check"}
+        step_key = ("between", index, None) if last is None else ("in" if giving is None else "held", last, span)
         if step_key != key and current:
             groups.append((key, current))
             current = []
@@ -144,7 +165,7 @@ def _by_turn(steps, spans):
         current.append(step)
     if current:
         groups.append((key, current))
-    return [(spans[k[1]] if k[0] == "in" else None, group) for k, group in groups]
+    return [(span, group) for (_, _, span), group in groups]
 
 
 def _held(spans, action_times, tail_ms):
@@ -288,25 +309,30 @@ def label(probability, labels):
     return "human" if probability <= labels["human_max"] else "unsure"
 
 
-def runs(acts, spans=(), began=None):
-    """Consecutive actions with the same who, as runs (see the module docstring). A run that begins or ends with a
-    step inside a turn span (spans: build()'s turns) notes when that span lit ("lit": only a span whose mark appeared
-    in sight, came_on; another one began where its page was shown again) or went off ("off": only a span whose mark
-    went away in sight, went_off; another one ended where its page was hidden or left). began, when given: {id(run):
-    when the span its first step is in began}, whether it lit then or not (_start_lit_runs())."""
+def runs(acts, spans=(), began=None, bounds=()):
+    """Consecutive actions with the same who, as runs (see the module docstring; bounds: build()'s). A run that begins
+    or ends with a step inside a turn span (spans: build()'s turns) notes when that span lit ("lit": only a span
+    whose mark appeared in sight, came_on; another one began where its page was shown again) or went off ("off": only
+    a span whose mark went away in sight, went_off; another one ended where its page was hidden or left). began, when
+    given: {id(run): when the span its first step is in began}, whether it lit then or not (_start_lit_runs())."""
     out = []
     for action in acts:
         acted = int(action["kind"] in ACTION_KINDS)
+        held = (any(bound["from"] <= action["t"] <= bound["to"] for bound in bounds), action["start"])
         if out and out[-1]["who"] == action["who"]:
             run = out[-1]
             run["end"], run["n"], run["_p"], run["_last"] = action["t"], run["n"] + 1, run["_p"] + [action["p"]], action
             run["acts"] += acted
+            run["_held"].append(held)
         else:
             start = action["first"] if action["who"] == "agent" else action["start"]
             out.append({"who": action["who"], "start": start, "end": action["t"], "n": 1, "acts": acted,
-                        "_p": [action["p"]], "_first": action, "_last": action})
+                        "_p": [action["p"]], "_first": action, "_last": action, "_held": [held]})
     for run in out:
-        values = run.pop("_p")
+        values, held = run.pop("_p"), run.pop("_held")
+        other = next((start for bound, start in held if not bound), None)  # its first step outside every bound's
+        if held[0][0] and other is not None and run["who"] != "agent":  # a bound's step begins a person's run
+            run["start"] = min(run["start"], other)
         run["p"] = sum(values) / len(values)
         for edge, moment, key in (("_first", "from", "lit"), ("_last", "to", "off")):
             step = run.pop(edge)

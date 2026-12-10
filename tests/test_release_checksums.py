@@ -9,6 +9,7 @@ import shutil
 import subprocess
 import unittest
 
+import release_platforms  # noqa: F401  (on Windows it skips this module: no release is built there)
 from release_trees import make_tree, scratch, settings
 
 from tools.releasing import checksums
@@ -36,7 +37,7 @@ class Sums(unittest.TestCase):
         if not shutil.which("shasum"):
             self.skipTest("no shasum on this computer")
         check = ["shasum", "-a", "256", "-c", os.path.basename(self.sums)]
-        ok = subprocess.run(check, cwd=self.out, capture_output=True, text=True)
+        ok = subprocess.run(check, cwd=self.out, capture_output=True, text=True, encoding="utf-8")
         self.assertEqual(ok.returncode, 0, ok.stdout + ok.stderr)
         self.assertEqual(ok.stdout.count(": OK"), len(self.paths))
         with open(self.paths[0], "ab") as f:

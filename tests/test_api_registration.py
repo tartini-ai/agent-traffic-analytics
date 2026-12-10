@@ -14,8 +14,8 @@ import contextlib
 import io
 import json
 import os
+import shutil
 import sys
-import tempfile
 import threading
 import unittest
 import urllib.request
@@ -27,6 +27,7 @@ from cake_server import pages_stub  # noqa: E402
 from receiver import LOOPBACK, OutsideGuard, Receiver, closed_url, free_port  # noqa: E402
 from test_collect import batch  # noqa: E402
 from test_register import written  # noqa: E402
+import cake_home  # noqa: E402
 from agentcake import config, doctor, register, routes, server  # noqa: E402
 
 PROXY_VARIABLES = ("http_proxy", "https_proxy", "all_proxy", "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY")
@@ -34,7 +35,7 @@ PROXY_VARIABLES = ("http_proxy", "https_proxy", "all_proxy", "HTTP_PROXY", "HTTP
 
 class RegistrationCase(unittest.TestCase):
     def setUp(self):
-        os.environ["CAKE_HOME"] = tempfile.mkdtemp(prefix="cake-test-")
+        cake_home.scratch(self.addCleanup)
         os.environ.pop("CAKE_PORT", None)
         proxies = {name: os.environ.pop(name) for name in PROXY_VARIABLES if name in os.environ}
         self.addCleanup(os.environ.update, proxies)  # the stand-in is on this computer: no proxy in between
@@ -140,7 +141,9 @@ class NothingLeavesBeforeThePress(RegistrationCase):
         super().setUp()
         os.environ["CAKE_PORT"] = str(free_port())
         self.addCleanup(os.environ.pop, "CAKE_PORT", None)
-        os.environ["CAKE_WEB_DIR"] = pages_stub()
+        pages = pages_stub()
+        self.addCleanup(shutil.rmtree, pages, True)
+        os.environ["CAKE_WEB_DIR"] = pages
         self.addCleanup(os.environ.pop, "CAKE_WEB_DIR", None)
 
     def ask(self, base, path, body=None, content_type="text/plain"):

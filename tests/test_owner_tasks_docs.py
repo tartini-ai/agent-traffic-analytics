@@ -173,12 +173,14 @@ class Readme(unittest.TestCase):
 
     def test_a_public_website_needs_a_server_and_a_computer_records_only_its_own_visits(self):
         """Public visitors' browsers can't reach AgentCake on the owner's computer: a public website needs a server, and
-        AgentCake on a computer records only visits from that computer (not "around the clock" or "while it's on")."""
+        AgentCake on a computer records only the visits made on that computer (not "around the clock" or "while it's
+        on") and receives none of the website's."""
         self.assertTrue(says(self.english, r"\bpublic website\b", r"\bneeds? a server\b"), self.english)
-        self.assertTrue(says(self.english, r"\bon your computer\b", r"\bonly visits from (?:that|this|your) computer\b"),
-                        self.english)
+        self.assertTrue(says(self.english, r"\byour computer\b", r"\bonly the visits made on (?:that|this|your) computer\b",
+                             r"\breceives none of your website's visits\b"), self.english)
         self.assertTrue(says(self.chinese, r"公开网站", r"服务器"), self.chinese)
-        self.assertTrue(says(self.chinese, r"只记录(?:本机|这台电脑)上的访问"), self.chinese)
+        self.assertTrue(says(self.chinese, r"只记录(?:本机|这台电脑)上的访问", r"收不到你网站[^。]*(?:访问|数据)"),
+                        self.chinese)
         for blocks in (self.english, self.chinese):
             self.assertFalse(says(blocks, r"around the clock|while your computer is off|持续记录|关机期间"), blocks)
 

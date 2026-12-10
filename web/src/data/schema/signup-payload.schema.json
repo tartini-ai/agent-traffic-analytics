@@ -1,0 +1,13 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "signup-payload.schema.json",
+  "title": "SignupPayload",
+  "description": "The body of POST /api/signup (Content-Type: application/json), sent from the dashboard's own page while no account is set up: the email address that logs in, and the password, as typed. AgentCake holds the email address to the registration's check (Registration's email_pattern and email_max_chars) and the password to the rules of `agentcake dashboard password`, the email address among its refused words.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["email", "password"],
+  "properties": {
+    "email": { "type": "string", "minLength": 1 },
+    "password": { "type": "string", "minLength": 1 }
+  }
+}

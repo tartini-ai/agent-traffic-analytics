@@ -1,9 +1,10 @@
 // The JSON of GET /api/web (agentcake/api/web.py): visitors and the dashboard's Sources, Devices and Geography tables.
 // Part of the /api contract of ./types.ts, which re-exports these types (kept apart so each file stays one job).
 import type { Places } from "./place-types"
-import type { AgentCategory, AgentForm, DateRange } from "./types"
+import type { AgentCategory, AgentForm, DateRange, IntentKey } from "./types"
 
-export type WebQuery = { range?: DateRange }
+/** intent: Top agents (agents) counts only the sessions of one kept likely intent; the rest of the answer is the range's. */
+export type WebQuery = { range?: DateRange; intent?: IntentKey }
 /** The tables' dimensions, as PostHog's web analytics breaks a table down. */
 export type WebDimension =
   | "channel" | "referring_domain" | "utm_source" | "utm_medium" | "utm_campaign"

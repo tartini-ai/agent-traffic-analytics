@@ -2,13 +2,18 @@
 // are the owner's own words, as the owner wrote them; the title, the second paragraph, the two field names, the small
 // print and the button began as the owner's own words, rewritten in Microsoft Clarity's voice with their meaning
 // unchanged. The version goes with every registration (consent_version), so it tells which text was shown: change it
-// whenever any of these words change. cake checks the body and sends it on unchanged (agentcake/register.py), which is
-// why the page builds it once, here, for both "View registration data" and the button.
+// whenever any of these words change. The dashboard at a web address shows the same card with the account in it
+// (ACCOUNT_WORDS: the second paragraph names the account, the email address is also the login name, a password, the
+// button "Create account" and the small print under it), its own text with its own version, so a registration says
+// which of the two was shown. cake checks the body and sends it on unchanged (agentcake/register.py), which is why the
+// page builds it once, here, for both "View registration data" and the button.
 import type { Registration, RegistrationPayload } from "@/data/types"
 import { PRODUCT_NAME } from "@/lib/product"
 
 /** The day these words last changed (YYYY-MM-DD): sent as consent_version. */
 export const CONSENT_VERSION = "2026-11-15"
+/** The day the words of the card with the account in it (ACCOUNT_WORDS) last changed: sent as its consent_version. */
+export const ACCOUNT_CONSENT_VERSION = "2026-12-09"
 
 export const REGISTER_WORDS = {
   title: `Welcome to ${PRODUCT_NAME}`,
@@ -30,6 +35,18 @@ export const REGISTER_WORDS = {
   continue: "Continue",
 }
 
+/** The card on the dashboard at a web address, while no account is set up: the account and the registration in one
+ *  form, one press. The rest of its words are REGISTER_WORDS'. */
+export const ACCOUNT_WORDS = {
+  ...REGISTER_WORDS,
+  stays: "To get started, create your account and register your installation. Your website analytics and session recordings are stored on your own server.",
+  button: "Create account",
+  /** Before the server's sentence when the account is set up but the registration couldn't be sent. */
+  accountSetUp: "Your account is set up.",
+  /** After it, about the registration alone: the account is set up. */
+  notSentNext: `${PRODUCT_NAME} doesn't retry the registration automatically. The registration form appears again the next time you open ${PRODUCT_NAME}.`,
+}
+
 /** What the card's fields hold. */
 export type RegistrationFields = { email: string; company: string; productUpdates: boolean }
 /** The checks GET /api/register hands the card: the ones cake makes before it sends. */
@@ -37,13 +54,13 @@ export type RegistrationRules = Pick<Registration, "email_pattern" | "email_max_
 
 /** The text "View registration data" shows and the button posts: JSON.stringify(payload, null, 2), the keys in the
  *  contract's order, spaces around the email and the company dropped, company only when given. */
-export function registrationBody(fields: RegistrationFields): string {
+export function registrationBody(fields: RegistrationFields, version = CONSENT_VERSION): string {
   const email = fields.email.trim(), company = fields.company.trim()
   const payload: RegistrationPayload = {
     email,
     ...(company ? { company } : {}),
     product_updates: fields.productUpdates,
-    consent_version: CONSENT_VERSION,
+    consent_version: version,
   }
   return JSON.stringify(payload, null, 2)
 }

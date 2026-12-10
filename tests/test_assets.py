@@ -3,8 +3,10 @@
     python3 -I -m unittest discover -s tests -p test_assets.py -v      (from the AgentCake folder)
 
 / is the build's index.html, asked for again each time; the other files of the build are served by their suffix, the
-content-named ones under assets/ kept by the browser, and the favicon at /favicon.ico, where browsers ask for it. A path outside the build, or a suffix cake does not serve, is
-404. Without a build, / says how to make one (503). The pages are found through paths.web_folder (tests/test_paths.py).
+content-named ones under assets/ kept by the browser, and the favicon at /favicon.ico, where browsers ask for it. A path outside the build, a suffix cake does not serve, or a NUL in
+the path is 404. Without a build, / says how to make one (503), on Windows in two commands, as Windows PowerShell 5.1 has no &&,
+with npm.cmd, which PowerShell runs under its default policy (it runs no npm.ps1).
+The pages are found through paths.web_folder (tests/test_paths.py).
 """
 import os
 import shutil
@@ -15,7 +17,7 @@ from unittest import mock
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, HERE)
-from agentcake import routes  # noqa: E402
+from agentcake import paths, routes  # noqa: E402
 from agentcake.responses import Request  # noqa: E402
 
 INDEX = b"<!doctype html><title>pages</title>"
@@ -36,7 +38,7 @@ class LocalPages(unittest.TestCase):
                            ("assets/main-AbC123.css", b"a{}"), ("favicon.ico", ICON), ("notes.exe", b"MZ")):
             with open(os.path.join(self.dist, name), "wb") as f:
                 f.write(body)
-        with open(os.path.join(root, "secret.txt"), "w") as f:
+        with open(os.path.join(root, "secret.txt"), "w", encoding="utf-8") as f:
             f.write("outside the build")
         env = mock.patch.dict(os.environ, {"CAKE_WEB_DIR": self.dist})
         env.start()
@@ -62,15 +64,30 @@ class LocalPages(unittest.TestCase):
         for path in ("/../secret.txt", "/%2e%2e/secret.txt", "/assets/../../secret.txt", "/notes.exe", "/missing.js"):
             self.assertEqual(get(path).status, 404, path)
 
+    def test_a_nul_in_the_path_is_404(self):
+        """No file name holds a NUL, and os.path refuses one with an error: anyone can send %00, and it is no file of the
+        build."""
+        for path in ("/%00", "/assets/%00.js", "/%00/../index.html"):
+            self.assertEqual(get(path).status, 404, path)
+
     def test_the_demo_shop_and_the_api_keep_their_own_routes(self):
         self.assertIs(routes.resolve(routes.LOCAL, "GET", "/demo"), routes.resolve(routes.LOCAL, "GET", "/demo/"))
         self.assertNotEqual(get("/api/nothing").ctype, "text/html; charset=utf-8")
 
     def test_without_a_build_the_root_says_how_to_make_one(self):
         shutil.rmtree(self.dist)
-        answer = get("/")
+        with mock.patch.object(paths, "windows", return_value=False):
+            answer = get("/")
         self.assertEqual(answer.status, 503)
         self.assertIn("npm ci && npm run build", answer.body)
+
+    def test_on_windows_it_gives_the_two_commands_one_after_the_other(self):
+        shutil.rmtree(self.dist)
+        with mock.patch.object(paths, "windows", return_value=True):
+            answer = get("/")
+        self.assertEqual(answer.status, 503)
+        self.assertIn("npm.cmd ci  and then  npm.cmd run build", answer.body)
+        self.assertNotIn("&&", answer.body)
 
 
 if __name__ == "__main__":

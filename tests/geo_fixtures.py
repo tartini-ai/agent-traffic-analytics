@@ -8,7 +8,8 @@ as DB-IP writes them (country ZZ).
     ROWS, MONTH, NOW            the example database's rows (DB-IP's CSV columns), its month, and a time in that month
     PLACES                      {address: what geoip.place gives it} for addresses of ROWS
     csv_gz(rows) -> bytes       a gzipped CSV of rows, as DB-IP publishes it
-    install(folder, rows=ROWS, month=MONTH) -> about    the database converted into folder (made if missing)
+    install(folder, rows=ROWS, month=MONTH, now=NOW) -> about    the database converted into folder (made if missing),
+                                downloaded at now
     single(address, country, region, city) -> rows      one address placed, every other one unknown
 """
 import csv
@@ -74,13 +75,13 @@ def csv_gz(rows):
     return gzip.compress(text.getvalue().encode("utf-8"))
 
 
-def install(folder, rows=ROWS, month=MONTH):
+def install(folder, rows=ROWS, month=MONTH, now=NOW):
     os.makedirs(folder, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="cake-geo-download-") as scratch:
         downloaded = os.path.join(scratch, "download.csv.gz")
         with open(downloaded, "wb") as f:
             f.write(csv_gz(rows))
-        return geoip_build.convert(downloaded, folder, month, f"https://example.com/{month}.csv.gz", NOW)
+        return geoip_build.convert(downloaded, folder, month, f"https://example.com/{month}.csv.gz", now)
 
 
 def single(address, country, region="", city=""):

@@ -41,8 +41,9 @@ SERVER_RANGE = re.compile(r"\$(\d+(?:\.\d+)?) to \$(\d+(?:\.\d+)?)")
 WEB_LINK = re.compile(r"\]\(https://[^)\s]+\)")
 READ_DATE = re.compile(r"\b(?:January|February|March|April|May|June|July|August|September|October|November|December)"
                        r" \d{1,2}, \d{4}\b")
-# The cases the costs table names, by a word of their first cell: the free ones, then the paid ones.
-FREE_CASES = ("computer", "Oracle", "existing domain", "sslip.io", "certificate", "City database", "middleware",
+# The cases the costs table names, by a word of their first cell: the free ones, then the paid ones. This computer is
+# none of them: it receives none of a website's visits, and a price of $0 there made owners choose it.
+FREE_CASES = ("Oracle", "existing domain", "web address", "sslip.io", "certificate", "City database", "middleware",
               "Traffic")
 PAID_CASES = ("another provider", ".com", "CloudFront", "load balancer", "platform plan")
 DOMAIN_ORDER = ("existing domain", "sslip.io", ".com")  # the owner's own domain, then an sslip.io name, then a new one

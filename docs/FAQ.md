@@ -19,8 +19,8 @@ AgentCake and connects your website. If AgentCake is already installed, copy the
 
 Yes, while it marks the page it drives. Claude in Chrome draws its own marks on the page while it acts, such as its
 "Claude is working here" tag and its Stop button, and older versions left elements and styles in the page; the page
-script notices them. In our tests it recognized 153 of 170 Claude in Chrome
-sessions; the 17 it missed are PostHog replays, which hold only its behavior, and lab recordings with no actions
+script notices them. In our tests it recognized 151 of 170 Claude in Chrome
+sessions; the 19 it missed are PostHog replays, which hold only its behavior, and lab recordings with no actions
 ([how it is measured](../eval/README.md)).
 
 ## Which agents and automation tools does it recognize?
@@ -42,6 +42,9 @@ automated browser, a cloud browser or a browser extension, that follows the comp
 browser. When AgentCake finds an agent but none of these clues tells it more, the label is just Unnamed
 ([what each label means](../README.md#faq)).
 
+For every name AgentCake knows and how it recognizes each one, see
+[AI agents and bots AgentCake recognizes](agents.md).
+
 ## How does it tell humans from AI agents?
 
 Four layers, all on your machine: the agent's name (User-Agent, signed requests), its verification (on a server:
@@ -53,7 +56,7 @@ included with each release. AgentCake downloads newer lists once a month, or whe
 ## How accurate is it?
 
 We tested it on 14 data sets from about 350 websites, each test session one tab, the part of a visit AgentCake
-classifies. It recognized 1,020 of 1,118 agent sessions from 37 tools, and mistook 2 of 7,122 sessions by at least 400
+classifies. It recognized 1,018 of 1,118 agent sessions from 37 tools, and mistook 2 of 7,122 sessions by at least 400
 real people for an agent. Where a human and an agent took turns, it judged 81 of 159 sessions Human + agent and put the
 hand-off a median of 0 seconds from the real one. An agent that moves and
 types like a human, with no name and no trace, can pass as a human. [`eval/README.md`](../eval/README.md) says how each
@@ -125,9 +128,9 @@ when it can tell, when a human and an agent took turns.
 
 ## How is it different from web analytics and bot protection?
 
-Web analytics count visitors, and many leave out traffic they take for automated. Bot protection decides whether to
-block a request. AgentCake records each visit that runs its page script and classifies it as Human, Agent, or Script
-bot, with the reasons for each classification.
+Web analytics count visitors, and bot protection decides whether a request gets through. AgentCake records each visit
+that runs its page script and classifies it as Human, Agent or Script bot, with the reasons. For PostHog, Google
+Analytics, Cloudflare and other tools, see [How AgentCake compares](compare.md).
 
 ## Does it send my visitors' data anywhere?
 
@@ -152,13 +155,20 @@ pseudonym, not anonymous data ([`PRIVACY.md`](../PRIVACY.md#counting-a-signed-in
 No. AgentCake classifies every session on your computer or server. Each classification is based on AgentCake's lists
 and on what the page script and your web server report.
 
+## Which computers does it run on?
+
+AgentCake runs on macOS, Linux, and Windows 10 or 11, with uv or Python 3.11 or later. On Windows, you run its
+commands in PowerShell. On a server, it runs on Linux, with Docker Compose or systemd. To install it, have a coding
+agent follow [`INSTALL.md`](../INSTALL.md), or follow the [manual install guide](manual-install.md) yourself.
+
 ## Can I run it on a server for a public website?
 
 Yes. You can run AgentCake on your own server with Docker Compose or systemd. By default, your pages load the page
 script from a subdomain of your site, such as `cake.example.com`. If your site already has a load balancer or a reverse
-proxy, you can use a path of your own site instead. Only the page script and the collect endpoint are public. The
-dashboard is available only at 127.0.0.1 on the server. To open it from your computer, use an SSH tunnel. For details,
-see [`SERVER.md`](../SERVER.md).
+proxy, you can use a path of your own site instead. By default, only the page script and the collect endpoint are
+public. By default, the dashboard opens only on the server, and you open it from your computer through an SSH tunnel.
+You can also open it at a web address of your own, such as `agentcake.example.com`, with a password. Then its login
+page is public too. For details, see [`SERVER.md`](../SERVER.md#the-dashboard).
 
 ## Is it free and open source?
 

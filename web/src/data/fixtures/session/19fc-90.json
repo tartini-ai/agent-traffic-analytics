@@ -17,6 +17,10 @@
       "human": 0,
       "agent": 100,
       "unsure": 0
+    },
+    "intent": {
+      "key": "comparing",
+      "label": "Comparing products"
     }
   },
   "title": "An unnamed automated browser",
@@ -219,5 +223,15 @@
     ],
     "network": null,
     "note": null
+  },
+  "intent": {
+    "key": "comparing",
+    "label": "Comparing products",
+    "reasons": [
+      {
+        "text": "Searched the site once."
+      }
+    ],
+    "guessed": false
   }
 }
