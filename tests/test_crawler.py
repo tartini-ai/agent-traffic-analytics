@@ -12,11 +12,16 @@ sys.path.insert(0, ROOT)
 sys.path.insert(0, os.path.join(ROOT, "tests"))
 
 from verdict_cases import NOWHERE, T0, S, first_address, network  # noqa: E402
+import cake_home  # noqa: E402
 from agentcake.detect import crawler  # noqa: E402
 
 
 def every(n, seconds, start=T0):
     return [start + i * seconds * S for i in range(n)]
+
+
+def setUpModule():
+    cake_home.scratch(unittest.addModuleCleanup)  # the lists in use are read from the data folder
 
 
 class Patterns(unittest.TestCase):

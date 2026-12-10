@@ -17,6 +17,10 @@
       "human": 0,
       "agent": 100,
       "unsure": 0
+    },
+    "intent": {
+      "key": "shopping",
+      "label": "Shopping"
     }
   },
   "title": "Codex in-app browser, the whole way",
@@ -269,5 +273,15 @@
     ],
     "network": null,
     "note": null
+  },
+  "intent": {
+    "key": "shopping",
+    "label": "Shopping",
+    "reasons": [
+      {
+        "text": "Reached checkout (/demo/checkout). Didn't open the order page."
+      }
+    ],
+    "guessed": false
   }
 }

@@ -15,6 +15,8 @@ data/sizes.json). A request that carries Web Bot Auth headers is checked here, w
 batch to, so that one cut from a tab after 30 idle minutes is checked on its own; a signature that does not verify
 with the request's Host is tried with the site's other names, which a front door that replaces Host leaves out), and
 the result is kept with the request's facts for the verdict (evidence.py). Sessions older than the retention are pruned.
+The upload's time is read once it holds store.LOCK: it names the hour's file its chunks are written to, which must not
+be one a maintenance round has already noted as finished (chunk_erase.py).
 Only after the transaction is committed does judging.on_data decide whether to judge the session now (schedule.py:
 every batch on this computer, at most every public_judge_interval_ms on the public listener; the maintenance round
 and an opened page do the rest).
@@ -27,7 +29,7 @@ visit cannot mark itself a test.
 """
 import json
 from http import HTTPStatus
-from urllib.parse import urlencode, urlsplit
+from urllib.parse import urlsplit
 
 from agentcake import collect_store, config, evidence, judging, netfacts, session_split, site_origin, store, upload
 from agentcake.datafiles import load, sizes
@@ -54,28 +56,30 @@ def from_public(request):
 
 
 def collect(request, public):
-    c, now = config.load_cfg(), clock_ms()
+    c = config.load_cfg()
     try:
         batch = read(request.body, c)
     except upload.Refused as refusal:
-        _count(refusal, now)
+        store.locked(lambda con: collect_store.count(con, refusal.reason, refusal.records, clock_ms()))
         return Response(refusal.status, refusal.reason, TEXT)
     visit = _visit(request, batch, c, public)
-    with store.LOCK:
-        con = store.db()
-        try:
-            batch = session_split.route(con, batch)
-            checked = _web_bot_auth(request, batch.session, c, public)  # the session the batch belongs to (route)
-            if checked:
-                visit.facts[evidence.WEB_BOT_AUTH] = checked
-            before = judging.state(con, batch.session)
-            kept = collect_store.record(con, batch, visit, now, c)
-            store.prune(con, c.get("retention_days", 0))
-            con.commit()
-        finally:
-            con.close()
-    if not kept.copy:
-        judging.on_data(batch.session, before, now, public, c)
+    with store.serving():  # it may take the lock twice: a round judging meanwhile takes no turn in between
+        with store.LOCK:
+            now = clock_ms()  # holding the lock: a round that noted the hour's files ran before it or runs after
+            con = store.db()
+            try:
+                batch = session_split.route(con, batch)
+                checked = _web_bot_auth(request, batch.session, c, public)  # the session the batch belongs to (route)
+                if checked:
+                    visit.facts[evidence.WEB_BOT_AUTH] = checked
+                before = judging.state(con, batch.session)
+                kept = collect_store.record(con, batch, visit, now, c)
+                store.prune(con, c.get("retention_days", 0))
+                con.commit()
+            finally:
+                con.close()
+        if not kept.copy:
+            judging.on_data(batch.session, before, now, public, c)
     # The token's fate is told to cake.js only as a status: a stale or forged token is not an error for the visitor.
     return Response(HTTPStatus.NO_CONTENT, b"", HTML, {TOKEN_STATUS_HEADER: kept.token} if kept.token else {})
 
@@ -100,8 +104,9 @@ def _visit(request, batch, c, public):
 
 def _web_bot_auth(request, session_id, c, public):
     """The Web Bot Auth result of a request carrying Signature-Input or Signature-Agent, as evidence.py reads it;
-    None for a request without them, or when the bundled lists cannot be read (doctor says why). The target is
-    rebuilt from what the listener kept, so a signature over the path or query may not verify: verdict.json's
+    None for a request without them, or when the bundled lists cannot be read (doctor says why). The target is the
+    path and the query as the request line sent them (the public listener's path_prefix put back), byte for byte. A
+    proxy on the way may still have changed them, so a signature over the path or query may not verify: verdict.json's
     signature_proxy_components then make it "could not verify", never impersonation by itself (the published ranges
     still check its name). The authority is the request's Host, then the site's other names (site_authorities)."""
     headers = request.headers
@@ -111,7 +116,7 @@ def _web_bot_auth(request, session_id, c, public):
         verifier = _session_verifier()
     except lists.ListsError:
         return None
-    query = urlencode(request.query, doseq=True)
+    query = request.query_string
     target = ((c.get("path_prefix") or "") if public else "") + request.path + ("?" + query if query else "")
     signed = httpsig.Request(COLLECT_METHOD, SCHEMES[public], headers.get(HOST) or "", target, list(headers.items()))
     result = verifier.verify(session_id, signed, site_authorities(c))
@@ -139,13 +144,3 @@ def site_authorities(c):
     if public_host and public_host not in names:
         names.append(public_host)
     return names
-
-
-def _count(refusal, now):
-    with store.LOCK:
-        con = store.db()
-        try:
-            collect_store.count(con, refusal.reason, refusal.records, now)
-            con.commit()
-        finally:
-            con.close()

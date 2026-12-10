@@ -6,21 +6,32 @@ overrides a default, `config get` says where each value comes from, and bad valu
 "Behaviour follows the default" is shown by changing a default in this process (mock.patch.dict on the table read
 from defaults.json, or on a loaded data file) and watching the code that uses it change. Every test has its own
 CAKE_HOME. Clocks are passed in or patched; nothing sleeps.
+
+config.json that is not JSON (an editor halfway through saving it, a typo) is said in a few sentences, naming the
+file and the line and column where it breaks, by every command, which then writes nothing over it (HalfSaved); so is
+one not saved as UTF-8 (Windows PowerShell 5.1's `>` writes UTF-16) and JSON that is not an object, while a byte order
+mark (Notepad's "UTF-8 with BOM") is no part of the settings (NotSettings).
 """
-import http.client, json, os, shutil, subprocess, sys, tempfile, threading, unittest
+import contextlib, http.client, io, json, os, shutil, subprocess, sys, tempfile, threading, unittest
 import urllib.error, urllib.request
 from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
-from agentcake import collect, config, datafiles, edge_secret, edge_token, netfacts, server, space, store, streams, wording  # noqa: E402
+from agentcake import (cli, collect, config, datafiles, edge_secret, edge_token, netfacts, paths, server,  # noqa: E402
+                       space, store, streams, wording)
 from agentcake.detect import lists  # noqa: E402
 from agentcake.responses import Request  # noqa: E402
+from cake_home import scratch  # noqa: E402
 from cake_server import POLL_S, free_port  # noqa: E402
 
 AGENTCAKE = [sys.executable, "-I", os.path.join(ROOT, "agentcake", "__main__.py")]
 MIB = 1024 * 1024
 NOW_S = 1_800_000_000  # a fixed clock: 2027-01-15
+
+
+def setUpModule():
+    scratch(unittest.addModuleCleanup)  # for the tests without a CAKE_HOME of their own: lists.current() reads it
 
 
 def click(at_ms):
@@ -38,11 +49,11 @@ class Home(unittest.TestCase):
         os.environ.pop("CAKE_PORT", None)
 
     def write_user(self, values):
-        with open(os.path.join(self.home, "config.json"), "w") as f:
+        with open(os.path.join(self.home, "config.json"), "w", encoding="utf-8") as f:
             json.dump(values, f)
 
     def read_user(self):
-        with open(os.path.join(self.home, "config.json")) as f:
+        with open(os.path.join(self.home, "config.json"), encoding="utf-8") as f:
             return json.load(f)
 
     def post(self, body, public=False, at_s=NOW_S):
@@ -96,7 +107,8 @@ class UserOverrides(Home):
     def test_config_get_lists_every_setting_with_its_value_and_source(self):
         self.write_user({"budget_mb": 2048})
         port = str(free_port())
-        out = subprocess.run(AGENTCAKE + ["config", "get"], env=dict(os.environ, CAKE_PORT=port), capture_output=True, text=True)
+        out = subprocess.run(AGENTCAKE + ["config", "get"], env=dict(os.environ, CAKE_PORT=port), capture_output=True,
+                             text=True, encoding="utf-8")
         self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
         rows = {line.split()[0]: line.split(None, 2)[1:] for line in out.stdout.splitlines()}
         self.assertEqual(set(config.DEFAULTS) - set(rows), set())
@@ -106,6 +118,16 @@ class UserOverrides(Home):
         self.assertEqual(rows["retention_days"], ["0", labels["default"]])
         self.assertEqual(rows["site_key"][1], labels["user"])
 
+    def test_config_json_is_read_even_when_a_look_at_its_metadata_says_it_is_missing(self):
+        # Windows can refuse a look at a file's metadata (os.path.exists then says False) while the file is there:
+        # the settings are still read, not taken for a first run's {}
+        config.save_user(budget_mb=123)
+        with mock.patch.object(config.os.path, "exists", return_value=False):
+            self.assertEqual(config.user_settings().get("budget_mb"), 123)
+
+    def test_without_config_json_nothing_is_set(self):
+        self.assertEqual(config.user_settings(), {})
+
 
 class BadValues(Home):
     """Refused the way cake 0.3.4 refused them, and the new numbers by their min / max."""
@@ -114,6 +136,8 @@ class BadValues(Home):
         for key, value in (("retention_days", "7"), ("budget_mb", "10"), ("path_prefix", "/ca ke"),
                            ("public_listen", "anywhere"), ("site_key", "bad"), ("site_key", ""), ("port", "x"),
                            ("token_max_age_ms", "soon"), ("budget_warn_ratio", "1.5"), ("start_poll_s", "-1"),
+                           ("stop_poll_s", "nan"), ("start_poll_s", "inf"), ("budget_warn_ratio", "nan"),
+                           ("auto_free_target_ratio", "-inf"),
                            ("timezone", "Mars/Olympus"), ("timezone", "../../etc/passwd"), ("timezone", "PST"),
                            ("public_url", "cake.example.com"), ("public_url", "https://cake.example.com/cake"),
                            ("public_url", "https://cake.example.com/"), ("public_url", "ftp://cake.example.com")):
@@ -158,14 +182,94 @@ class BadValues(Home):
             self.assertEqual(config.coerce("site_dir", value), "", repr(value))
         self.write_user({"site_dir": os.path.join(self.home, "site")})
         out = subprocess.run(AGENTCAKE + ["config", "set", "site_dir", ""], capture_output=True, text=True,
-                             cwd=self.home)
+                             encoding="utf-8", cwd=self.home)
         self.assertEqual((out.returncode, self.read_user()["site_dir"]), (0, ""), out.stdout + out.stderr)
+
+    def test_a_space_clears_each_setting_a_windows_command_clears(self):
+        """No way of writing an empty argument gives a Windows program an empty value in both Windows PowerShell 5.1,
+        which drops "", and PowerShell 7, which after the stop-parsing token (--%) passes two quote characters. So a
+        command for Windows that clears a setting passes a space, which config set strips: doctor prints one for
+        public_listen, and commands for Windows in the guide can clear the others the same way. site_domain is the one
+        text setting a space doesn't clear: its tidying strips a scheme and slashes only, and no command clears it."""
+        settings = {"public_listen": "0.0.0.0:8080", "public_url": "https://cake.example.com", "path_prefix": "/cake",
+                    "site_dir": os.path.join(self.home, "site"), "site_url": "https://shop.example.com/"}
+        self.write_user(settings)
+        for key in settings:
+            with self.subTest(key):
+                out = subprocess.run(AGENTCAKE + ["config", "set", key, " "], capture_output=True, text=True,
+                                     encoding="utf-8", cwd=self.home)
+                self.assertEqual((out.returncode, self.read_user()[key]), (0, ""), out.stdout + out.stderr)
 
     def test_config_set_refuses_and_keeps_the_file(self):
         self.write_user({"retention_days": 30})
-        out = subprocess.run(AGENTCAKE + ["config", "set", "retention_days", "7"], capture_output=True, text=True)
+        out = subprocess.run(AGENTCAKE + ["config", "set", "retention_days", "7"], capture_output=True, text=True,
+                             encoding="utf-8")
         self.assertEqual(out.returncode, 2)
         self.assertEqual(self.read_user()["retention_days"], 30)
+
+
+class HalfSaved(Home):
+    """config.json that is not JSON: an editor halfway through saving it, or a typo."""
+
+    BROKEN = '{"port": 7979,\n  "budget_mb"'  # cut short after a key
+
+    def setUp(self):
+        super().setUp()
+        with open(os.path.join(self.home, "config.json"), "w", encoding="utf-8") as f:
+            f.write(self.BROKEN)
+
+    def said(self):
+        return wording.text("settings_not_json", file=paths.tilde(paths.config_file()), line=2, column=14,
+                            error="Expecting ':' delimiter")  # json's words for it: line 2 ends at column 13
+
+    def test_reading_it_names_the_file_and_where_it_breaks(self):
+        with self.assertRaises(ValueError) as raised:  # as json's own error is
+            config.load_cfg()
+        self.assertIn(paths.tilde(paths.config_file()), str(raised.exception))
+        self.assertEqual(str(raised.exception), self.said())
+
+    def test_a_command_says_so_and_writes_nothing_over_it(self):
+        """`config get` makes the site key first when there is none (ensure_cfg): it must not take the file for
+        none and write a new one over the person's settings. doctor reads the settings first too (a port where
+        nothing answers all the same)."""
+        os.environ["CAKE_PORT"] = "9"  # port 9: discard; restored with CAKE_HOME after the test
+        for command in (["config", "get", "port"], ["doctor"]):
+            with self.subTest(command=command[0]):
+                out = io.StringIO()
+                with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+                    code = cli.main(command)
+                self.assertEqual((code, out.getvalue()), (1, self.said() + "\n"))
+                with open(paths.config_file(), encoding="utf-8") as f:
+                    self.assertEqual(f.read(), self.BROKEN)
+
+
+class NotSettings(Home):
+    def write_bytes(self, data):
+        with open(paths.config_file(), "wb") as f:
+            f.write(data)
+
+    def refused(self):
+        with self.assertRaises(config.SettingsUnreadable) as raised:
+            config.load_cfg()
+        return str(raised.exception)
+
+    def test_a_byte_order_mark_is_no_part_of_the_settings(self):
+        self.write_bytes(b"\xef\xbb\xbf" + json.dumps({"port": 7979}).encode())
+        self.assertEqual(config.load_cfg()["port"], 7979)
+
+    def test_a_file_not_saved_as_utf8_is_said_so(self):
+        self.write_bytes(json.dumps({"port": 7979}).encode("utf-16"))
+        said = self.refused()
+        self.assertTrue(said.startswith(paths.tilde(paths.config_file()) + " "), said)
+        self.assertEqual(said, wording.text("settings_not_utf8", file=paths.tilde(paths.config_file()), byte=1,
+                                            error="invalid start byte"))  # UTF-16's byte order mark, FF FE
+
+    def test_json_that_is_not_an_object_is_said_so(self):
+        for written in ("[]", "null", "5", '"port"'):
+            with self.subTest(written=written):
+                self.write_bytes(written.encode())
+                self.assertEqual(self.refused(), wording.text("settings_not_object",
+                                                              file=paths.tilde(paths.config_file())))
 
 
 class RetiredSettings(Home):
@@ -180,7 +284,8 @@ class RetiredSettings(Home):
 
     def test_config_set_mask_inputs_says_why_and_keeps_the_file(self):
         self.write_user({"budget_mb": 500})
-        out = subprocess.run(AGENTCAKE + ["config", "set", "mask_inputs", "false"], capture_output=True, text=True)
+        out = subprocess.run(AGENTCAKE + ["config", "set", "mask_inputs", "false"], capture_output=True, text=True,
+                             encoding="utf-8")
         self.assertEqual((out.returncode, out.stdout.strip()), (2, wording.raw("invalid_setting")["mask_inputs"]))
         self.assertNotIn("mask_inputs", self.read_user())
         self.assertEqual(self.read_user()["budget_mb"], 500)

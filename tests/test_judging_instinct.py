@@ -12,7 +12,8 @@ one request that says none and has a referrer: Instinct's two tabs on a test sho
 it came from a search engine. env.auto.referrer-on-direct-open reads that from the page's server half and its
 environment record, in a Chromium on a computer without a touch screen only. Paths a person may take there are
 untested (a browser's side panel, an app that embeds Chromium), so the trace is soft: it says an agent is here only
-with another trace or with agent behaviour, and alone, beside human-looking actions, it leaves a Human.
+with another trace or with agent behaviour, and alone, beside human-looking actions, it leaves a Human. Where it counts,
+actions the model scores as a person's outweigh it (verdict.py rule 9): a Human again, the trace still listed.
 
 The machine (Linux, Google Chrome 139+, SwiftShader's Subzero renderer, 1920 x 1080 with 1048 px available, 4 cores,
 8 GB) is AgentCake's only record of Instinct's computer, one session: env.cloud.instinct-computer only names an agent
@@ -23,15 +24,18 @@ import json
 import os
 import sys
 import unittest
+from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 sys.path.insert(0, os.path.join(ROOT, "tests"))
 
+from test_api_session_agree import near_even  # noqa: E402
 from test_judging import SID, T0, JudgingCase, clicks, visit_batch  # noqa: E402
 from verdict_cases import AGENT_RUN, behavior, evidence, hit, run  # noqa: E402
+import cake_home  # noqa: E402
 from agentcake import edge_secret, edge_token, judging  # noqa: E402
-from agentcake.detect import verdict, verdict_text  # noqa: E402
+from agentcake.detect import model, verdict, verdict_text  # noqa: E402
 
 UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.0.0 Safari/537.36"
 BRANDS = (("Not:A-Brand", "8"), ("Chromium", "156"), ("Google Chrome", "156"))
@@ -52,6 +56,10 @@ def instinct_env(referrer=SEARCH, brands=BRANDS, screen=SCREEN, machine=MACHINE,
             "hasFocus": True, "visibilityState": "visible",
             "uaData": None if brands is None else {"brands": [{"brand": b, "version": v} for b, v in brands],
                                                    "platform": "Linux", "mobile": mobile}}
+
+
+def setUpModule():
+    cake_home.scratch(unittest.addModuleCleanup)  # the lists in use are read from the data folder
 
 
 class InstinctsPages(JudgingCase):
@@ -78,14 +86,21 @@ class InstinctsPages(JudgingCase):
         self.assertLessEqual({REFERRER_RULE, MACHINE_RULE}, ids)
         self.assertEqual((verdict_class, name), ("agent", "instinct"))
 
-    def test_with_human_looking_clicks_it_is_human_and_agent_named_instinct(self):
+    def test_with_clicks_scored_near_even_it_is_human_and_agent_named_instinct(self):
         """A soft trace says an agent is here but does not overrule the behaviour: a long human-looking run stays."""
-        verdict_class, name, ids = self.judged(instinct_env())
+        with mock.patch.object(model, "judge_session", return_value=near_even(T0)):
+            verdict_class, name, ids = self.judged(instinct_env())
         self.assertIn(REFERRER_RULE, ids)
         self.assertEqual((verdict_class, name), ("mixed", "instinct"))
 
+    def test_with_clicks_the_model_scores_as_a_persons_it_is_a_human(self):
+        """They outweigh the trace and the machine (an agent's chance under 50%: verdict.py rule 9), which stay listed."""
+        verdict_class, name, ids = self.judged(instinct_env())
+        self.assertLessEqual({REFERRER_RULE, MACHINE_RULE, "behavior.outweighs"}, ids)
+        self.assertEqual((verdict_class, name), ("human", None))
+
     def test_the_machine_names_with_the_product_rule_method_not_an_extensions(self):
-        self.judged(instinct_env())
+        self.judged(instinct_env(), n_clicks=0)
         detail = json.loads(self.row("verdict_detail")[0])
         self.assertEqual((detail["name_method"], detail["name_certainty"]), ("product-rule", "likely"))
 
@@ -93,7 +108,7 @@ class InstinctsPages(JudgingCase):
         """The program's trace alone would say Automated browser; the name says what the agent is: a cloud agent,
         AI in a real browser, shown as Instinct · Cloud browser. A wrong name on the same machine image would still be
         a cloud browser."""
-        self.judged(instinct_env())
+        self.judged(instinct_env(), n_clicks=0)
         agent_row = self.row("agent_row")[0]
         detail = json.loads(self.row("verdict_detail")[0])
         self.assertEqual((agent_row, detail["form"]), ("ai", "cloud_browser"))

@@ -59,6 +59,15 @@ class Report(unittest.TestCase):
         self.assertEqual(log_report.stored_report(), kept)
         self.assertEqual((kept["format"], kept["missing"], kept["empty"]), ("combined", ["host"], []))
 
+    def test_a_data_folder_with_uri_characters_in_its_path_is_read(self):
+        """SQLite takes the read-only database as a URI, where a # begins a fragment, a ? a query and a % an escape:
+        each must be quoted in the folder's path (Windows allows no ? in a name)."""
+        odd = os.path.join(self.home, "Q#1 50%25" + ("" if os.name == "nt" else "?"))
+        os.mkdir(odd)
+        with mock.patch.dict(os.environ, {"CAKE_HOME": odd}):
+            kept = self.update(meta())
+            self.assertEqual(log_report.stored_report(), kept)
+
     def test_reading_the_stored_report_does_not_write(self):
         self.update(meta())
         before = os.path.getmtime(os.path.join(self.home, "cake.db"))

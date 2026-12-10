@@ -1,7 +1,8 @@
 """What the delete tests share: two made-up visits in every table, in chunk files of three hours and
 open windows, with a stylesheet of their own and one they share, in a migrate backup and in cake.log, each with a
 canary string of its own; and readers that look for them without trusting AgentCake's own code: a database file's raw
-bytes, every cell of every table, every chunk found by its magic and decompressed (zstd and zlib).
+bytes, every cell of every table, every replay file's raw bytes and every chunk in it found by its header (not by its
+magic, which may be zeros when the rest is not) and decompressed (lzma, zlib, and zstd an older AgentCake wrote).
 
 tests/test_delete.py (agentcake/delete.py) and tests/test_delete_command.py (`agentcake delete`, POST /api/delete) use
 it. Every value is made up: random ids and canaries, example.com-style shop addresses.
@@ -80,28 +81,41 @@ def plant(con, sid, canary, sealed_at, padding):
     con.commit()
 
 
+HEADER_START = '{"session":'  # how every chunk header begins (agentcake/streams.py and recompress.py)
+
+
 def chunk_texts(home):
-    """Every chunk header and payload line in every replay file, found by its magic and decompressed (zstd and zlib),
-    without the database: what is on disk, live or dead."""
-    texts, root = [], os.path.join(home, SETTINGS["replay_dir"])
+    """Every replay file's raw bytes (one character per byte) and every chunk header and payload line in it,
+    decompressed (lzma, zlib or zstd), without the database: what is on disk, live or dead. A chunk is found by its
+    header, so one whose magic alone was zeroed is still read, and a header part zeros still shows its session's id
+    raw."""
+    texts, root, decoder = [], os.path.join(home, SETTINGS["replay_dir"]), json.JSONDecoder()
     for folder, _, names in os.walk(root):
         for name in names:
             with open(os.path.join(folder, name), "rb") as f:
                 data = f.read()
-            at = data.find(replay_chunks.MAGIC)
+            raw = data.decode("latin-1")  # a character's place in raw is its byte's place in data
+            texts.append(raw)
+            at = raw.find(HEADER_START)
             while at >= 0:
-                (size,) = replay_chunks.HEADER_LENGTH.unpack_from(data, at + len(replay_chunks.MAGIC))
-                start = at + replay_chunks.PREFIX
-                header = json.loads(data[start:start + size])
-                texts.append(json.dumps(header))
-                payload = data[start + size:]
-                if header["codec"] == "zstd":
-                    d = codecs.ZSTD.ZstdDecompressor()
-                else:
-                    d = zlib.decompressobj()
-                texts.append(d.decompress(payload).decode())
-                at = data.find(replay_chunks.MAGIC, len(data) - len(d.unused_data))
+                at = _read_chunk(data, raw, at, decoder, texts)
     return "\n".join(texts)
+
+
+def _read_chunk(data, raw, at, decoder, texts):
+    """Add the header that starts at `at` and its decompressed payload to texts; returns where to look for the next
+    header. A header that does not parse, or a payload that does not decompress, is left to the raw bytes."""
+    try:
+        header, end = decoder.raw_decode(raw, at)
+        codec = header.get("codec")
+        d = (codecs.ZSTD.ZstdDecompressor() if codec == "zstd" else codecs.LZMA.LZMADecompressor() if codec == "lzma"
+             else zlib.decompressobj())  # a codec this Python lacks: AttributeError, left to the raw bytes
+        lines = d.decompress(data[end:]).decode()
+    except (ValueError, AttributeError, zlib.error, getattr(codecs.LZMA, "LZMAError", zlib.error),
+            getattr(codecs.ZSTD, "ZstdError", zlib.error)):
+        return raw.find(HEADER_START, at + 1)
+    texts += [json.dumps(header), lines]
+    return raw.find(HEADER_START, len(data) - len(d.unused_data))
 
 
 def every_cell(db):
@@ -179,7 +193,7 @@ class Planted(unittest.TestCase):
         source, copy = sqlite3.connect(paths.db_file()), sqlite3.connect(self.backup)
         source.backup(copy)
         source.close(), copy.close()
-        with open(paths.log_file(), "w") as f:
+        with open(paths.log_file(), "w", encoding="utf-8") as f:
             f.write(f"serving\nTraceback: chunk of {self.gone} failed\n  File x, in {self.gone}\nnote {self.kept}\nend\n")
 
     def assert_gone_everywhere(self):

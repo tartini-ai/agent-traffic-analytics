@@ -112,9 +112,9 @@ class TabsOfOneBrowser(unittest.TestCase):
 
     def test_each_visits_verdict_is_merged_from_its_tabs(self):
         for visit, cls in self.query("SELECT id, verdict_class FROM visits"):
-            tabs = self.query("SELECT s.verdict_class, s.verdict FROM sessions s JOIN session_web w ON "
-                              "w.session_id = s.id WHERE w.visit_id = ?", visit)
-            self.assertEqual(cls, visit_verdict.merge(visit_verdict.tab_class(*tab) for tab in tabs))
+            tabs = self.query("SELECT s.verdict_class, s.verdict, s.verdict_detail FROM sessions s JOIN session_web w "
+                              "ON w.session_id = s.id WHERE w.visit_id = ?", visit)
+            self.assertEqual(cls, visit_verdict.merge(visit_verdict.tab_verdict(*tab) for tab in tabs))
 
 
 if __name__ == "__main__":

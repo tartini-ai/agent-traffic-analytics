@@ -1,11 +1,11 @@
 """What is released: the version, the core metadata from pyproject.toml, and which files are the package.
 
 The version is written only in agentcake/__init__.py (__version__) and read here with ast, without importing the
-package. Everything else that describes the package (name, Python, command, readme, license, links) is pyproject.toml's,
-the table flit_core reads when a wheel is built from a checkout (`pip wheel .`), so a release and a source build
-describe the package alike; the summary is the first line of the package's docstring (dynamic "description"), as
-flit_core takes it. A key of [project] that this module does not write into the metadata stops the release instead
-of being left out silently.
+package. Everything else that describes the package (name, Python, command, readme, license, links, keywords,
+classifiers) is pyproject.toml's, the table flit_core reads when a wheel is built from a checkout (`pip wheel .`), so a
+release and a source build describe the package alike; the summary is the first line of the package's docstring (dynamic
+"description"), as flit_core takes it. A key of [project] that this module does not write into the metadata stops the
+release instead of being left out silently.
 
 Core metadata: https://packaging.python.org/specifications/core-metadata/ (2.2; 2.4 when there is license
 information, PEP 639). File names: the wheel and source distribution formats (PEP 427, PEP 625).
@@ -24,7 +24,7 @@ LICENSE_METADATA_VERSION = "2.4"  # protocol: License-Expression and License-Fil
 WHEEL_TAG = "py3-none-any"  # protocol: pure Python 3, any ABI, any platform
 README_TYPES = {".md": "text/markdown", ".rst": "text/x-rst", ".txt": "text/plain"}  # protocol: core metadata
 HANDLED_KEYS = {"name", "version", "description", "dynamic", "readme", "requires-python", "dependencies", "scripts",
-                "license", "license-files", "urls"}
+                "license", "license-files", "urls", "keywords", "classifiers"}
 URL_LABEL_MAX_CHARS = 32  # protocol: core metadata, Project-URL: a label of at most 32 characters, then a comma
 FROM_PACKAGE = {"version", "description"}  # the dynamic fields this module reads from the package
 
@@ -121,6 +121,9 @@ class Project:
         if license_expression is not None:
             fields.append(("License-Expression", license_expression))
         fields += [("License-File", name) for name in license_files]
+        keywords = self.keywords()
+        fields += [("Keywords", ",".join(keywords))] if keywords else []
+        fields += [("Classifier", classifier) for classifier in self.classifiers(license_expression)]
         fields += [("Project-URL", f"{label}, {url}") for label, url in self.project_urls()]
         body = ""
         readme = self.readme()
@@ -135,6 +138,26 @@ class Project:
                 body = f.read()
         head = "".join(f"{key}: {value}\n" for key, value in fields)
         return head + "\n" + body if body else head
+
+    def keywords(self):
+        """pyproject.toml's keywords: core metadata holds them in one field, separated by commas."""
+        words = self.table.get("keywords", [])
+        if not isinstance(words, list) or not all(isinstance(word, str) and word.strip() and "," not in word
+                                                  for word in words):
+            raise ReleaseError("pyproject.toml keywords: a list of words in quotes, none with a comma (core metadata "
+                               "separates them with commas)")
+        return words
+
+    def classifiers(self, license_expression):
+        """pyproject.toml's classifiers, one Classifier field each; beside a license expression none is a License
+        classifier (PEP 639)."""
+        found = self.table.get("classifiers", [])
+        if not isinstance(found, list) or not all(isinstance(item, str) and " :: " in item for item in found):
+            raise ReleaseError("pyproject.toml classifiers: a list of trove classifiers in quotes, such as "
+                               "\"Topic :: System :: Monitoring\"")
+        if license_expression is not None and any(item.startswith("License :: ") for item in found):
+            raise ReleaseError("pyproject.toml classifiers: no License classifier beside license = \"…\" (PEP 639)")
+        return found
 
     def project_urls(self):
         """(label, address) of each link in pyproject.toml's [project.urls], in its order: PyPI lists them as the

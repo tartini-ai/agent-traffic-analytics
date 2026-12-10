@@ -12,7 +12,6 @@ it. page_views and tokens: the session's page views, and those whose server-half
 """
 import contextlib
 import os
-import pathlib
 import sqlite3
 
 from agentcake import evidence as stored_evidence, paths
@@ -35,7 +34,7 @@ def connect_readonly(home=None):
     if not os.path.isfile(db):
         return None
     mode = READ_ONLY if os.path.exists(db + WAL_SUFFIX) else READ_ONLY + IMMUTABLE
-    return sqlite3.connect(f"{pathlib.Path(db).as_uri()}?{mode}", uri=True)
+    return sqlite3.connect(paths.sqlite_uri(os.path.abspath(db), mode), uri=True)
 
 
 def labelled(truth_rows, settings, home=None):

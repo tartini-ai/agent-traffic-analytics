@@ -36,7 +36,9 @@ const TOOK_TURNS = "human_agent" // an Agent session where a human and an agent 
  *  icon (or the page's top) to the block holding its last; `heading` takes in the section heading above the first.
  *  `session` opens the newest session of that kind (agent_turns) on the session list's first page, its id after the
  *  route, with its replay stopped at its first hand-off (stopAtHandoff); its part starts at the block holding the
- *  page's title: the classification, the title and the line under it. */
+ *  page's title: the classification, the title and the line under it. `height`: the page's view for that picture, in
+ *  place of VIEW's (the session page's right column, Likely intent over Why this classification, is taller than VIEW,
+ *  and isolate() hides a block that crosses the picture's bottom edge). */
 export const SLIDES = [
   { file: "preview-key-metrics.png", route: "#/dashboard", from: null, to: ICON("bot"), before: true },
   { file: "preview-top-agents.png", route: "#/dashboard", from: ICON("bot"), to: ICON("trending-up"), heading: true },
@@ -44,7 +46,7 @@ export const SLIDES = [
   { file: "preview-sources.png", route: "#/dashboard", from: ICON("signpost"), to: ICON("signpost") },
   { file: "preview-devices.png", route: "#/dashboard", from: ICON("monitor-smartphone"), to: ICON("map-pin") },
   { file: "preview-sessions.png", route: "#/sessions", from: null, to: null },
-  { file: "preview-session-replay.png", route: "#/sessions/", session: TOOK_TURNS, from: "main :has(> h1)", to: ICON("search") },
+  { file: "preview-session-replay.png", route: "#/sessions/", session: TOOK_TURNS, from: "main :has(> h1)", to: ICON("search"), height: 1480 },
 ]
 const SESSION_ROW = 'main a[href^="#/sessions/"]' // a row of the session list
 const option = (name) => { const at = process.argv.indexOf(name); return at > 0 ? process.argv[at + 1] : undefined }
@@ -134,8 +136,8 @@ async function opened(origin) {
 }
 
 /** A browser context as a newcomer's, that refuses every request that would leave origin. */
-async function shotContext(browser, origin) {
-  const context = await browser.newContext({ viewport: { width: VIEW.width, height: VIEW.height }, colorScheme: "light",
+async function shotContext(browser, origin, height = VIEW.height) {
+  const context = await browser.newContext({ viewport: { width: VIEW.width, height }, colorScheme: "light",
     reducedMotion: "reduce", deviceScaleFactor: VIEW.pixelRatio })
   await pickStyle(context, STYLE)
   await context.route("**/*", (route) => {
@@ -147,8 +149,8 @@ async function shotContext(browser, origin) {
 
 /** A page whose clock Playwright drives (stopAtHandoff), in a context of its own: a clock is the whole context's, and
  *  the other pictures keep the browser's own. It runs as the real one does until stopAtHandoff stops it. */
-async function clockedPage(browser, origin) {
-  const page = await (await shotContext(browser, origin)).newPage()
+async function clockedPage(browser, origin, height) {
+  const page = await (await shotContext(browser, origin, height)).newPage()
   await page.clock.install()
   return page
 }
@@ -198,7 +200,7 @@ async function main() {
     const context = await shotContext(browser, origin)
     const page = await context.newPage(), scaler = await context.newPage()
     for (const slide of slides) {
-      const view = slide.session ? await clockedPage(browser, origin) : page
+      const view = slide.session ? await clockedPage(browser, origin, slide.height) : page
       await shoot(view, `${origin}index.html${slide.route}`)
       const parts = [slide.from, slide.to].filter(Boolean)
       for (const drawn of parts.length ? parts : [SESSION_ROW]) {
@@ -211,7 +213,7 @@ async function main() {
       }
       await view.evaluate(() => window.scrollTo(0, 0))
       const range = await view.evaluate(partRange, slide)
-      const scroll = await view.evaluate(isolate, { ...range, viewHeight: VIEW.height })
+      const scroll = await view.evaluate(isolate, { ...range, viewHeight: slide.height ?? VIEW.height })
       await view.waitForTimeout(250)
       const png = await smaller(scaler, await view.screenshot({ animations: "disabled", caret: "hide" }))
       await writeFile(path.join(out, named(slide.file)), png)

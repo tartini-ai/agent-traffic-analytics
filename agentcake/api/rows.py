@@ -4,7 +4,8 @@ dashboard's latest Agent sessions and the summary at the top of a session's page
 A session is a visit and its tabs (tabs.py); visits.py's docstring says what a row holds. A session of one tab is the
 row its tab session always was, key for key. A session of more than one tab is read over all of them: its length runs
 from the first recorded event of any tab to the latest end of any (tabs.clock), its pages and its actions are all its
-tabs', each tab's actions told by the tab's own verdict (actions.taken), and instead of segments it has tabs: each tab
+tabs', each tab's actions told as its page tells them (actions.taken, told_by the session's verdict: one reading for
+the list's share and the page's), and instead of segments it has tabs: each tab
 session in the order it opened, with its tab's number and who acted when in it on the session's clock (the row draws
 them on one line and counts its tabs by number: a tab recorded in two parts, with the visit's other tabs quiet between
 them, is two stretches, so the row shortens the quiet time between them as the session page does). Its agent is named
@@ -22,7 +23,8 @@ in the order of their tabs, when there are more than one.
     tracks(parts, stored, epoch, length) -> [TabTrack]    each tab session's stretch, tab and runs, on the session's
                                                           clock
 """
-from agentcake.api import periods, tabs, visits
+from agentcake import intent
+from agentcake.api import agent_entries, periods, tabs, visits
 
 VERIFIED = "verified"  # data/api.json certainty: a name checked by a signature or a published address range
 
@@ -38,9 +40,7 @@ def summaries(con, rows, now, zone):
         epoch, length = tabs.clock(listed)
         taken, count = [], 0
         for part in listed:
-            routes, opens, _ = pages.signals(con, part.id)
-            views = pages.views(con, part.id, routes)
-            part_actions = actions.taken(con, part.id, part.verdict, part.turns, stored.get(part.id, []), views, opens)
+            views, part_actions = tab_actions(con, part, stored, row.verdict)
             taken.extend(part_actions)
             count += len(pages.Visit(views, part_actions, part.epoch).pages)
         named = names(listed, row.verdict)
@@ -50,7 +50,8 @@ def summaries(con, rows, now, zone):
                    "when": periods.when(row.start_ms, now, zone),
                    "duration_ms": length,
                    "pages": count,
-                   "share": actions.share(taken)}
+                   "share": actions.share(taken),
+                   "intent": intent.named(row.intent)}
         if len(listed) == 1 and stored.get(listed[0].id):
             summary["segments"] = visits.relative(stored[listed[0].id], epoch, length)
         if row.origin == visits.DEMO_SHOP:
@@ -64,12 +65,12 @@ def summaries(con, rows, now, zone):
 
 
 def names(listed, verdict):
-    """The agents the parts name (see the module docstring), one per label; a name read verified in any of its tabs is
-    verified."""
+    """The agents the parts name (see the module docstring), one per label, a name kept from before its list entry was
+    renamed called by the entry's name now (agent_entries.now); a name read verified in any of its tabs is verified."""
     found = {}
     for part in listed:
         if part.verdict == verdict and verdict in visits.NAMED_VERDICTS:
-            called = visits.called_of(part.verdict, part.detail)
+            called = agent_entries.now(visits.called_of(part.verdict, part.detail))
             sure = visits.certainty_of(part.verdict, part.detail)
             if called.label not in found or sure == VERIFIED:
                 found[called.label] = (called, sure)
@@ -84,6 +85,16 @@ def tracks(listed, stored, epoch, length):
     return [{"tab": part.tab, "start_ms": int(min(max(0, part.epoch - epoch), length)),
              "end_ms": int(min(length, tabs.end_of(part) - epoch)),
              "segments": visits.relative(stored.get(part.id, []), epoch, length)} for part in listed]
+
+
+def tab_actions(con, part, stored, verdict):
+    """(page views, actions) of one tab session as the list's share and the page read them: its actions told by the
+    session's verdict (actions.taken); stored: runs() of the session's tabs."""
+    from agentcake.api import actions, pages
+    routes, opens, _ = pages.signals(con, part.id)
+    views = pages.views(con, part.id, routes)
+    return views, actions.taken(con, part.id, part.verdict, part.turns, stored.get(part.id, []), views, opens,
+                                beside=verdict, evidence=part.evidence, detail=part.detail)
 
 
 def runs(con, ids):

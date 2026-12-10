@@ -13,7 +13,6 @@ import json
 import os
 import random
 import sys
-import tempfile
 import unittest
 from collections import defaultdict
 
@@ -21,6 +20,7 @@ HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import synthetic_sessions  # noqa: E402
+import cake_home  # noqa: E402
 from agentcake import collect, config, store, streams  # noqa: E402
 from agentcake.datafiles import load  # noqa: E402
 from agentcake.responses import Request  # noqa: E402
@@ -66,7 +66,7 @@ def batches_of(run, raw, rrweb, signals=None):
 
 class Replay(unittest.TestCase):
     def setUp(self):
-        os.environ["CAKE_HOME"] = tempfile.mkdtemp(prefix="cake-test-")
+        cake_home.scratch(self.addCleanup)
         os.environ.pop("CAKE_PORT", None)
         # replays are stored whatever this computer's free disk (disk_min_free_mb, is test_space's)
         config.save_user(site_key=KEY, disk_min_free_mb=0)

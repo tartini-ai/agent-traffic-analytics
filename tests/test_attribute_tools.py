@@ -16,6 +16,7 @@ sys.path.insert(0, os.path.join(ROOT, "tests"))
 
 from verdict_cases import (AGENT_RUN, AUTOMATION_HITS, CHROME_LINUX, GOOGLEBOT, HEADLESS, HUMAN_RUN,  # noqa: E402
                            behavior, evidence, hit, too_little, verified)
+import cake_home  # noqa: E402
 from agentcake.detect import verdict, verdict_text  # noqa: E402
 
 NO_NAME = re.compile(r"no name|without a name|isn't named|gets no name", re.IGNORECASE)  # a reason saying none is shown
@@ -35,6 +36,10 @@ AI_OR_SCRIPT = "This can be an AI tool working for a human or a script."
 def tool_words(result):
     """The text and detail of the reason that names an automation tool."""
     return verdict_text.words(next(r for r in result["reasons"] if r["id"] == "name.tool"))
+
+
+def setUpModule():
+    cake_home.scratch(unittest.addModuleCleanup)  # the lists in use are read from the data folder
 
 
 class AutomatedBrowsers(unittest.TestCase):

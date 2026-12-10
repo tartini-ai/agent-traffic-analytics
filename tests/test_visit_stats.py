@@ -6,7 +6,8 @@
 On an older AgentCake's database it counts what 0.6.2 makes of it: once upgraded, the visits it holds are the
 sessions it counted, verdict by verdict, and counting again gives the same. It changes nothing (a copy without its
 write-ahead log is opened immutable: no file appears or changes), prints no id, and a visit of one tab counts as that
-tab did.
+tab did. A chunk it cannot read, not there beside a copy or zstd an AgentCake before 0.6.5 wrote on a Python without
+compression.zstd, is left out.
 """
 import contextlib
 import hashlib
@@ -18,16 +19,18 @@ import sqlite3
 import sys
 import tempfile
 import unittest
-import zoneinfo
 from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from test_visit_join import BS, MINUTE_MS, OTHER_VISITOR, T0, VISITOR, JoinCase, tab  # noqa: E402
 from cake_server import free_port  # noqa: E402
 from web_uploads import KEY  # noqa: E402
-from agentcake import cli, config, paths, store, streams, visit_stats, visit_upgrade, visit_verdict  # noqa: E402
+from zstd_frames import without_zstd, writing_zstd  # noqa: E402
+import cake_home  # noqa: E402
+from agentcake import (cli, config, paths, store, streams, timezone, visit_stats, visit_upgrade,  # noqa: E402
+                       visit_verdict)
 
-UTC = zoneinfo.ZoneInfo("UTC")
+UTC = timezone.chosen({"timezone": timezone.UTC})  # as the settings make it: datetime's own UTC, no database needed
 NOW = T0 + 60 * MINUTE_MS  # an hour after the visits began: all of them in the last 7 days
 GROUPS = visit_stats.GROUPS
 
@@ -75,6 +78,15 @@ class Counts(JoinCase):
             self.assertEqual(found["one_per_tab"][key]["all"], found["across_tabs"][key]["all"], key)
         self.assertEqual(found["across_tabs"]["pages_per_session"]["all"], found["across_tabs"]["page_views"]["all"] / 5)
         self.assertEqual(self.counted()["all"], self.counted()["7d"])
+
+    def test_a_thin_tab_with_a_humans_run_beside_an_agent_tab_counts_as_human_plus_agent(self):
+        """Tabs 0 and 1 are one session (20 minutes apart): merged as visit_verdict.merge reads its tabs."""
+        self.con.execute("UPDATE sessions SET verdict_class='not_sure', verdict_detail=? WHERE id=?",
+                         ('{"human_run": true}', tab(0)))
+        self.con.execute("UPDATE sessions SET verdict_class='agent', verdict_detail=NULL WHERE id=?", (tab(1),))
+        self.con.commit()
+        across = self.counted()["all"]["across_tabs"]["sessions"]
+        self.assertEqual((across["agent"], across["agent_only"], across["human_agent"]), (1, 0, 1))
 
     def test_an_older_database_counts_as_its_upgrade_makes_it(self):
         expected = self.counted()
@@ -138,6 +150,20 @@ class Counts(JoinCase):
                     way.pop("active_time_ms")
         self.assertEqual(printed["copy"], printed["data folder"])
 
+    def test_on_a_python_without_zstd_the_chunks_an_older_agentcake_stored_with_zstd_are_left_out(self):
+        """A data folder an AgentCake before 0.6.5 wrote on Python 3.14, counted on Python 3.11-3.13: the chunks the
+        active time of tabs shown at once is followed from are left out, as those not there beside a copy are."""
+        with writing_zstd():
+            self.send(tab(20), T0 + 300 * MINUTE_MS, page={})  # two tabs shown at once (see above)
+            self.send(tab(21), T0 + 301 * MINUTE_MS, page={})
+            self.send(tab(20), T0 + 302 * MINUTE_MS, seq=1)
+            self.assertGreater(streams.seal(self.con, T0 + 400 * MINUTE_MS, force=True), 0)
+        self.con.commit()
+        out = io.StringIO()
+        with without_zstd(), contextlib.redirect_stdout(out):
+            self.assertEqual(cli.main(["session-counts", "--db", paths.db_file()]), 0)
+        self.assertGreater(json.loads(out.getvalue())["all"]["across_tabs"]["tabs"]["sessions_with_several"], 0)
+
     def test_a_database_an_agentcake_runs_on_is_read_beside_it_never_immutable(self):
         """Immutable, SQLite takes no lock and reads no write-ahead log: only for a database nothing writes meanwhile.
         A running AgentCake closes its last connection after an upload, which writes the log into cake.db and removes
@@ -173,7 +199,7 @@ class Counts(JoinCase):
 
     def test_sessions_of_one_tab_count_the_same_both_ways(self):
         self.con.close()
-        os.environ["CAKE_HOME"] = tempfile.mkdtemp(prefix="cake-visit-stats-test-")
+        cake_home.scratch(self.addCleanup, prefix="cake-visit-stats-test-")
         config.save_user(site_key=KEY, disk_min_free_mb=0)
         self.con = store.db()
         self.addCleanup(self.con.close)
@@ -186,9 +212,11 @@ class Counts(JoinCase):
         self.assertEqual(found["across_tabs"]["sessions"]["all"], 4)
 
     def test_no_database_is_an_error(self):
+        folder = tempfile.mkdtemp(prefix="cake-empty-")
+        self.addCleanup(shutil.rmtree, folder, True)
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
-            self.assertEqual(cli.main(["session-counts", "--db", os.path.join(tempfile.mkdtemp(), "cake.db")]), 1)
+            self.assertEqual(cli.main(["session-counts", "--db", os.path.join(folder, "cake.db")]), 1)
         self.assertIn("no database", out.getvalue())
 
 

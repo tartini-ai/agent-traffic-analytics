@@ -3,7 +3,9 @@
 // The pages read /api, answered here from src/data/fixtures/ (scripts/fixture-api.mjs), so every shot shows the same data:
 // the dashboard and the session list (LIBRARY_PAGES) show cake's own answers on the fixed test library at a fixed moment
 // (fixtures/library/), the other pages the samples, all behind a registered AgentCake
-// (fixtures/register.json), and the registration card is a fresh AgentCake's first page (PAGE_ANSWERS).
+// (fixtures/register.json) on the local page, which has no login (at 127.0.0.1 it asks nothing about one); the
+// registration card is a fresh AgentCake's first page, and the login page the first page of the dashboard at a web
+// address (PAGE_ANSWERS), opened at its own name (DASHBOARD_NAME).
 // Usage: npm run build && node scripts/shots.mjs [outDir] [route ...]
 // Browser: Playwright's Chromium; set CAKE_CHROME to its executable if it is not found automatically.
 import { createServer } from "node:http"
@@ -19,13 +21,24 @@ const here = path.dirname(fileURLToPath(import.meta.url))
 const dist = path.join(here, "..", "dist")
 export const ROUTES = { home: "#/", components: "#/components", dashboard: "#/dashboard", sessions: "#/sessions", "sessions-agent": "#/sessions?filter=agent&turns=human_agent",
   session: "#/sessions/7f3a-c1", "session-tabs": "#/sessions/4c2d-71", "session-idle": "#/sessions/3c8e-50", "session-freed": "#/sessions/2b9e-c4",
-  settings: "#/settings", register: "#/" }
+  settings: "#/settings", register: "#/", login: "#/" }
 /** The pages shot on real data: the fixed test library's answers. */
 export const LIBRARY_PAGES = ["dashboard", "sessions"]
 /** Pages shot with some answers swapped for other samples, { page: { url glob: sample } }: the registration card is
- *  what an AgentCake opened for the first time shows. */
-export const PAGE_ANSWERS = { register: { "**/api/register": "register/first-run" } }
+ *  what an AgentCake opened for the first time shows, the login page what its dashboard at a web address shows a
+ *  browser with no login (fixtures/login.json). */
+export const PAGE_ANSWERS = { register: { "**/api/register": "register/first-run" }, login: { "**/api/login": "login" } }
 const fixtures = path.join(here, "..", "src", "data", "fixtures")
+/** The name the dashboard at a web address is opened at here, as at its dashboard_url's (never 127.0.0.1, localhost or
+ *  [::1], the local page's): Chromium takes every name under localhost for this computer (RFC 6761), so the samples'
+ *  server answers it. */
+export const DASHBOARD_NAME = "dashboard.localhost"
+/** The pages of the dashboard at a web address, opened at DASHBOARD_NAME: at 127.0.0.1 the page is the local page. */
+const AT_A_WEB_ADDRESS = ["login"]
+/** Where a page is shot: `origin` (http://127.0.0.1:<port>/, the samples' server) and its route, at DASHBOARD_NAME for
+ *  the dashboard at a web address's pages. */
+export const pageAddress = (name, origin) =>
+  (AT_A_WEB_ADDRESS.includes(name) ? origin.replace("//127.0.0.1:", `//${DASHBOARD_NAME}:`) : origin) + "index.html" + ROUTES[name]
 /** The pages' two styles (src/lib/style.ts): files of Cake's shots have no ending, Minimal's end in -minimal / _minimal. */
 export const STYLES = ["cake", "minimal"]
 
@@ -121,7 +134,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
       const ok = sw <= cw; if (!ok) bad++
       console.log(`${name} ${shot} ${ok ? "no h-scroll" : `OVERFLOW ${sw}>${cw}`}`)
     }
-    for (const [name, route] of Object.entries(ROUTES)) if (!only.length || only.includes(name)) await take(name, (LIBRARY_PAGES.includes(name) ? libBase : base) + "index.html" + route)
+    for (const name of Object.keys(ROUTES)) if (!only.length || only.includes(name)) await take(name, pageAddress(name, LIBRARY_PAGES.includes(name) ? libBase : base))
     await ctx.close()
   }
   await browser.close(); srv.close(); lib.close()

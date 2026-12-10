@@ -25,7 +25,12 @@ TESTS = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [os.path.dirname(TESTS), TESTS]
 from verdict_cases import (AGENT_RUN, ANTIGRAVITY, CHATGPT_USER, CHROME_MAC, GOOGLEBOT, HEADLESS,  # noqa: E402
                            HUMAN_RUN, MANUS, behavior, evidence, hit, too_little)
+import cake_home  # noqa: E402
 from agentcake.detect import env_rules, verdict, verdict_text  # noqa: E402
+
+
+def setUpModule():
+    cake_home.scratch(unittest.addModuleCleanup)  # the lists in use are read from the data folder
 
 
 class UploadsUserAgentNotThePages(unittest.TestCase):

@@ -1,11 +1,12 @@
 """cake.js in a real browser: everything a visit does reaches /collect.
 
 Chromium, driven by tests/browser/drive.mjs, visits the test site's shop (tests/site) through the stand-in collector: Playwright's direct
-clicks and fills 3 times, a humanlike visitor (curved mouse paths, pauses, wheel, typing) 3 times, and 4 visits of 24
-pages each left 0.3–0.8 s after it opened (cake-plan.days item 2). Checked on what arrived: every page in order, every
-page's full snapshot, every click both raw and in the replay (except on elements the replay must not show), every
-page's server-half token, the v1 header on every batch, batches numbered without gaps, big batches gzipped, and no
-cookie on any upload.
+clicks and fills 3 times, a humanlike visitor (curved mouse paths, pauses, wheel, typing) 3 times, 4 visits of 24
+pages each left 0.3–0.8 s after it opened (cake-plan.days item 2), and one more such visit with the pages' CPU 10 times
+slower, as on a slow machine. Checked on what arrived: every page in order, every page's full snapshot, every click
+both raw and in the replay (except on elements the replay must not show), every page's server-half token, the v1
+header on every batch, batches numbered without gaps, big batches gzipped, no cookie on any upload, and each visit's
+one frames record.
 
 Skipped, saying what is missing, without node, playwright-core or Chromium (see harness.py).
 """
@@ -19,7 +20,8 @@ from . import collector, harness, uploads
 HEX_ID = re.compile(r"^[0-9a-f]{32}$")
 REASONS = {"start", "snapshot", "env", "probes", "timer", "size", "exit"}
 PER_PAGE = ("env", "auto", "cdp", "probes", "botd", "botscent", "tasks")
-PLAN = "direct:3,humanlike:3,bounce:4"
+PLAN = "direct:3,humanlike:3,bounce:4,bounce-slow:1"
+RUNS = sum(int(part.split(":")[1]) for part in PLAN.split(","))  # how many runs PLAN makes: one visit each
 
 
 class Capture(unittest.TestCase):
@@ -54,7 +56,7 @@ class Capture(unittest.TestCase):
             json.dump(summary, f, indent=2)
 
     def test_every_run_is_one_visit_with_its_pages_in_order(self):
-        self.assertEqual(len(self.logs), 10)
+        self.assertEqual(len(self.logs), RUNS)
         for name, log in self.logs.items():
             with self.subTest(run=name):
                 visit = self.runs[name]

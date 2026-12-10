@@ -5,19 +5,20 @@ judge on the same data.
 
 The session keeps the verdict it had (none at all: the pages show it as a Human on thin evidence) and the data its
 verdict did not see, so its replay is never freed for space (space.py). The maintenance round, the dashboard's
-catch-up and an opened page leave it alone until new data comes or another judge is installed, so it takes no turn
-from the sessions that can be judged: not the round's limit, not the sessions an older judge judged after an upgrade.
+catch-up and an opened page leave it alone until new data comes, another judge is installed or a Python that reads
+more codecs runs it, so it takes no turn from the sessions that can be judged: not the round's limit, not the sessions
+an older judge judged after an upgrade.
 """
 import http.client
 import json
 import os
 import sys
-import tempfile
 import unittest
 from unittest import mock
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, HERE)
+import cake_home  # noqa: E402
 from agentcake import collect, config, evidence, judging, space, store  # noqa: E402
 from agentcake.responses import Request  # noqa: E402
 
@@ -44,7 +45,7 @@ def batch(sid, seq, t):
 
 class FailedJudgement(unittest.TestCase):
     def setUp(self):
-        os.environ["CAKE_HOME"] = tempfile.mkdtemp(prefix="cake-test-")
+        cake_home.scratch(self.addCleanup)
         os.environ.pop("CAKE_PORT", None)
         config.save_user(site_key=KEY, disk_min_free_mb=0, stale_judge_batch_sessions=1)
         self.con = store.db()
@@ -102,6 +103,20 @@ class FailedJudgement(unittest.TestCase):
             judging.tick(T0 + S + quiet_ms + n * S)
         self.assertEqual(self.row(GOOD, "model_version"), (judging.model_version(),), "GOOD was reached")
         self.assertEqual(self.tried.count(BAD), 2, "BAD: once on its data, once by the new judge")
+
+    def test_a_python_that_reads_more_codecs_tries_it_again(self):
+        """The judge failed on a Python that could not read some of its records (lzma on one built without it; zstd an
+        AgentCake before 0.6.5 wrote, before Python 3.14), whose doctor says to run another: there the same judge tries
+        it again, once."""
+        quiet_ms = config.load_cfg()["judge_quiet_s"] * S
+        with mock.patch("agentcake.codecs.readable", return_value=("zlib",)):
+            self.post(BAD, 0, T0)
+        self.assertEqual(self.tried, [BAD])
+        self.failing = set()  # this Python reads them
+        for n in range(2):
+            judging.tick(T0 + quiet_ms + n * S)
+        self.assertEqual(self.tried, [BAD, BAD])
+        self.assertIsNotNone(self.row(BAD, "verdict_class")[0])
 
 
     def test_a_judgement_that_failed_on_imported_log_lines_keeps_the_replay(self):

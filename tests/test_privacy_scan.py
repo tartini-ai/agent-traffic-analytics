@@ -3,11 +3,12 @@
     python3 -I -m unittest discover -s tests -p test_privacy_scan.py -v      (from the AgentCake folder)
 
 A data folder made the way cake makes one (store.db(), streams, cake.log, a backup, an export) gets one planted thing
-of every kind, in a database cell, in replay chunks (zstd and zlib), in a dead chunk a reclaim has not removed, in
+of every kind, in a database cell, in replay chunks (lzma and zlib), in a dead chunk a reclaim has not removed, in
 log lines and in an exported JSON file: each is found, counted and located, and nothing printed holds what was
 planted. Clean data full of what looks almost like it (browser versions, millisecond times, CSS pseudo-elements,
 retina image names, cake's own listen addresses, the published address lists) is 0 found. Zeros where `agentcake
-delete` wiped a chunk are passed over; bytes that are not a chunk are reported, never passed as clean. Every value
+delete` wiped a chunk are passed over; bytes that are not a chunk, and a compressed cell this Python cannot read or
+that does not decompress, are reported, never passed as clean. Every value
 planted is made up: documentation addresses (RFC 5737, RFC 3849), example.com, random canaries and card numbers.
 """
 import contextlib
@@ -19,11 +20,12 @@ import shutil
 import sys
 import tempfile
 import unittest
+import zlib
 from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
-from agentcake import paths, store, streams  # noqa: E402
+from agentcake import codecs, paths, replay_chunks, store, streams  # noqa: E402
 from agentcake.storage_config import SETTINGS  # noqa: E402
 from tools import privacy_scan  # noqa: E402
 from tools.privacy import rules as rules_module  # noqa: E402
@@ -106,6 +108,17 @@ class CleanData(Folder):
         self.assertGreater(result["read"]["chunk lines"], 0)
         self.assertGreater(result["read"]["cells"], 0)
         self.assertEqual(self.main()[0], 0)
+
+    def test_the_dashboard_accounts_email_address_is_passed_over_and_said(self):
+        """The owner's own login name at a web address (dashboard_password.py), kept by design: left out, with why,
+        and only that column: an address anywhere else in the same row or folder is still found."""
+        self.con.execute("INSERT INTO dashboard_password(id, algorithm, n, r, p, salt, hash, set_ms, email) "
+                         "VALUES (1, 'scrypt', 2, 1, 1, 'ab', 'cd', 1, 'owner@example.com')")
+        result = self.scan()
+        self.assertEqual((result["found"], result["unreadable"]), (0, []), result)
+        self.assertIn("cake.db dashboard_password.email", {path for path, _ in result["skipped"]})
+        self.con.execute("UPDATE dashboard_password SET salt = 'someone@example.com'")
+        self.assertEqual(self.scan()["by_kind"]["email"], 1)
 
     def test_zeros_where_a_chunk_was_wiped_are_passed_over(self):
         sid = secrets.token_hex(16)
@@ -195,6 +208,57 @@ class PlantedData(Folder):
                 self.assertNotIn(value, out)
             self.assertNotIn(self.home, out, "the folder's own path is not printed")
         self.assertEqual(json.loads(self.main("--json")[1])["by_kind"]["ipv4"], 2)
+
+    def test_an_lzma_chunk_and_an_lzma_stylesheet_are_read_decompressed(self):
+        """What AgentCake writes since 0.6.5 (agentcake/codecs.py)."""
+        if codecs.LZMA is None:
+            self.skipTest("this Python has no lzma module to store the chunk and the stylesheet with")
+        chunked, styled = ("cake-canary-" + secrets.token_hex(8) for _ in range(2))
+        line = replay_chunks.encode_line(NOW, json.dumps({"type": 3, "data": {"text": chunked}}))
+        replay_chunks.write_chunk({"session": "s", "stream": "rrweb", "t0": NOW, "t1": NOW, "n": 1}, [line], "lzma", 0,
+                                  NOW)
+        css = (f".x::after{{content:'{styled}'}}" + ".grid{display:grid;gap:1rem}" * 20).encode()
+        self.con.execute("INSERT INTO styles(hash, body, codec, raw_bytes, created_ms) VALUES(?, ?, 'lzma', ?, ?)",
+                         ("f" * SETTINGS["css_hash_chars"], codecs.LZMA.compress(css, preset=0), len(css), NOW))
+        result = self.scan(canaries=[chunked, styled])
+        self.assertEqual(result["by_kind"]["canary"], 2)
+        where = " | ".join(sorted(result["where"]["canary"]))
+        self.assertRegex(where, r"^cake\.db styles\.body row \d+ \| replays/\S+\.bin chunk@\d+ line 1$")
+        self.assertEqual(result["unreadable"], [])
+
+    def test_a_compressed_stylesheet_that_cannot_be_read_is_unreadable_never_clean(self):
+        """A stylesheet stored with lzma, scanned with a Python built without lzma, and ones whose bytes no longer
+        decompress, lzma or zlib (stored so on a Python without lzma): none was looked into, so none may pass as clean
+        (nor zstd on a Python without it). The styles row names its codec, which a cut zlib stream's bytes do not."""
+        if codecs.LZMA is None:
+            self.skipTest("this Python has no lzma module to store the stylesheet with")
+        canary = "cake-canary-" + secrets.token_hex(8)
+        css = (f".x::after{{content:'{canary}'}}" + ".grid{display:grid;gap:1rem}" * 20).encode()
+        body, zipped = codecs.LZMA.compress(css, preset=0), zlib.compress(css)
+        for name, stored, codec, module in (("without lzma", body, "lzma", None),
+                                            ("cut short", body[:len(body) // 2], "lzma", codecs.LZMA),
+                                            ("zlib cut short", zipped[:len(zipped) // 2], "zlib", codecs.LZMA)):
+            with self.subTest(name):
+                self.con.execute("DELETE FROM styles")
+                self.con.execute("INSERT INTO styles(hash, body, codec, raw_bytes, created_ms) VALUES(?, ?, ?, ?, ?)",
+                                 ("e" * SETTINGS["css_hash_chars"], stored, codec, len(css), NOW))
+                self.con.commit()
+                with mock.patch.object(codecs, "LZMA", module):
+                    result = self.scan(canaries=[canary])
+                self.assertEqual(result["by_kind"].get("canary", 0), 0)
+                self.assertEqual(len([spot for spot, _ in result["unreadable"] if "styles.body" in spot]), 1)
+
+    def test_a_cell_that_cannot_be_read_is_not_counted_as_read(self):
+        if codecs.LZMA is None:
+            self.skipTest("this Python has no lzma module to store the stylesheet with")
+        css = (".grid{display:grid;gap:1rem}" * 20).encode()
+        self.con.execute("INSERT INTO styles(hash, body, codec, raw_bytes, created_ms) VALUES(?, ?, 'lzma', ?, ?)",
+                         ("d" * SETTINGS["css_hash_chars"], codecs.LZMA.compress(css, preset=0), len(css), NOW))
+        cells = self.scan()["read"]["cells"]
+        with mock.patch.object(codecs, "LZMA", None):
+            result = self.scan()
+        self.assertEqual(len([spot for spot, _ in result["unreadable"] if "styles.body" in spot]), 1)
+        self.assertEqual(result["read"]["cells"], cells - 1)
 
     def test_bytes_that_are_not_a_chunk_are_reported_not_passed(self):
         rel = self.con.execute("SELECT file FROM chunks LIMIT 1").fetchone()[0]

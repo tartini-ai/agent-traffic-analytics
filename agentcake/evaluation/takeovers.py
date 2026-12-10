@@ -6,9 +6,15 @@
     summary(rows, view, limit_s) -> {"sessions", "accuracy", "share_error", "handoff", ..., "mixed_found", "in_mixed"}
 
 Two views of the same session. model: the behaviour model's timeline, who did each action (the model's own numbers). verdict:
-what AgentCake shows, the four-layer class deciding it (verdict._segments): an Agent's or a Human's decided actions
-are all that actor's, a Mixed session keeps each action's own who, and only a Mixed session has hand-offs. The gate
-judges the verdict view; the model view is printed beside it.
+what AgentCake shows, the four-layer class deciding it (verdict_runs.segments): an Agent's or a Human's decided actions
+are all that actor's, a Human on thin evidence (Not sure) shows an agent's as nobody's (unsure), any other class keeps
+each action's own who, and only a Mixed session has hand-offs; a Script bot's are no one's, as an excluded session's
+(no visit: a page prerendered and never shown), so neither has a verdict view. The gate judges the verdict view; the
+model view is printed beside it. The verdict view scores the timeline's actions, which the answers label: the session
+page lists the same input by its own units (keys and typing on one field from the first key, a wheel with its scroll)
+and finds each one's actor by its time, so an action the page places before its run's segment shows as the class's
+or nobody's there (Codex's review of item 6, #2: not changed; scoring the page's units would redefine A3 and A4, and
+can move a session's numbers, though one of plain clicks scores the same).
 
 Accuracy counts the decided actions (A3); the share error is in percentage points by action (A4); a hand-off error is
 the distance from a true hand-off to the nearest predicted one in the same direction, None when there is none
@@ -23,9 +29,13 @@ from agentcake.evaluation import evidence as evidence_builder, scoring, splice
 from agentcake.evaluation.stats import median, tally
 
 VIEWS = ("model", "verdict")
-WHOLE_CLASSES = ("agent", "human")
+AGENT = "agent"
+WHOLE_CLASSES = (AGENT, "human")
 UNSURE = "unsure"
+NOT_SURE = "not_sure"  # a Human on thin evidence: an agent's actions are nobody's (verdict_runs.segments)
 MIXED = "mixed"  # Human + agent: the only class with hand-offs (verdict.py)
+BOT = "bot"  # a Script bot: the verdict gives its actions to no one (verdict.py: no segments)
+EXCLUDED = "excluded"  # no visit (verdict.py rule 0): nor an excluded session's
 
 
 def session_row(evidence, truth_at, true_handoffs, limit_s):
@@ -48,11 +58,16 @@ def session_row(evidence, truth_at, true_handoffs, limit_s):
         errors, extra = scoring.handoff_errors(predicted[view], true_handoffs)
         row[view] = {**scoring.action_scores(said, [who for _, who in kept]), "handoff_errors_s": errors,
                      "handoffs_extra": extra, "handoffs_found_within": scoring.share_within(errors, limit_s)}
+    if result["class"] in (BOT, EXCLUDED):
+        row["verdict"] = None
     return row
 
 
 def verdict_who(model_who, cls):
-    """An action's who as the verdict shows it: the whole class for Agent and Human, the model's own otherwise."""
+    """An action's who as the verdict shows it (verdict_runs.segments): the whole class for Agent and Human, nobody's
+    for an agent's action in a Not sure session, the model's own otherwise."""
+    if cls == NOT_SURE and model_who == AGENT:
+        return UNSURE
     return cls if (cls in WHOLE_CLASSES and model_who != UNSURE) else model_who
 
 

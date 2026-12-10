@@ -92,6 +92,14 @@ class WSGIMounting(unittest.TestCase):
         token = token_in(values_of(call_wsgi(middleware, wsgi_environ())[1], "server-timing")[0])
         self.assertEqual(read_token(token)[0], "ok")
 
+    def test_a_line_break_after_the_secret_in_the_environment_variable_is_not_part_of_it(self):
+        for ending in ("\n", "\r\n"):
+            with self.subTest(repr(ending)):
+                with mock.patch.dict(os.environ, {cake_edge.SETTINGS["options"]["secret_env"]: SECRET + ending}):
+                    middleware = mount_wsgi(secret=None)
+                token = token_in(values_of(call_wsgi(middleware, wsgi_environ())[1], "server-timing")[0])
+                self.assertEqual(read_token(token)[0], "ok", "cake reads it with the secret itself")
+
     def test_no_store_makes_html_private_and_unstored_and_leaves_every_other_type_alone(self):
         cached = [("Content-Type", HTML), ("Cache-Control", "public, max-age=600")]
         _, headers, _ = call_wsgi(mount_wsgi(wsgi_app_with(cached), no_store=True), wsgi_environ())

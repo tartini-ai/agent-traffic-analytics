@@ -4,7 +4,8 @@
 
 INSTALL.md is what a coding agent follows to install AgentCake, one command at a time: every code block holds one
 command, with no `&&`, `;`, `|`, `$` or `NAME=value`, because Claude Code's approval rules match a command by how it
-starts and cannot check a variable in advance. Its download URLs, file names and version are the ones
+starts and cannot check a variable in advance; the middleware's secret, in sh and in PowerShell (whose form
+test_windows_docs.py checks), is the one exception. Its download URLs, file names and version are the ones
 tools/release.py builds from agentcake/__init__.py. The READMEs' own checks (install sentence, pictures, badges, the
 Chinese translation) are in test_readme_docs.py. Every `agentcake` command the documents show is one the command line
 lists in `agentcake help`, with settings that exist, and INSTALL.md's own `agentcake` commands run in a scratch
@@ -42,6 +43,7 @@ README_ZH = os.path.join(ROOT, "docs", "locales", "zh-CN", "README.md")
 AGENTS_MD = os.path.join(ROOT, "AGENTS.md")
 CLAUDE_MD = os.path.join(ROOT, "CLAUDE.md")
 SHOWN_TO_AGENTS = (INSTALL_MD, README_MD, README_ZH, AGENTS_MD)
+DASHBOARD_PORT = "7879"  # dashboard_listen's port in SERVER.md and deploy/Caddyfile (option A)
 # Each README, the heading of its Install section, and whether its sentences are Chinese.
 READMES = ((README_MD, "Install", False), (README_ZH, "安装", True))
 
@@ -55,13 +57,20 @@ ASSIGNMENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
 STARTS_A_SERVER = {"start"}  # the one INSTALL.md command that leaves a process running; the help check covers it
 HELP_ITSELF = ("help",)  # `agentcake help` prints the command list, so the list does not name it (cli.main)
 VERSION = re.compile(r"(?<![\w.])\d+\.\d+\.\d+(?![\w.]*\d)")
+# The one sentence that may name another release: an upgrade from before the release that brought a feature, "a version
+# before 0.6.5, ... new in 0.6.5", with a release of CHANGELOG.md (test_install_shop_confirm.py names which). It is also
+# the only place where INSTALL.md says what is new: a first installation has nothing to compare it with.
+NEW_IN = re.compile(r"\ba version before (\d+\.\d+\.\d+), [^.]*?\bnew in \1\b")
+SAYS_NEW = re.compile(r"\bnew in \d+\.\d+\.\d+")
+CHANGELOG_MD = os.path.join(ROOT, "CHANGELOG.md")
 LINK = re.compile(r"\[[^\]]*\]\(([^)\s]+)\)")
 MARKDOWN_PICTURE = re.compile(r"!\[[^\]]*\]\(([^)\s]+)\)")  # LINK finds a picture's address too
 LINK_ADDRESS = re.compile(r"\]\((https?://[^)\s]+)\)")  # a Markdown link's or picture's address, between its brackets
 WRITTEN_URL = re.compile(r"https?://[^\s`<>\"]+")
 INLINE_COMMAND = re.compile(r"`(agentcake (?:--)?[a-z][^`]*)`")
 # A release file or folder: agentcake- and a version, or agentcake. and an extension (agentcake-web names a resource)
-RELEASE_NAME = re.compile(r"\bagentcake(?:-\d[\w.+-]*|\.[a-z][\w.]*)")
+# A release file's name, such as agentcake.pyz, but not the dashboard's example host name, agentcake.example.com.
+RELEASE_NAME = re.compile(r"\bagentcake(?:-\d[\w.+-]*|\.(?!example\.)[a-z][\w.]*)")
 
 
 def code_blocks(markdown):
@@ -182,6 +191,7 @@ class InstallDocuments(unittest.TestCase):
                                   for kind in ("pyz", "checksums"))
         cls.release_folder = project.sdist_base()
         cls.release_files = {cls.wheel, cls.pyz, cls.checksums, cls.release_folder + ".tar.gz"}
+        cls.scripts = set(project.table.get("scripts", {}))  # pyproject.toml's [project.scripts]
         cls.readme_name = readme_name(cls.readme)
 
     def repository(self):
@@ -198,7 +208,7 @@ class InstallDocuments(unittest.TestCase):
         for block in blocks:
             self.assertEqual(len(block), 1, f"one command per block: {block}")
             command = block[0]
-            if block in secret:
+            if block in secret or command.startswith("$secret"):  # its Windows form: test_windows_docs.py
                 continue
             for syntax in SHELL_SYNTAX:
                 self.assertNotIn(syntax, command, f"{command!r} chains, pipes, redirects or reads a variable")
@@ -232,8 +242,16 @@ class InstallDocuments(unittest.TestCase):
     def test_file_names_and_versions_in_install_md_are_this_releases(self):
         names = {name.rstrip(".") for name in RELEASE_NAME.findall(self.install)}
         self.assertTrue(names)
-        self.assertLessEqual(names, self.release_files | {self.release_folder})
-        self.assertEqual(set(VERSION.findall(self.install)), {self.version})
+        launchers = {f"{script}.exe" for script in self.scripts}  # what uv makes of each on Windows
+        self.assertLessEqual(names, self.release_files | {self.release_folder} | launchers)
+        flat = " ".join(self.install.split())
+        releases = set(re.findall(r"^## (\d+\.\d+\.\d+)\b", read(CHANGELOG_MD), re.M))
+        self.assertLessEqual(set(NEW_IN.findall(flat)), releases)
+        self.assertEqual(set(VERSION.findall(NEW_IN.sub("", flat))), {self.version})
+
+    def test_only_an_upgrade_from_an_older_release_hears_what_is_new(self):
+        """The check above lets a "new in" of the guide's own version through, as on the release branch."""
+        self.assertEqual(SAYS_NEW.findall(NEW_IN.sub("", " ".join(self.install.split()))), [])
 
     def test_the_release_is_downloaded_with_curl_and_then_checked(self):
         """The repository is public: INSTALL.md's step 5 downloads the release with curl, with no sign-in, and checks it
@@ -283,7 +301,8 @@ class InstallDocuments(unittest.TestCase):
             home = tempfile.mkdtemp(prefix="agentcake-install-md-")
             self.addCleanup(shutil.rmtree, home, True)
             env = dict(os.environ, CAKE_HOME=home, CAKE_PORT=str(free_port()))
-            done = subprocess.run(AGENTCAKE + words[1:], env=env, cwd=home, capture_output=True, text=True)
+            done = subprocess.run(AGENTCAKE + words[1:], env=env, cwd=home, capture_output=True, text=True,
+                                  encoding="utf-8")
             self.assertNotEqual(done.returncode, EXIT_USAGE, f"{block[0]}: {done.stdout}{done.stderr}")
             self.assertNotIn("Traceback", done.stderr, block[0])
 
@@ -311,7 +330,8 @@ class InstallDocuments(unittest.TestCase):
 
     def test_the_local_page_is_on_the_default_port(self):
         for path in SHOWN_TO_AGENTS:
-            ports = set(re.findall(r"127\.0\.0\.1:(\d+)", read(path)))
+            # The dashboard listener's port is not the local page's, wherever a document names it.
+            ports = set(re.findall(r"127\.0\.0\.1:(\d+)", read(path))) - {DASHBOARD_PORT}
             self.assertEqual(ports, {str(config.DEFAULTS["port"])}, path)
 
     # ---------------------------------------------------------------------------------------- what the agent says

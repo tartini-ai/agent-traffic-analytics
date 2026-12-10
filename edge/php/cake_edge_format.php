@@ -129,6 +129,7 @@ if (!\class_exists(EdgeFormat::class, false)) {
         /**
          * The first 16 hex characters of HMAC-SHA256(secret, "ip|<UTC day>|<prefix>"), or null for no address. AgentCake
          * computes the same from cake.js's own request and keeps only whether the two match: no side keeps the address.
+         * The secret is read as Edge reads it: without the spaces, tabs and line breaks around it (secret_trim_chars).
          */
         public static function networkKey($secret, ?string $ip, $nowMs): ?string
         {
@@ -138,7 +139,7 @@ if (!\class_exists(EdgeFormat::class, false)) {
             }
             $fixed = self::settings()['fixed'];
             $day = (new \DateTime('@' . sprintf('%.0f', floor($nowMs / self::MS_PER_S))))->format('Y-m-d');
-            return substr(hash_hmac('sha256', "{$fixed['network_key_label']}|$day|$prefix", (string) $secret), 0, $fixed['network_key_hex_chars']);
+            return substr(hash_hmac('sha256', "{$fixed['network_key_label']}|$day|$prefix", trim((string) $secret, $fixed['secret_trim_chars'])), 0, $fixed['network_key_hex_chars']);
         }
 
         public static function lower(string $text): string

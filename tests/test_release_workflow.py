@@ -10,7 +10,7 @@ import os
 import re
 import unittest
 
-from release_trees import ROOT, settings
+from release_trees import ROOT, settings  # reads release.json: this module runs on Windows too (only text is read)
 
 WORKFLOW = os.path.join(ROOT, ".github", "workflows", "release.yml")
 BUILD = 'python3 -I tools/release.py build --tag "$GITHUB_REF_NAME"'

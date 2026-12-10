@@ -12,12 +12,15 @@ Content-Length (which http.client hands over as if whole) and a chunked body cut
 OSError) fail both downloads, after their retries, with their own BuildError.
 """
 import http.server
+import io
 import os
 import socket
 import sys
 import tempfile
 import threading
+import types
 import unittest
+import urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
@@ -80,6 +83,14 @@ class SameHostOnly(unittest.TestCase):
         with self.assertRaises(downloads.RedirectElsewhere):
             downloads.urlopen(self.stand_in.base + "/elsewhere", timeout=5)
         self.assertEqual(self.stand_in.asked, [(LOOPBACK, "/elsewhere")])
+
+    def test_a_redirect_from_https_to_http_is_refused_even_on_the_same_host(self):
+        # anyone on the way could change what a plain HTTP answer holds, such as a signer's keys (fourth Codex review)
+        handler, request = downloads._SameHostRedirects(), urllib.request.Request("https://lists.example/keys")
+        with self.assertRaisesRegex(downloads.RedirectElsewhere, "without HTTPS"):
+            handler.redirect_request(request, io.BytesIO(), 302, "Found", {}, "http://lists.example/keys")
+        followed = handler.redirect_request(request, io.BytesIO(), 302, "Found", {}, "https://lists.example/moved")
+        self.assertEqual(followed.full_url, "https://lists.example/moved")
 
     def test_the_lists_download_fails_on_a_redirect_elsewhere(self):
         fetch = lists_build.http_fetch({"user_agent": "test", "timeout_s": 5, "retries": 0, "max_bytes": 1000})
@@ -152,6 +163,24 @@ class BodyCutShort(unittest.TestCase):
             with self.subTest(path=path), tempfile.TemporaryDirectory() as folder, \
                     self.assertRaises(geoip_build.BuildError):
                 fetch(self.stand_in.base + path, os.path.join(folder, "download"))
+
+
+class Announced(unittest.TestCase):
+    """check_whole reads the Content-Length a download server announced as digits.py reads a number someone else
+    wrote: thousands of digits, or digits int() refuses, used to raise ValueError."""
+
+    def answer(self, length):
+        return types.SimpleNamespace(headers={"Content-Length": length}, url="https://download.example/file")
+
+    def test_more_announced_than_came_is_cut_short_however_long_the_number(self):
+        for length in ("11", "9" * 5000):
+            with self.subTest(length=length[:12]), self.assertRaises(downloads.CutShort):
+                downloads.check_whole(self.answer(length), 10)
+
+    def test_what_came_whole_or_a_length_that_is_no_number_passes(self):
+        for length in ("10", "0" * 5000 + "10", "", "\u00b2", "1_0"):
+            with self.subTest(length=length[:12]):
+                downloads.check_whole(self.answer(length), 10)
 
 
 if __name__ == "__main__":

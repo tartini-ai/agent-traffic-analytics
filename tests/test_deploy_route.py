@@ -92,7 +92,18 @@ class Compose(unittest.TestCase):
         self.assertEqual(unit_file()["Service"].get("OOMPolicy"), "continue")
 
     def test_caddy_cannot_change_its_caddyfile(self):
-        self.assertIn(f"./{os.path.relpath(CADDYFILE, ROOT)}:/etc/caddy/Caddyfile:ro", self.services["caddy"]["volumes"])
+        caddyfile = os.path.relpath(CADDYFILE, ROOT).replace(os.sep, "/")  # as the compose file writes it
+        self.assertIn(f"./{caddyfile}:/etc/caddy/Caddyfile:ro", self.services["caddy"]["volumes"])
+
+    def test_each_services_log_is_capped_on_disk(self):
+        """Docker's json-file driver keeps a container's log in one file with no limit (max-size -1, max-file 1,
+        docs.docker.com/engine/logging/drivers/json-file): requests that each write a line, sent without end, could
+        fill the disk. Each service's log is rolled at 10 MB and three files are kept, the values of Docker's own
+        examples there."""
+        for name, service in self.services.items():
+            with self.subTest(service=name):
+                self.assertEqual(service.get("logging"), {"driver": "json-file",
+                                                          "options": {"max-size": "10m", "max-file": "3"}})
 
     def test_the_project_has_one_name_whichever_folder_compose_runs_from(self):
         """Compose names a project after its folder unless told. A later release folder would then be another
@@ -117,6 +128,18 @@ class Caddyfile(unittest.TestCase):
 
     def header_up(self):
         return [d.tokens[1:] for d in directives(self.proxy()[1].block, "header_up")]
+
+    def test_a_client_too_slow_to_send_its_request_is_cut_off_at_caddy(self):
+        """A request's headers are due within read_header and its body within read_body, and a kept-alive connection
+        waits idle for the next request at most that long (Caddy's documentation: the servers option timeouts): over
+        HTTP/1.1 and HTTP/2, a client that sends a byte now and then holds no connection to Caddy. Over HTTP/3, which
+        is not Go's own server, these are not counted on; AgentCake drops such a client itself
+        (test_server_slow_clients.py). A cake.js upload is at most batch.max_bytes (data/cakejs.json): read_body's
+        minute allows it under 1 KB a second."""
+        (servers,) = directives(self.globals.block, "servers")
+        (timeouts,) = directives(servers.block, "timeouts")
+        self.assertEqual({d.tokens[0]: d.tokens[1:] for d in timeouts.block},
+                         {"read_header": ("1m",), "read_body": ("1m",), "idle": ("5m",)})
 
     def test_the_page_script_and_collect_go_to_the_public_listener_the_home_page_sets(self):
         proxied, proxy = self.proxy()
@@ -144,7 +167,7 @@ class Caddyfile(unittest.TestCase):
         (sed,) = [line for line in install_commands() if line.startswith("sed ")]
         old, new = SED.search(sed).groups()
         self.assertEqual(self.site.tokens, (old.replace("\\.", "."),), "a regular expression: its dots escaped")
-        self.assertIn(os.path.relpath(CADDYFILE, ROOT), sed)
+        self.assertIn(os.path.relpath(CADDYFILE, ROOT).replace(os.sep, "/"), sed)
         self.assertEqual(new, self.settings["public_url"].split("://")[1], "the public_url host the settings give")
 
     def test_no_access_log_keeps_the_visitors_addresses(self):
@@ -191,8 +214,8 @@ class RealCaddy(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.adapted = subprocess.run([caddy(), "adapt", "--config", CADDYFILE, "--adapter", "caddyfile"],
-                                     capture_output=True, text=True, timeout=CADDY_TIMEOUT_S)
-        cls.formatted = subprocess.run([caddy(), "fmt", CADDYFILE], capture_output=True, text=True,
+                                     capture_output=True, text=True, encoding="utf-8", timeout=CADDY_TIMEOUT_S)
+        cls.formatted = subprocess.run([caddy(), "fmt", CADDYFILE], capture_output=True, text=True, encoding="utf-8",
                                        timeout=CADDY_TIMEOUT_S)
         cls.folder = tempfile.mkdtemp(prefix="agentcake-caddy-")
         cls.addClassCleanup(shutil.rmtree, cls.folder, True)

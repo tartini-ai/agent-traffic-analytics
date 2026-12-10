@@ -23,7 +23,7 @@ class FourLayersVerdict(unittest.TestCase):
                ("newNotSure", "not_sure"), ("newTooLittle", "too_little_data"))
 
     def setUp(self):
-        self.cake, self.home = fresh_cake()
+        self.cake, self.home = fresh_cake(self.addCleanup)
         self.now = int(time.time() * 1000)
         self.con = self.cake.db()
         self.addCleanup(self.con.close)

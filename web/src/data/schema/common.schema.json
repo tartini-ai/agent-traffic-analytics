@@ -72,8 +72,17 @@
         "segments": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/Segment" } },
         "demo_shop": { "description": "Set only on a session an earlier AgentCake's demo shop recorded, not the website.", "const": true },
         "tabs": { "description": "Set only on a session of more than one tab session: each tab session in the order it opened (a tab recorded in two parts is two, with one tab number).", "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/TabTrack" } },
-        "agents": { "description": "Set only when its tabs name more than one agent, named ones first.", "type": "array", "minItems": 2, "items": { "$ref": "#/$defs/AgentName" } }
+        "agents": { "description": "Set only when its tabs name more than one agent, named ones first.", "type": "array", "minItems": 2, "items": { "$ref": "#/$defs/AgentName" } },
+        "intent": { "$ref": "#/$defs/IntentName" }
       }
+    },
+    "IntentKey": { "description": "A session's likely intent (agentcake/data/intent.json intents, in the order their first rules are tried).", "enum": ["shopping", "quick_visit", "collecting", "comparing", "login", "browsing"] },
+    "IntentName": {
+      "description": "A session's kept likely intent and what the pages call it; null while it is not computed yet.",
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "required": ["key", "label"],
+      "properties": { "key": { "$ref": "#/$defs/IntentKey" }, "label": { "$ref": "#/$defs/Text" } }
     },
     "TabTrack": {
       "type": "object",

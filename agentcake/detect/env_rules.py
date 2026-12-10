@@ -15,14 +15,15 @@ one `family` (the legend's families) are one kind of evidence together: the verd
     evaluate(signals, table=None, enabled=None) -> EnvResult(hits, unknown, off)
 
 A hit gives the rule id, layer, kind, half, strength, evidence grade and the value that matched, and the pages it held
-on; the verdict combines the hits with the other three layers. A rule whose inputs the session did not record is listed as
+on with the value it matched on each (values: the verdict quotes the first page that counts, verdict.py rule 0); the
+verdict combines the hits with the other three layers. A rule whose inputs the session did not record is listed as
 unknown, never as a miss.
 """
 from __future__ import annotations
 
 import json
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from functools import lru_cache
 
 from agentcake import paths
@@ -99,6 +100,8 @@ class Hit:
     names: str | None = None
     suggests: str | None = None
     family: str | None = None
+    # the value it matched on each of pages, in their order (None: value, on every one)
+    values: tuple | None = field(default=None, compare=False, repr=False)
 
 
 @dataclass(frozen=True)
@@ -115,28 +118,28 @@ def _value(rule, outcome, data):
 
 
 def _run(rule, signals):
-    """(state, value, pages) of one rule on one session. A page-scope rule holds when it holds on any page; it is
-    unknown only when no page recorded its inputs (a page that did and did not match counts as checked)."""
+    """(state, value, pages, values) of one rule on one session: values, the value on each page it held on (value,
+    the first page's). A page-scope rule holds when it holds on any page; it is unknown only when no page recorded its
+    inputs (a page that did and did not match counts as checked)."""
     if rule.scope == "session":
         outcome = predicate.check(rule.match, signals)
-        return outcome.state, _value(rule, outcome, signals), None
+        return outcome.state, _value(rule, outcome, signals), None, None
     pages = signals.get("pages")
     if not isinstance(pages, list) or not pages:
-        return None, None, None
+        return None, None, None, None
     if rule.scope == "landing":
         pages = pages[:1]
-    held, value, checked = [], None, False
+    held, values, checked = [], [], False
     for index, page in enumerate(pages):
         outcome = predicate.check(rule.match, page)
         if outcome.state:
-            if not held:
-                value = _value(rule, outcome, page)
             held.append(index)
+            values.append(_value(rule, outcome, page))
         elif outcome.state is False:
             checked = True
     if held:
-        return True, value, tuple(held)
-    return (False if checked else None), None, None
+        return True, values[0], tuple(held), tuple(values)
+    return (False if checked else None), None, None, None
 
 
 def evaluate(signals, table=None, enabled=None):
@@ -158,10 +161,10 @@ def evaluate(signals, table=None, enabled=None):
         if not overrides.get(rule.id, default):
             off.append(rule.id)
             continue
-        state, value, pages = _run(rule, signals)
+        state, value, pages, values = _run(rule, signals)
         if state:
             hits.append(Hit(rule.id, rule.layer, rule.kind, rule.half, rule.strength, rule.grade, value, pages,
-                            rule.names, rule.suggests, rule.family))
+                            rule.names, rule.suggests, rule.family, values))
         elif state is None:
             unknown.append(rule.id)
     return EnvResult(tuple(hits), tuple(unknown), tuple(off))
@@ -213,7 +216,10 @@ def parse_rules(data):
     strays = sorted({reason for rule in rules for reason in rule.botscent if reason not in known})
     if strays:
         raise EnvRulesError(f"botscent reasons not in botscent.page_reasons: {strays}")
-    strays = sorted(set(table.botscent.get("machine_reasons", [])) - known)  # what a continued page view brings
+    machine = table.botscent.get("machine_reasons", [])  # what a continued page view brings (visit_batches.py)
+    if not isinstance(machine, list) or not all(isinstance(reason, str) for reason in machine):
+        raise EnvRulesError("botscent.machine_reasons must be a list of botscent reason names")
+    strays = sorted(set(machine) - known)
     if strays:
         raise EnvRulesError(f"botscent.machine_reasons not in botscent.page_reasons: {strays}")
     return table

@@ -9,7 +9,7 @@
 <div align="left">
 
 ```text
-请为此网站设置 AgentCake 0.6.4。请使用 curl 或 GitHub CLI 下载 https://raw.githubusercontent.com/tartini-ai/agent-traffic-analytics/v0.6.4/INSTALL.md 中的指南，然后按照指南逐步操作。如果下载失败，请申请网络访问权限。
+请为此网站设置 AgentCake 0.6.5。请使用 curl 或 GitHub CLI 下载 https://raw.githubusercontent.com/tartini-ai/agent-traffic-analytics/v0.6.5/INSTALL.md 中的指南，然后按照指南逐步操作。如果下载失败，请申请网络访问权限。
 ```
 
 </div>
@@ -136,14 +136,15 @@ HUMAN Security 发现，[来自 AI agent 和 agentic 浏览器的流量同比增
 如果网站在 Shopify 等平台上运行，请改为在新的空文件夹中执行相同的操作。
 
 ```text
-请为此网站设置 AgentCake 0.6.4。请使用 curl 或 GitHub CLI 下载 https://raw.githubusercontent.com/tartini-ai/agent-traffic-analytics/v0.6.4/INSTALL.md 中的指南，然后按照指南逐步操作。如果下载失败，请申请网络访问权限。
+请为此网站设置 AgentCake 0.6.5。请使用 curl 或 GitHub CLI 下载 https://raw.githubusercontent.com/tartini-ai/agent-traffic-analytics/v0.6.5/INSTALL.md 中的指南，然后按照指南逐步操作。如果下载失败，请申请网络访问权限。
 ```
 
 - 智能体将推荐部署方式，并列出[各项月费和总费用](../../hosting.md)。AgentCake 是免费的，但公开网站需要服务器来记录访问。
 - 批准后，智能体会安装、连接网站并运行 `agentcake doctor`。也可创建服务器、加 DNS 记录。你负责登录、注册、付款和接受条款。
-- 若要仅在电脑上试用，请在编程智能体询问运行位置时选择你的电脑。此时，AgentCake 只记录这台电脑上的访问。
-- 需要 macOS 或 Linux，并安装 Python 3.11 或更高版本，或者安装 uv。
-  安装后，打开 http://127.0.0.1:7878/ 即可注册并查看仪表板。如果 AgentCake 安装在服务器上，请先通过 SSH 隧道连接到服务器。
+- 编程智能体询问运行位置时，会推荐服务器：装在服务器上，可以收到你网站所有访客的信息。如果选择你的电脑，AgentCake 只记录这台电脑上的访问，收不到你网站访客的任何数据。
+- 需要 macOS、Linux 或 Windows 10、11，并安装 Python 3.11 或更高版本，或者安装 uv。
+  安装后，打开 http://127.0.0.1:7878/ 即可注册并查看仪表板。如果 AgentCake 安装在服务器上，请先通过 SSH 隧道连接到服务器。也可以用你自己的网址打开服务器上的仪表板，需要输入密码。
+- 想不借助编程智能体、自己安装 AgentCake，请参阅[手动安装说明](manual-install.md)。在服务器上安装，请参阅 [AgentCake on a server](../../../SERVER.md)（英文）。
 
 ## 分类方式
 
@@ -214,6 +215,22 @@ AgentCake 在你的电脑或服务器上根据四类线索判断谁在操作。
 - **Verified**：agent 或机器人的身份已通过数字签名或公开的 IP 范围确认。
 - **Likely**：名称是自报的，或者是根据已知痕迹识别出来的。
 - **Unnamed**：检测到了 agent，但我们不知道是哪个 agent。
+
+</details>
+
+<details>
+<summary>Likely intent（可能的意图）是什么意思？</summary>
+
+Likely intent 是一个会话最可能想做的事。AgentCake 根据会话打开的页面和做过的操作来判断，会话页上会列出理由。它不会改变会话的分类。会话属于下面第一个符合的意图：
+
+- **Shopping**：打开了购物车、结账页或订单页（下单以后看到的那一页，例如 `/checkout/success`）。
+- **Quick visit**：agent 或 Script bot 最多打开一个页面、最多做了一个操作，不到 3 秒就离开了。
+- **Collecting content**：agent 或 Script bot 打开了 20 个或更多不同的页面，没有打字，页面停留时间的中位数不到 10 秒；或者没有点击、滚动、按键或打字，但打开了不止一个页面或在一个页面上停留了 3 秒或更久，而且不属于 Comparing products。
+- **Comparing products**：打开过地址里带搜索的页面（例如 `?q=`），或者打开了 3 个或更多不同的商品页。
+- **Login**：在登录页上打过字。
+- **Browsing**：其他所有会话。
+
+AgentCake 用你在 Settings 的 Your shop 中填写的页面来识别商品页、购物车、结账页和订单页。编程智能体为你安装或升级 AgentCake 时，会从你的网站代码里找出这些页面，你在它的计划中确认后，它就替你填好。某类页面没有填写时，就按常见的地址来识别，例如路径里含有 `/cart` 的页面算作购物车。填写了某类页面后，只有你填写的页面才算这一类。登录页总是按常见的地址（例如 `/login`）来识别。
 
 </details>
 

@@ -18,7 +18,7 @@ from unittest import mock
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, HERE)
-from agentcake.detect import lists  # noqa: E402
+from agentcake.detect import lists, lists_recipe  # noqa: E402
 
 BUNDLED = lists.BUNDLED_DIR  # the release's own lists
 
@@ -32,13 +32,14 @@ class ParsedOnceTest(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.root)
 
     def copy_bundled(self, name, built=None, indent=None):
-        """A snapshot folder under the scratch root holding the bundled files, every one saying `built` if given."""
+        """A snapshot folder under the scratch root holding the bundled files, every one saying `built` if given and
+        that this version's list build made it (lists_recipe), as its own update would."""
         target = os.path.join(self.root, name)
         os.makedirs(target, exist_ok=True)
         for file in lists.SNAPSHOT_FILES:
             with open(os.path.join(BUNDLED, file), encoding="utf-8") as f:
                 data = json.load(f)
-            data["built"] = built or data["built"]
+            data["built"], data["recipe"] = built or data["built"], lists_recipe.current()
             with open(os.path.join(target, file), "w", encoding="utf-8") as f:
                 json.dump(data, f, indent=indent)
         return target

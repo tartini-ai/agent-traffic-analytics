@@ -8,11 +8,11 @@ and uploads from another site. /healthz is the load balancer's: "ok".
 import json
 import os
 import sys
-import tempfile
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from api_client import Client, contract_problems  # noqa: E402
+import cake_home  # noqa: E402
 from agentcake import __version__, config, paths, routes, store, updates  # noqa: E402
 from agentcake.datafiles import load  # noqa: E402
 from agentcake.detect import lists_build  # noqa: E402
@@ -24,7 +24,7 @@ T0 = 1_794_500_000_000
 
 class Health(unittest.TestCase):
     def setUp(self):
-        os.environ["CAKE_HOME"] = tempfile.mkdtemp(prefix="cake-test-")
+        cake_home.scratch(self.addCleanup)
         os.environ.pop("CAKE_PORT", None)
         config.save_user(site_key="ck_health", disk_min_free_mb=0)
 

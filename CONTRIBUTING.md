@@ -39,22 +39,27 @@ Then open http://127.0.0.1:7878/. [`AGENTS.md`](AGENTS.md) says the same for a c
 - [`eval/`](eval/): how README's accuracy figures are measured.
 - [`tests/`](tests/): the tests, one `test_<module>.py` per module, with their fixtures and the browser tests.
 - [`tools/`](tools/): the checks below, the release build and the scripts that build the bundled lists.
-- [`.github/`](.github/): the issue forms, the pull request template and the release and PyPI workflows.
+- [`.github/`](.github/): the issue forms, the pull request template, the release and PyPI workflows, and the tests
+  workflow, which runs the tests and checks below on Linux, macOS and Windows when the maintainers push a test branch.
 
 ## Tests and checks
 
 A pull request passes the same tests and checks as a release. From the repository's root:
 
 ```sh
-python3 -I -m unittest discover -s tests -v
+CAKE_HOME="$(mktemp -d)" python3 -I -X warn_default_encoding -W default -W error::EncodingWarning -m unittest discover -s tests -v
 python3 tools/check_hardcode.py
 python3 tools/check_imports.py
 python3 tools/check_imports.py tools
 python3 tools/check_size.py
 ```
 
-Each check reports 0. The browser tests run when `web/node_modules/playwright-core` is there (or `CAKE_PLAYWRIGHT`
-names another copy), and say why they are skipped otherwise. For a change to the local pages, also run, in `web/`:
+Each check reports 0. With `-X warn_default_encoding -W error::EncodingWarning`, a test fails when code reads or writes
+text without naming its encoding. On Windows such text uses the system's code page, not UTF-8. `-W default` keeps the
+other warnings shown, as unittest shows them without a `-W` option. `CAKE_HOME` points the tests at an empty scratch
+folder. The tests fail when it is not set or points at `~/.cake`, so they never read or change your own AgentCake
+data. The browser tests run when `web/node_modules/playwright-core` is there (or `CAKE_PLAYWRIGHT` names another
+copy), and say why they are skipped otherwise. For a change to the local pages, also run, in `web/`:
 
 ```sh
 npm ci

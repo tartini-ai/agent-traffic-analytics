@@ -10,7 +10,8 @@ another folder (as a wheel's site-packages, or the folder agentcake.pyz unpacks 
 database part is skipped and nothing is downloaded.
 
 Checks: the due parts run in another process, which records the run itself, at the lowest CPU priority while serve
-keeps its own; a child that is killed or exits with
+keeps its own (on Windows, which has no nice value, it starts at the lowest priority class, with no window, and never
+asks for a nice value); it is this Python in UTF-8 mode; a child that is killed or exits with
 another status is a failed run of the parts that were due, recorded like any failure, and the check returns (serve
 goes on); the setting switched off while the child downloads stops it before its next part; a child and
 `agentcake lists update` never run at once, whichever came first; the child writes where serve writes (cake.log);
@@ -26,19 +27,26 @@ import tempfile
 import threading
 import time
 import unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
 sys.path.insert(0, HERE)
 from test_updates import BUNDLED_BUILT, EVERY, SERVER, ScratchHome  # noqa: E402
 from update_child import EXIT_STATUS, POLL_S, SAID  # noqa: E402
-from agentcake import geoip, paths, updates  # noqa: E402
+from agentcake import geoip, paths, processes, updates  # noqa: E402
 
 ROOT = os.path.dirname(HERE)
 CHILD = os.path.join(HERE, "update_child.py")
 NOW = BUNDLED_BUILT + EVERY  # the lists are due; on a server without a city database, it is due too
 WAIT_S = 60  # how long a test waits for the stand-in to reach its first download
 LOWEST_PRIORITY = 19  # the highest nice value Linux allows, so the lowest CPU priority (setpriority(2))
+NO_NICE = ("Windows has no nice value: the child starts at the lowest priority class (Options here, and "
+           "test_processes_start.py's OnWindows on Windows itself)")
+NO_SESSIONS = ("Windows has no sessions, nor process groups of this kind: the child starts in a group of its own "
+               "(Options)")
+NO_SIGNALS = ("Windows has no signals: a process ended there (taskkill /F) exits with a status, as in "
+              "test_a_child_that_exits_with_another_status_is_a_failed_run")
 CONVERSION = ("agentcake.detect.lists_build", "agentcake.geoip_build", "agentcake.detect.lists_ranges",
               "agentcake.detect.lists_names", "agentcake.detect.lists_keys", "agentcake.downloads")
 
@@ -77,6 +85,7 @@ class InAnotherProcess(Child):
                          (updates.AUTO, True, {updates.LISTS: updates.UPDATED, updates.PLACES: updates.UPDATED}))
         self.assertIsNotNone(geoip.database())
 
+    @unittest.skipUnless(hasattr(os, "getpriority"), NO_NICE)
     def test_the_update_runs_at_the_lowest_cpu_priority_and_serve_keeps_its_own(self):
         """On a server with one CPU, converting the city database takes the whole CPU for minutes: at serve's
         priority, collect, the local page and the container's health check waited for it."""
@@ -85,6 +94,7 @@ class InAnotherProcess(Child):
         self.assertEqual(int(self.noted("nice")), LOWEST_PRIORITY)
         self.assertEqual(os.getpriority(os.PRIO_PROCESS, 0), serves)
 
+    @unittest.skipUnless(hasattr(os, "getsid"), NO_SESSIONS)
     def test_the_update_stays_in_serves_session_in_a_process_group_of_its_own(self):
         """Its own process group keeps a Ctrl-C meant for serve in a terminal from cutting it short. A session of its
         own would make its nice value count for nothing against serve on Linux: a new session is a new autogroup, and
@@ -113,7 +123,44 @@ class InAnotherProcess(Child):
             self.assertEqual(log.read().decode().count(SAID), 2)
 
 
+class Options(ScratchHome):
+    """How serve's check starts the child on each system (processes.child_options says why)."""
+
+    def started_with(self, windows):
+        with mock.patch.object(paths, "windows", return_value=windows), \
+                mock.patch("subprocess.run", return_value=mock.Mock(returncode=0)) as started:
+            self.assertIsNone(updates.check(self.cfg(**SERVER), NOW, command=lambda parts: ["child", *parts]))
+        (command,), options = started.call_args
+        return command, options
+
+    def test_elsewhere_in_a_process_group_of_its_own(self):
+        self.assertEqual(self.started_with(windows=False), (["child", updates.LISTS, updates.PLACES],
+                                                            {"process_group": 0}))
+
+    def test_on_windows_at_the_lowest_priority_class_in_a_group_of_its_own_with_no_window(self):
+        _, options = self.started_with(windows=True)
+        self.assertEqual(options, {"creationflags": processes.IDLE_PRIORITY_CLASS
+                                   | processes.CREATE_NEW_PROCESS_GROUP | processes.CREATE_NO_WINDOW,
+                                   "stdin": subprocess.DEVNULL})
+
+    def test_the_child_is_this_python_isolated_and_in_utf8_mode(self):
+        """Its output goes to cake.log, which Windows writes in the locale's code page outside UTF-8 mode."""
+        self.assertEqual(updates.child_command([updates.LISTS])[:5], [sys.executable, "-I", "-X", "utf8", "-c"])
+
+    def test_where_the_system_has_no_nice_value_the_child_asks_for_none(self):
+        """Windows has neither os.getpriority nor os.setpriority; elsewhere the test takes them away meanwhile."""
+        saved = {name: getattr(os, name) for name in ("getpriority", "setpriority") if hasattr(os, name)}
+        for name in saved:
+            delattr(os, name)
+        try:
+            updates._yield_cpu()
+        finally:
+            for name, call in saved.items():
+                setattr(os, name, call)
+
+
 class Faults(Child):
+    @unittest.skipIf(os.name == "nt", NO_SIGNALS)
     def test_a_killed_child_is_a_failed_run_of_the_due_parts_and_the_check_returns(self):
         record = updates.check(self.c, NOW, command=self.stand_in("kill"))
         self.assertEqual((record["how"], record["ok"], record["parts"]),
@@ -164,7 +211,7 @@ class ServeLoadsNoConversion(Child):
                   "print(json.dumps(sorted(set(json.loads(sys.argv[4])) & set(sys.modules))))")
         command = [sys.executable, "-I", CHILD, "ok", NOW.isoformat(), self.notes]
         done = subprocess.run([sys.executable, "-I", "-c", script, ROOT, NOW.isoformat(), json.dumps(command),
-                               json.dumps(CONVERSION)], capture_output=True, text=True, check=True)
+                               json.dumps(CONVERSION)], capture_output=True, text=True, encoding="utf-8", check=True)
         self.assertEqual(json.loads(done.stdout), [])
         self.assertTrue(updates.status()["last"]["ok"], "the child did update")
 
@@ -181,7 +228,7 @@ class RealChild(ScratchHome):
     def test_from_this_checkout_the_child_runs_this_agentcake(self):
         with tempfile.TemporaryDirectory() as elsewhere:  # no agentcake in the folder it starts in
             self.assert_ran(subprocess.run(updates.child_command([updates.PLACES]), cwd=elsewhere,
-                                           capture_output=True, text=True))
+                                           capture_output=True, text=True, encoding="utf-8"))
 
     def test_from_a_copy_elsewhere_the_child_runs_that_copy(self):
         """An installed wheel's site-packages, or the folder agentcake.pyz unpacks itself into: the child imports the
@@ -198,7 +245,8 @@ class RealChild(ScratchHome):
             script = ("import subprocess, sys; sys.path.insert(0, sys.argv[1]); from agentcake import updates; "
                       "assert updates.__file__.startswith(sys.argv[1]); "
                       "sys.exit(subprocess.run(updates.child_command([updates.PLACES])).returncode)")
-            done = subprocess.run([sys.executable, "-I", "-c", script, site], cwd=site, capture_output=True, text=True)
+            done = subprocess.run([sys.executable, "-I", "-c", script, site], cwd=site, capture_output=True, text=True,
+                                  encoding="utf-8")
             self.assertEqual(done.returncode, 0, done.stderr)
             with open(os.path.join(self.home, "updates-from-the-copy.json"), encoding="utf-8") as f:
                 self.assertEqual(json.load(f)["last"]["parts"], {updates.PLACES: updates.SKIPPED})

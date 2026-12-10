@@ -22,6 +22,7 @@ sys.path.insert(0, os.path.join(ROOT, "tests"))
 import synthetic_sessions  # noqa: E402  (made up by rule: no recording)
 from verdict_cases import CHROME_LINUX, IPHONE  # noqa: E402
 from test_collect_replay import GZIP_FROM  # noqa: E402
+import cake_home  # noqa: E402
 from agentcake import collect, config, judging, store  # noqa: E402
 from agentcake.detect import model, verdict  # noqa: E402
 from agentcake.responses import Request  # noqa: E402
@@ -59,7 +60,7 @@ def clicks(n, start_ms):
 
 class JudgingCase(unittest.TestCase):
     def setUp(self):
-        os.environ["CAKE_HOME"] = tempfile.mkdtemp(prefix="cake-test-")
+        cake_home.scratch(self.addCleanup)
         os.environ.pop("CAKE_PORT", None)
         config.save_user(site_key=KEY, disk_min_free_mb=0)
         self.con = store.db()
@@ -315,11 +316,15 @@ class ModelVersion(JudgingCase):
 JUDGE_SUPPORT = {
     "activity": "the first and last recorded action a session's length is made of, written beside the verdict",
     "addresses": "an address read without failing; the path it gives goes into the signals unchanged",
+    "codecs": "the codecs this Python reads, kept with a judgement that failed (judge_here()); no verdict reads them",
     "config": "the owner's settings: changing one makes no new judge",
     "datafiles": "the loader of the data files, which the fingerprint holds themselves (data/)",
     "downloads": "the lists' downloads for `agentcake lists update` (detect/lists_build.py); judging downloads nothing",
     "edge_token": "a log line's request path, read as the middleware reads it, for log import; judging reads none",
+    "files": "the lists' folders, moved and removed for `agentcake lists update` (detect/lists_build.py); judging "
+             "moves none",
     "geoip": "address_check.current() only, the dashboard's and doctor's warning; judging calls check()",
+    "judge_pause": "when a loop's judgement waits for a page being answered; what it decides is unchanged",
     "paths": "where the package and its data folder are",
     "session_replay": "the session's stored rrweb events, read",
     "store": "the database's tables, which the verdict is written into",

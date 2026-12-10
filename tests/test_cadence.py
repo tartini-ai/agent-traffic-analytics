@@ -136,9 +136,12 @@ class Stretches(unittest.TestCase):
     """model.checked_stretches: what each session-level check covers on the timeline."""
 
     def test_teleport_clicks_cover_their_own_moments(self):
-        events = jump_clicks(3, t0=5000)
+        # each click right after a jump between two recorded moves (a jump must be seen: model.teleport_clicks)
+        clicks = jump_clicks(3, t0=5000)
+        jumps = [ev(e["t"] - 30, "mousemove", cx=0, cy=0) for e in clicks if e["ty"] == "mousemove"]
+        events = sorted(clicks + jumps, key=lambda e: e["t"])
         moments = model.teleport_clicks(events)
-        self.assertTrue(moments)
+        self.assertEqual(len(moments), 3)
         self.assertEqual(model.checked_stretches(["teleport_clicks"], {}, events),
                          [{"check": "teleport_clicks", "from": t, "to": t} for t in moments])
 

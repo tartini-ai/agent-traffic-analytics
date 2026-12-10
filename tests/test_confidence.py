@@ -18,7 +18,7 @@ from agentcake.detect import confidence  # noqa: E402
 TABLE = {"clamp": [0.01, 0.99],
          "behaviour": {"score_limit": 12, "blocks": [[-2.0, 0.05], [0.0, 0.5], [2.0, 0.9], [12.0, 0.98]]},
          "layers": {"verified": 0.999, "impersonation": 0.99, "self_reported": 0.9, "env_hard": 0.999,
-                    "env_counted": 0.9, "env_soft_alone": 0.75}}
+                    "env_counted": 0.9}}
 OFF = {"state": "off"}
 
 
@@ -82,14 +82,16 @@ class LayersTest(unittest.TestCase):
         self.assertEqual(unsure["layers"]["behavior"]["leans"], "agent")  # no side of its own: its chance's
         self.assertEqual(human_said["percent"], 10)  # the session's percent: the same log-odds either way
 
-    def test_a_hard_trace_and_soft_traces_alone(self):
+    def test_a_hard_trace_leans_to_an_agent_and_soft_traces_alone_lean_nowhere(self):
+        """Soft traces alone count for nothing (verdict.py rule 4), so they lean nowhere: the page shows their layer
+        unable to tell."""
         hard = annotate(result("agent", {"environment": {"state": "agent"}},
                                [{"strength": "hard", "tone": "agent"}]))
         soft = annotate(result("not_sure", {"environment": {"state": "unsure"}}))
         self.assertEqual((hard["layers"]["environment"]["leans"], hard["layers"]["environment"]["percent"]),
                          ("agent", 99))
         self.assertEqual((soft["layers"]["environment"]["leans"], soft["layers"]["environment"]["percent"]),
-                         ("agent", 75))
+                         (None, None))
 
     def test_a_name_counts_by_how_it_was_checked(self):
         said = annotate(result("agent", {"name": {"state": "agent"}}, verification="self_reported"))
@@ -113,11 +115,15 @@ class SessionTest(unittest.TestCase):
                        behaviour(0.02, 0.03, verdict="human"))
         self.assertGreaterEqual(out["percent"], 98)
 
-    def test_thin_evidence_is_shown_as_a_human_with_the_chance_of_a_human(self):
-        self.assertEqual(annotate(result("too_little_data"), {"verdict": "too_little_data", "segments": []})["percent"],
-                         50)
-        unsure = annotate(result("not_sure", {"environment": {"state": "unsure"}}))  # soft traces alone: 75% agent
-        self.assertEqual(unsure["percent"], 25)
+    def test_a_human_on_limited_evidence_has_no_percent(self):
+        """No layer found anything that counts: the user's rule of 2026-12-06 (it was the chance of a human, 25% with
+        soft traces alone)."""
+        self.assertIsNone(annotate(result("too_little_data"), {"verdict": "too_little_data", "segments": []})["percent"])
+        self.assertIsNone(annotate(result("not_sure", {"environment": {"state": "unsure"}}))["percent"])
+
+    def test_soft_traces_alone_leave_a_humans_percent_as_its_behaviour_gives_it(self):
+        beside = annotate(result("human", {"environment": {"state": "unsure"}}), behaviour(0.02, 0.03, verdict="human"))
+        self.assertEqual(beside["percent"], 95)
 
     def test_an_agents_percent_reads_its_own_part(self):
         parts = [{"p": 0.99, "who": "agent", "act_t": 1}, {"p": 0.01, "who": "human", "act_t": 2},

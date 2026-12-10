@@ -2,11 +2,12 @@
 // /api/sessions, one page at a time; the filters live in the URL (like PostHog 1.0's event list). The verdict filter is
 // All, Agent, Human and Script bot, All picked by default, each verdict in its badge's colours; under Agent, a second
 // row splits it into Agent only and Human + agent (named as src/lib/taxonomy.ts names them), which combines with the
-// agent's name (the dashboard links to each name). A row of the dashboard's Sources, Devices or Geography tables opens
-// the list of its sessions (dimension and key in the URL, as PostHog's "View recordings"): a tag in the filter bar says
-// which. A Paths row adds the exact visited pathname to the list's URL. Its own filter tag clears just that path.
-// After an upgrade from a version before 0.6.2, a note above the filters says how far the tabs that version recorded
-// are joined into sessions (visit_upgrade, as on the dashboard).
+// agent's name (the dashboard links to each name), and a likely intent narrows the list to that intent's sessions, each
+// intent listed with how many sessions have it under the other filters. A row of the dashboard's Sources, Devices or
+// Geography tables opens the list of its sessions (dimension and key in the URL, as PostHog's "View recordings"): a tag
+// in the filter bar says which. A Paths row adds the exact visited pathname to the list's URL. Its own filter tag
+// clears just that path. After an upgrade from a version before 0.6.2, a note above the filters says how far the tabs
+// that version recorded are joined into sessions (visit_upgrade, as on the dashboard).
 import { useState } from "react"
 import { useLocation, useSearchParams } from "react-router"
 import { Alert, AlertDescription } from "@/components/ui/alert"
@@ -18,13 +19,14 @@ import { Separator } from "@/components/ui/separator"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { Hint, PageHeader, TableNote } from "@/components/cake/bits"
 import { Crumb } from "@/components/cake/crumb"
+import { IntentFilter, type IntentChoice } from "@/components/cake/intent"
 import { Loaded } from "@/components/cake/page-state"
 import { SessionRow } from "@/components/cake/session-row"
 import { Legend } from "@/components/cake/verdict"
 import { VisitUpgradeNote } from "@/components/cake/visit-upgrade"
 import { api, asApiError, useApi } from "@/data/api"
 import type { AgentTurns, DateRange, Evidence, SessionSummary, SessionsPage as Page, SessionsQuery, Verdict, WebDimension } from "@/data/types"
-import { ALL, ANY_AGENT, VERDICT_FILTERS, choiceQuery, pick, readEvidence, readRange, readTurns } from "@/lib/filters"
+import { ALL, ANY_AGENT, VERDICT_FILTERS, choiceQuery, pick, readEvidence, readIntent, readRange, readTurns } from "@/lib/filters"
 import { TAXONOMY, TURNS_ORDER } from "@/lib/taxonomy"
 import { sessionCount } from "@/lib/counts"
 import { integer } from "@/lib/format"
@@ -39,7 +41,10 @@ const CHIPS: { value: Verdict | typeof ALL; label: string; variant: "outline" | 
   { value: "bot", label: TAXONOMY.verdicts.bot.label, variant: "bot" },
 ]
 
-type Filters = { filter: Verdict | typeof ALL; turns: AgentTurns | typeof ALL; evidence: Evidence | typeof ALL; agent: string; range: DateRange; path: string | null }
+type Filters = {
+  filter: Verdict | typeof ALL; turns: AgentTurns | typeof ALL; evidence: Evidence | typeof ALL; agent: string; intent: IntentChoice; range: DateRange
+  path: string | null
+}
 /** The row of a dashboard table the list is narrowed to: its dimension, key (null: the sessions without a value), label. */
 type Row = { dimension: WebDimension; key: string | null; label: string }
 const DIMENSIONS = Object.keys(WORDS.web.dimensions) as WebDimension[]
@@ -57,7 +62,7 @@ export function SessionsPage() {
   const agentPicked = filter === "agent", humanPicked = filter === "human"
   const filters: Filters = {
     filter, turns: agentPicked ? readTurns(params) : ALL, evidence: humanPicked ? readEvidence(params) : ALL,
-    agent: params.get("agent") ?? ANY_AGENT, range: readRange(params), path: params.get("path") || null,
+    agent: params.get("agent") ?? ANY_AGENT, intent: readIntent(params), range: readRange(params), path: params.get("path") || null,
   }
   const row = readRow(params)
   const query: SessionsQuery = {
@@ -65,6 +70,7 @@ export function SessionsPage() {
     turns: choiceQuery(filters.turns),
     evidence: choiceQuery(filters.evidence),
     agent: filters.agent === ANY_AGENT ? undefined : filters.agent,
+    intent: choiceQuery(filters.intent),
     range: filters.range,
     path: filters.path ?? undefined,
     ...(row && { dimension: row.dimension, ...(row.key !== null && { key: row.key }) }),
@@ -124,6 +130,7 @@ function SessionList({ query, page, filters, set, clear, row, clearRow }: {
           <Separator orientation="vertical" className="h-6 max-md:hidden" />
           <Select value={filters.agent} onValueChange={set("agent")}><SelectTrigger aria-label="Agent"><SelectValue /></SelectTrigger>
             <SelectContent><SelectItem value={ANY_AGENT}>All agents</SelectItem>{page.agent_names.map((a) => <SelectItem key={a} value={a}>{a}</SelectItem>)}</SelectContent></Select>
+          <IntentFilter label={WORDS.intent.name} value={filters.intent} onValue={set("intent")} counts={page.intent_counts} />
           <RangeFilter range={filters.range} onRange={set("range")} />
           {row && (
             <span className="inline-flex min-w-0 max-w-full items-center gap-1">
@@ -165,7 +172,8 @@ function SessionList({ query, page, filters, set, clear, row, clearRow }: {
         <Card variant="sunk"><CardContent className="flex flex-col items-center gap-3 py-6 text-center">
           <Crumb pose="sleep" className="w-32" label={WORDS.crumb.empty} />
           <h3 className="text-lg font-semibold">No sessions match your filters</h3>
-          <p className="text-sm text-muted-foreground">{filters.path ? WORDS.web.noPathMatches : "Try selecting a longer date range or clearing the agent filter."}</p>
+          <p className="text-sm text-muted-foreground">{filters.path ? WORDS.web.noPathMatches : filters.intent !== ALL ? WORDS.intent.noMatches
+            : "Try selecting a longer date range or clearing the agent filter."}</p>
           <Button variant="outline" size="sm" onClick={clear}>Clear filters</Button>
         </CardContent></Card>
       )}

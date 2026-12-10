@@ -18,12 +18,14 @@ many sessions, how many agents, the mean predicted and the actual share of agent
 squared gap between chance and answer; 0 is perfect, 0.25 is a coin), weighted alike and as counted. build() checks
 the behaviour map on each group held out of its fit (fitted again on the others: a data set, or a person where the
 data set names one), the packaged map on all of them, and the session percent (every layer together) on every
-session with an answer; weak answers are left out.
+session with an answer whose percent is a chance (a Script bot's says how sure its name is, not that an agent acted);
+weak answers are left out.
 """
 from agentcake.detect import confidence
 from agentcake.units import PERCENT
 
 AGENT, HUMAN = "agent", "human"
+BOT = "bot"  # a Script bot: its percent is how sure its name is, no chance of an agent
 AGENT_WEIGHT, HUMAN_WEIGHT, AGENTS, HUMANS, UPPER = range(5)  # protocol: a block's two weights, two counts, top
 COUNTS = (AGENT_WEIGHT, HUMAN_WEIGHT, AGENTS, HUMANS)  # what pooling adds up
 
@@ -95,7 +97,8 @@ def build(rows, settings, table=None):
         blocks = fit([(s, a) for f, s, a in scored if f != fold], spec["prior_count"])
         held += [(_chance(blocks, s), a) for f, s, a in scored if f == fold and blocks]
     packaged = table["behaviour"]["blocks"]
-    session = [(_agent_chance(r), r["truth"]["class"] == AGENT) for r in judged if r.get("percent") is not None]
+    session = [(_agent_chance(r), r["truth"]["class"] == AGENT) for r in judged
+               if r.get("percent") is not None and r["class"] != BOT]
     return {"behaviour": {"held_out": check(held, spec["bins"]),
                           "packaged": check([(_chance(packaged, s), a) for _, s, a in scored], spec["bins"]),
                           "folds": sorted({f for f, _, _ in scored})},
@@ -118,9 +121,10 @@ def _fold(row):
 
 
 def _agent_chance(row):
-    """The session percent as the chance of an agent: a Human's percent (and a thin one's) is a human's."""
+    """The session percent as the chance of an agent: a Human's percent is a human's (one on limited evidence has
+    none)."""
     chance = row["percent"] / PERCENT
-    return 1 - chance if row["class"] in confidence.SHOWN_AS_HUMAN else chance
+    return 1 - chance if row["class"] == confidence.HUMAN else chance
 
 
 def _chance(blocks, value):

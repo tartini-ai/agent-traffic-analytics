@@ -18,6 +18,10 @@
       "agent": 65,
       "unsure": 0
     },
+    "intent": {
+      "key": "shopping",
+      "label": "Shopping"
+    },
     "segments": [
       {
         "who": "human",
@@ -427,5 +431,18 @@
     ],
     "network": null,
     "note": null
+  },
+  "intent": {
+    "key": "shopping",
+    "label": "Shopping",
+    "reasons": [
+      {
+        "text": "The agent opened the cart (/demo/cart)."
+      },
+      {
+        "text": "The agent reached checkout (/demo/checkout). Didn't open the order page."
+      }
+    ],
+    "guessed": false
   }
 }

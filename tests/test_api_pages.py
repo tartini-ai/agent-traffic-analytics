@@ -15,12 +15,12 @@ the ones "All actions" lists. The fixed test library's recorded sessions answer 
 """
 import os
 import sys
-import tempfile
 import unittest
 from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from api_client import Client, contract_problems  # noqa: E402
+import cake_home  # noqa: E402
 from agentcake import config, judging, store, streams  # noqa: E402
 from agentcake.datafiles import sizes  # noqa: E402
 from agentcake.api import actions, answers  # noqa: E402
@@ -38,7 +38,7 @@ class Recorded(unittest.TestCase):
     """Sessions written into a scratch CAKE_HOME and asked for through the local listener's view."""
 
     def setUp(self):
-        os.environ["CAKE_HOME"] = tempfile.mkdtemp(prefix="cake-test-")
+        cake_home.scratch(self.addCleanup)
         os.environ.pop("CAKE_PORT", None)
         config.save_user(site_key="ck_pages", disk_min_free_mb=0)
         self.con = store.db()

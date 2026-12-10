@@ -47,6 +47,9 @@
     "lists": "Name and address lists `agentcake lists update` downloaded: published data (operators' IP ranges among it), never a visit.",
     "geo": "The city database `agentcake lists update` downloaded on a server: DB-IP's published ranges and places, never a visit."
   },
+  "skip_cells": {
+    "dashboard_password.email": "The email address of the dashboard's account at a web address: the site owner's own login name, which AgentCake keeps by design (SERVER.md), never a visitor's."
+  },
   "skip_files": {
     "srv_secret": "The server half's secret itself: its value is what the scan looks for everywhere else."
   },

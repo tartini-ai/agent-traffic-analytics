@@ -17,8 +17,12 @@ tabs named, else the session's first tab (a session of one tab: its only one). E
 session's clock (tabs.clock), so the player can move from one tab's replay to another's at the same moment.
 
 missing says why the replay is gone or cut short: "freed" (freeing space removed it, space.py: the verdict, timeline
-and server half stay), "dropped" (a full disk budget kept some events out), "none" (the visit sent no page events);
-null when it is all there.
+and server half stay), "unreadable" (it is kept in a codec this Python cannot read, streams.unreadable(): zstd, which
+an AgentCake before 0.6.5 wrote, on a Python without compression.zstd; it is shown as a freed one is, its chunks are
+not listed and the page says which Python reads it), "no_lzma" (the same for lzma alone, on a Python built without
+it: the page says to run AgentCake with a Python that has it), "dropped" (a full disk budget kept some events out),
+"none" (the visit sent no page events); null when it is all there. The chunks listed are those chunk() gives, also for
+a freed replay that kept what a late batch of its tab brought.
 """
 import json
 from http import HTTPStatus
@@ -26,7 +30,7 @@ from http import HTTPStatus
 from agentcake.api import answers, tabs, visits
 from agentcake.session_replay import STREAM
 from agentcake.storage_config import SETTINGS
-from agentcake import streams
+from agentcake import digits, streams
 
 BLANK_PAGE = "about:blank"  # protocol: the address of a page that names none (WHATWG URL)
 
@@ -45,11 +49,18 @@ def windows(con, session_id):
 
 
 def info(con, session_id, epoch, freed, dropped, c):
-    found = windows(con, session_id)
+    unreadable = streams.unreadable(con, session_id, STREAM)
+    found = [] if unreadable else windows(con, session_id)
     chunks = [{"start_ms": max(0, low - epoch), "end_ms": max(0, high - epoch)} for _, low, high in found]
-    missing = "freed" if freed else "dropped" if dropped else None if found else "none"
+    missing = ("freed" if freed else _unreadable(unreadable) if unreadable else "dropped" if dropped else None if found
+               else "none")
     return {"start_ms": chunks[0]["start_ms"] if chunks else 0, "start_url": _first_address(con, session_id),
             "epoch_ms": epoch, "handoff_lead_ms": c["handoff_lead_ms"], "chunks": chunks, "missing": missing}
+
+
+def _unreadable(kept):
+    """The missing of a replay kept in codecs this Python cannot read (see the module docstring)."""
+    return "no_lzma" if kept == {"lzma"} else "unreadable"
 
 
 def end(con, session_id):
@@ -63,7 +74,7 @@ def end(con, session_id):
 
 def chunk(request, address_id):
     number = (request.query.get("chunk") or [""])[0]
-    if not (number.isascii() and number.isdigit()):
+    if not digits.DIGITS.fullmatch(number):
         raise answers.Refused(answers.error(HTTPStatus.BAD_REQUEST, "bad_count", field="chunk"))
     con = visits.connect()
     try:
@@ -75,16 +86,17 @@ def chunk(request, address_id):
         wanted = (request.query.get("tab") or [named[1] if named[1] in ids else listed[0].id])[0]
         if wanted not in ids:
             return answers.error(HTTPStatus.NOT_FOUND, "no_chunk")
-        found = windows(con, wanted)
-        if int(number) >= len(found):
+        found = [] if streams.unreadable(con, wanted, STREAM) else windows(con, wanted)
+        index = digits.value(number, len(found) - 1)  # read as text: int() refuses thousands of digits
+        if index is None:
             return answers.error(HTTPStatus.NOT_FOUND, "no_chunk")
-        window, low, high = found[int(number)]
+        window, low, high = found[index]
         epoch, _ = tabs.clock(listed)
         events = [_event(text) for _, _, text in
                   streams.read_events(con, wanted, [STREAM], window, window + SETTINGS["chunk_ms"] - 1)]
     finally:
         con.close()
-    return answers.ok({"chunk": int(number), "start_ms": max(0, low - epoch), "end_ms": max(0, high - epoch),
+    return answers.ok({"chunk": index, "start_ms": max(0, low - epoch), "end_ms": max(0, high - epoch),
                        "events": [event for event in events if event]})
 
 

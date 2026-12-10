@@ -18,12 +18,12 @@ import json
 import os
 import sqlite3
 import sys
-import tempfile
 import time
 import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
+import cake_home  # noqa: E402
 from agentcake import collect, config, edge_secret, edge_token, paths, store  # noqa: E402
 from agentcake.netfacts import network_key  # noqa: E402
 from agentcake.responses import Request  # noqa: E402
@@ -45,7 +45,7 @@ class TokenCase(unittest.TestCase):
     settings = {}
 
     def setUp(self):
-        os.environ["CAKE_HOME"] = tempfile.mkdtemp(prefix="cake-token-")
+        cake_home.scratch(self.addCleanup, prefix="cake-token-")
         os.environ.pop("CAKE_PORT", None)
         config.save_user(site_key=KEY, disk_min_free_mb=0, **self.settings)
         edge_secret.create_secret()
@@ -254,7 +254,7 @@ class Revisits(TokenCase):
 
 class OlderDatabase(unittest.TestCase):
     def test_a_srv_table_from_cake_0_3_4_gets_the_new_columns(self):
-        os.environ["CAKE_HOME"] = tempfile.mkdtemp(prefix="cake-token-old-")
+        cake_home.scratch(self.addCleanup, prefix="cake-token-old-")
         os.environ.pop("CAKE_PORT", None)
         con = sqlite3.connect(paths.db_file())
         con.execute("CREATE TABLE srv(id TEXT PRIMARY KEY, session_id TEXT, recv_ms INT, page_ms INT, path TEXT, "

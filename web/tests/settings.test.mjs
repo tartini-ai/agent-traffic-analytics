@@ -1,6 +1,7 @@
 // The settings page in Chromium, against the built app with /api/settings answered here: every item shows what
 // /api/settings and /api/register say; a change is posted at once with only its field, and a selector list the browser
-// can't read isn't posted; where visits come from is asked again while the page is open, leaving the form as it
+// can't read isn't posted; Your shop posts the paths that changed in one save, and a refused save says why above the
+// cards and keeps what was typed; where visits come from is asked again while the page is open, leaving the form as it
 // is; lists past their age limit and a full budget warn; the monthly update of the lists is a switch, with its last run,
 // and failed updates in a row warn and give the command; "Delete all data" asks first and then posts /api/delete for everything;
 // freeing space deletes the oldest replays of every kind once less than the rest of the budget than /api/settings's share
@@ -14,6 +15,9 @@ import { openTab, sample, startApp } from "./app.mjs"
 
 const WAIT_MS = 15000
 const NAME = JSON.parse(readFileSync(new URL("../../agentcake/data/product.json", import.meta.url), "utf8")).name
+// What cake answers when it refuses an order page that isn't parts of a path (config.coerce's sentence for the setting)
+const REFUSED = JSON.parse(readFileSync(new URL("../../agentcake/data/copy.en.json", import.meta.url), "utf8"))
+  .invalid_setting.shop_order_paths
 const settings = sample("settings"), registered = sample("register")
 
 let app
@@ -111,6 +115,15 @@ async function layerTags(page) {
   return Object.fromEntries(rows.flatMap(([title, tag]) => { const m = /^\d · (.+)$/.exec(title); return m ? [[m[1], tag]] : [] }))
 }
 
+test("on the local page, which has no login, Settings has no Your account and asks nothing about a login", async () => {
+  const tab = await open()
+  try {
+    assert.equal(await tab.page.locator("[data-slot=card-title]", { hasText: "Your account" }).count(), 0)
+    assert.equal(await tab.page.getByLabel("Current password").count(), 0)
+    assert.deepEqual(tab.requests.filter((url) => new URL(url).pathname.endsWith("/api/login")), [])
+  } finally { await tab.close() }
+})
+
 test("each layer says where it works, the same on this computer and on a server: Verification on a server only", async () => {
   const want = { Name: WORDS.layerLocalOrServer, Verification: WORDS.layerServerOnly, Environment: WORDS.layerLocalOrServer, Behavior: WORDS.layerLocalOrServer }
   for (const route of ["this_computer", "server"]) {
@@ -149,6 +162,49 @@ test("a change is posted at once with only its field, and the page shows cake's 
     await page.waitForFunction(() => document.querySelector("#site-domain + button")?.disabled === true)
     assert.deepEqual(tab.posts, [{ hook_dom: true }, { retention_days: 90 }, { site_domain: "shop.example.org" }])
     assert.equal(await page.getByRole("switch", { name: "Extra automation detection" }).getAttribute("aria-checked"), "true")
+  } finally { await tab.close() }
+})
+
+test("Your shop posts the paths that changed, trimmed, in one save, then has nothing more to save", async () => {
+  const tab = await open()
+  try {
+    const page = tab.page
+    const shop = page.locator('[data-slot="card"]', { has: page.getByText(WORDS.shop.title, { exact: true }) })
+    for (const [key, { example }] of Object.entries(WORDS.shop.fields)) {
+      assert.equal(await shop.getByLabel(WORDS.shop.fields[key].label, { exact: true }).inputValue(), settings[key])
+      assert.equal(await shop.getByLabel(WORDS.shop.fields[key].label, { exact: true }).getAttribute("placeholder"), example)
+    }
+    const save = shop.getByRole("button", { name: "Save" })
+    assert.equal(await save.isDisabled(), true)
+    await shop.getByLabel(WORDS.shop.fields.shop_cart_paths.label, { exact: true }).fill("/basket")
+    await shop.getByLabel(WORDS.shop.fields.shop_order_paths.label, { exact: true }).fill(" /thank-you ")
+    await save.click()
+    await page.waitForFunction(() => [...document.querySelectorAll("button")].filter((b) => b.textContent === "Save").every((b) => b.disabled))
+    assert.deepEqual(tab.posts, [{ shop_cart_paths: "/basket", shop_order_paths: "/thank-you" }])
+    assert.equal(await shop.getByLabel(WORDS.shop.fields.shop_order_paths.label, { exact: true }).inputValue(), "/thank-you")
+  } finally { await tab.close() }
+})
+
+test("a refused Your shop save says why above the cards and keeps what was typed to correct", async () => {
+  const tab = await open()
+  try {
+    const page = tab.page, refused = []
+    await page.route("**/api/settings", (route) => {  // registered last, so asked first: cake refuses every save
+      if (route.request().method() !== "POST") return route.fallback()
+      refused.push(JSON.parse(route.request().postData()))
+      return route.fulfill({ status: 400, json: { error: REFUSED } })
+    })
+    const shop = page.locator('[data-slot="card"]', { has: page.getByText(WORDS.shop.title, { exact: true }) })
+    const order = shop.getByLabel(WORDS.shop.fields.shop_order_paths.label, { exact: true })
+    await order.fill("thank-you")
+    await shop.getByRole("button", { name: "Save" }).click()
+    const alert = page.getByRole("alert").filter({ hasText: REFUSED })
+    await alert.waitFor({ timeout: WAIT_MS })
+    assert.deepEqual(refused, [{ shop_order_paths: "thank-you" }])
+    assert.ok((await alert.boundingBox()).y < (await shop.boundingBox()).y, "the refusal is above the cards")
+    assert.equal(await order.inputValue(), "thank-you")
+    assert.equal(await shop.getByRole("button", { name: "Save" }).isDisabled(), false)
+    assert.deepEqual(tab.posts, [])
   } finally { await tab.close() }
 })
 
@@ -287,7 +343,7 @@ test("Delete all data says in its own words when it fails, and keeps the Dialog 
     await failed.waitFor({ timeout: WAIT_MS })
     assert.doesNotMatch(await failed.innerText(), /database is locked/, "no database text on the page")
     await dialog.getByRole("button", { name: "Delete", exact: true }).click()
-    await dialog.getByRole("alert").filter({ hasText: "Some data may still be in the database or a backup." }).waitFor({ timeout: WAIT_MS })
+    await dialog.getByRole("alert").filter({ hasText: "Some data may still be in the database, a backup or cake.log." }).waitFor({ timeout: WAIT_MS })
     assert.equal(await dialog.isVisible(), true, "the Dialog stays, so Delete can run again")
     assert.equal(replies.length, 0)
   } finally { await tab.close() }

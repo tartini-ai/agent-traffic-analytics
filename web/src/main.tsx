@@ -4,6 +4,7 @@ import { HashRouter, Route, Routes } from "react-router"
 import { TooltipProvider } from "@/components/ui/tooltip"
 import { ComponentsPage } from "@/pages/components"
 import { HomePage } from "@/pages/home"
+import { LoginGate } from "@/pages/login"
 import { RegistrationGate } from "@/pages/register"
 import { ProjectShell } from "@/pages/project"
 import { pages } from "@/pages/registry"
@@ -22,15 +23,17 @@ createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <TooltipProvider>
       <HashRouter>
-        <ProjectShell>
-          <RegistrationGate>
-            <Routes>
-              <Route path="/" element={<HomePage />} />
-              <Route path="/components" element={<ComponentsPage />} />
-              {pages.map((p) => <Route key={p.path} path={p.path} element={p.element} />)}
-            </Routes>
-          </RegistrationGate>
-        </ProjectShell>
+        <LoginGate>
+          <ProjectShell>
+            <RegistrationGate>
+              <Routes>
+                <Route path="/" element={<HomePage />} />
+                <Route path="/components" element={<ComponentsPage />} />
+                {pages.map((p) => <Route key={p.path} path={p.path} element={p.element} />)}
+              </Routes>
+            </RegistrationGate>
+          </ProjectShell>
+        </LoginGate>
       </HashRouter>
     </TooltipProvider>
   </StrictMode>,

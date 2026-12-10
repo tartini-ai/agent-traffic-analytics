@@ -101,8 +101,8 @@ sessions were judged Human + agent.
 
 ## README's figures
 
-README's "How it decides" gives the size of the test data; its results are this section's, counted on 2026-11-26 with
-AgentCake 0.6.2's code: one run of `agentcake eval` over every data set it reads that has answers, the converted public
+README's "How it decides" gives the size of the test data; its results are this section's, counted on 2026-12-07 with
+AgentCake 0.6.5's code: one run of `agentcake eval` over every data set it reads that has answers, the converted public
 humans included, and six public sets of people that the scripts which converted them judged the same way, apart from
 `agentcake eval` (the percent a session shows is calibrated on what `agentcake eval` reads, so a set kept out of it
 stays held out). The sessions are real people's, so they are not in this repository and the counts can't be repeated
@@ -126,10 +126,10 @@ PSAI names 135 websites and SERENE keeps 220 domains; about 14 names are in both
 Shen's sessions come from Windows, not a website. SapiMouse (245 sessions of 120 people, none judged agent) publishes
 no licence, so it is in no total.
 
-- **1,020 of 1,118 agent sessions recognized, from 37 tools.** Recognized: the four layers together judged the
+- **1,018 of 1,118 agent sessions recognized, from 37 tools.** Recognized: the four layers together judged the
   session Agent, or Human + agent. Every session whose answer is an agent (for the recorder's 5 hand-offs, a human and
   an agent) counts once: the lab's 26 sessions are also among its signal recordings. A tool is what drove the browser:
-  an AI agent (Claude in Chrome, 153 of its 170 sessions recognized; ChatGPT's Chrome extension, Codex's browser, Codex
+  an AI agent (Claude in Chrome, 151 of its 170 sessions recognized; ChatGPT's Chrome extension, Codex's browser, Codex
   Computer Use, Antigravity's browser, Meta Muse), a browser tool a coding agent drove (agent-browser, Browser Use,
   dev-browser, Chrome DevTools MCP, Playwright MCP, ExecuteAutomation's Playwright MCP server, Playwright CLI,
   Puppeteer MCP server, Rodney, Selenium MCP), a library's own agent (Stagehand, Midscene, Skyvern; Browser Use's
@@ -139,14 +139,14 @@ no licence, so it is in no total.
   rebrowser-puppeteer, nodriver, zendriver, Pydoll, Botasaurus, SeleniumBase's UC Mode, undetected-chromedriver).
   Running with or without a window, in another Chrome, or driven by another coding agent, is the same tool. Where it
   falls short:
-  - **Made to look human:** 201 of 224 sessions recognized; the behaviour layer alone recognized 136 of them, the
+  - **Made to look human:** 201 of 224 sessions recognized; the behaviour layer alone recognized 132 of them, the
     other layers most of the rest. Camoufox passed as human in all 10 of its sessions, Patchright in 6 of 10 (Not
     sure), nodriver and zendriver in 1 of 15 each (Not sure: their only actions were clicks made by a script, as a
     site's own scripts make them), and with a window and their human-like mode on, Botasaurus in 3 of 15 and Pydoll in
     2 of 15.
-  - **PostHog's replays** hold behaviour only: no keys, no wheel, nothing the other layers read. 17 of their 47 agent
-    replays were recognized: Claude in Chrome 17 of 30, Playwright 0 of 13, Meta Muse 0 of 2, the other 2 none.
-  - **Too few actions:** in 241 agent sessions the behaviour layer had too few actions to judge, and the lab's signal
+  - **PostHog's replays** hold behaviour only: no keys, no wheel, nothing the other layers read. 15 of their 47 agent
+    replays were recognized: Claude in Chrome 15 of 30, Playwright 0 of 13, Meta Muse 0 of 2, the other 2 none.
+  - **Too few actions:** in 247 agent sessions the behaviour layer had too few actions to judge, and the lab's signal
     recordings hold none; the other layers recognized most of them. 17 stayed too little data, which counts as Human
     with limited evidence: 8 PostHog replays, 4 signal recordings of Claude in Chrome and 5 of Antigravity's browser.
   - **The recorder's agents:** Antigravity's browser 5 of 10 (the other 5 too little data), Codex Computer Use 77 of

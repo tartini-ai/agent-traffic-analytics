@@ -9,11 +9,11 @@ import http.client
 import json
 import os
 import sys
-import tempfile
 import unittest
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, HERE)
+import cake_home  # noqa: E402
 from agentcake import collect, config, log_formats, store, visit_batches  # noqa: E402
 from agentcake.responses import Request  # noqa: E402
 
@@ -32,7 +32,7 @@ def upload(pv, seq, start, n=2):
 
 class VisitBatches(unittest.TestCase):
     def setUp(self):
-        os.environ["CAKE_HOME"] = tempfile.mkdtemp(prefix="cake-test-")
+        cake_home.scratch(self.addCleanup)
         os.environ.pop("CAKE_PORT", None)
         # replays are stored whatever this computer's free disk (disk_min_free_mb, is test_space's)
         config.save_user(site_key=KEY, disk_min_free_mb=0)
@@ -93,6 +93,15 @@ class VisitBatches(unittest.TestCase):
                                   "logged": log_formats.logged_headers("nginx-agentcake")},
                           "pv2": {"headers": [[UA, "Mozilla/5.0"]], "logged": [UA]},
                           "pv3": {"headers": [[CH_UA, '"HeadlessChrome";v="149"']], "logged": []}})
+
+    def test_a_row_kept_without_a_logged_list_never_has_sec_purpose_logged(self):
+        """Such a row came from an import before 0.6.5, which never sent Sec-Purpose: whatever its format (Caddy's
+        JSON logs every header), the header stays unknown rather than missing."""
+        self.insert_request("pv1", T0, None, {"source": "log", "format": "caddy-json",
+                                              "headers": [[UA, "Mozilla/5.0"]]})
+        logged = visit_batches.log_page_requests(self.con, "visit1")["pv1"]["logged"]
+        self.assertIn(UA, logged)
+        self.assertNotIn("sec-purpose", logged)
 
 
 if __name__ == "__main__":

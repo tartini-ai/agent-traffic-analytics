@@ -9,7 +9,7 @@ import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
-from agentcake import addresses, log_match  # noqa: E402
+from agentcake import addresses, log_match, visit_batches  # noqa: E402
 
 
 class Addresses(unittest.TestCase):
@@ -28,10 +28,14 @@ class Addresses(unittest.TestCase):
         """Anyone can send collect an address urlsplit refuses (an unclosed IPv6 bracket): that page view is matched
         by time only, like one without an address, and the other page views of the session keep their paths."""
         con = sqlite3.connect(":memory:")
+        self.addCleanup(con.close)
         con.execute("CREATE TABLE batches (session_id TEXT, pv TEXT, seq INTEGER, url TEXT)")
         con.executemany("INSERT INTO batches VALUES (?, ?, ?, ?)", [("s1", "a", 0, "https://["),
                                                                      ("s1", "b", 0, "https://shop.example/cart")])
-        self.assertEqual(log_match._first_urls(con, "s1"), {"a": None, "b": "/cart"})
+        mark = visit_batches.page_mark(addresses.split("https://shop.example/cart"))
+        self.assertEqual(log_match._first_urls(con, "s1"),  # (path, scheme, host, whole, mark, endpoint)
+                         {"a": (None, None, None, False, None, None),
+                          "b": ("/cart", "https", "shop.example", True, mark, "shop.example:443")})
 
 
 if __name__ == "__main__":

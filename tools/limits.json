@@ -1,5 +1,5 @@
 {
- "about": "Limits and exceptions for tools/check_size.py, tools/check_hardcode.py, tools/check_imports.py and tools/check_agent_mcp.py. Paths are relative to the repository; every exception says why.",
+ "about": "Limits and exceptions for tools/check_size.py, tools/check_hardcode.py, tools/check_imports.py and tools/check_agent_mcp.py. Paths are relative to the repository, with / between folders on every system; every exception says why.",
  "check_size": {
   "max_lines": 400,
   "suffixes": [
@@ -31,7 +31,7 @@
  },
  "check_imports": {
   "newer_stdlib": {
-   "compression": "standard library from Python 3.14 (compression.zstd); agentcake/codecs.py falls back to zlib on an older Python"
+   "compression": "standard library from Python 3.14 (compression.zstd); agentcake/codecs.py reads the zstd of an AgentCake before 0.6.5 with it, on a Python that has it"
   },
   "exempt": {
    "tools/blockers/match.py": "runs only in the throwaway venv tools/blockers/check.py makes, with adblock pinned by hash (tools/blockers/blockers.json); nothing imports it"

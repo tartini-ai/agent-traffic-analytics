@@ -1,9 +1,10 @@
 """Judging who acted in a session: a human or an AI agent, and which agent.
 
 verdict.py makes one conclusion per session from four layers, each in its own modules:
-  name and verification  verdict_identity.py; the bundled lists (lists.py, built by lists_build.py, lists_names.py,
-                         lists_ranges.py, lists_keys.py); Web Bot Auth (webbotauth.py, httpsig.py, sfv.py, ed25519.py,
-                         keydirectory.py)
+  name and verification  verdict_identity.py and verdict_address.py (the checks by the address); the bundled lists
+                         (lists.py, with lists_spans.py for their address blocks; built by lists_build.py,
+                         lists_names.py, lists_ranges.py, lists_keys.py); Web Bot Auth (webbotauth.py, httpsig.py,
+                         sfv.py, ed25519.py, keydirectory.py)
   environment            env_rules.py and predicate.py (the rule table and its language), env_signals.py (what the
                          rules read from a session), markers.py (agent products' marks on the page and when each was
                          there), verdict_soft.py (when soft traces count)

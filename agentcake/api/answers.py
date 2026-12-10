@@ -1,7 +1,9 @@
 """What every /api view answers with: JSON, an error body, and the check that the local page itself asks.
 
     view(handler)                 wraps a view: refuses a request from anywhere but this computer's own pages, and
-                                  answers a Refused raised by a check
+                                  answers a Refused raised by a check; .handler is the view without that refusal
+    answered(handler, request)    handler(request), or the answer of a Refused it raises: the dashboard listener's
+                                  way to a view, after its own checks (dashboard_server.py)
     ok(value)                     200, value as JSON a browser reads (a number JSON cannot hold as null)
     error(status, entry, **values) {"error": <api.en.json errors[entry]>} (web/src/data/schema/error.schema.json)
     error_text(status, message)   the same with a sentence from elsewhere (copy.en.json, an exception's own words)
@@ -48,7 +50,7 @@ def numbers():
 
 
 def ok(value):
-    return Response(HTTPStatus.OK, _json(value), JSON)
+    return Response(HTTPStatus.OK, _writable(_json(value)), JSON)
 
 
 def _json(value):
@@ -59,6 +61,18 @@ def _json(value):
     except ValueError:
         json.dumps(value, ensure_ascii=False)  # a value that holds itself raises here again; only such numbers have a way
         return json.dumps(_finite(value), ensure_ascii=False, allow_nan=False)
+
+
+def _writable(text):
+    """JSON text that UTF-8 can write: a lone surrogate (half of a cut emoji, which a stored record keeps as JSON's
+    escape: upload.record_text) is written as that escape, which JSON.parse reads as the same text."""
+    if text.isascii():
+        return text
+    try:
+        text.encode("utf-8")
+    except UnicodeEncodeError:
+        return text.encode("utf-8", "backslashreplace").decode("utf-8")  # only inside a string can such a character be
+    return text
 
 
 def _finite(value):
@@ -85,7 +99,7 @@ def error(status, entry, **values):
 
 
 def error_text(status, message):
-    return Response(status, json.dumps({"error": message}, ensure_ascii=False), JSON)
+    return Response(status, _writable(json.dumps({"error": message}, ensure_ascii=False)), JSON)
 
 
 def view(handler):
@@ -93,11 +107,19 @@ def view(handler):
     def answer(request):
         try:
             local_only(request)
-            return handler(request)
         except Refused as refused:
             return refused.response
+        return answered(handler, request)
     answer.__name__, answer.__doc__ = handler.__name__, handler.__doc__
+    answer.handler = handler
     return answer
+
+
+def answered(handler, request):
+    try:
+        return handler(request)
+    except Refused as refused:
+        return refused.response
 
 
 def local_only(request):
@@ -119,7 +141,7 @@ def json_object(request):
         raise Refused(error(HTTPStatus.UNSUPPORTED_MEDIA_TYPE, "json_only"))
     try:
         body = json.loads(request.body or b"")
-    except ValueError:
+    except (ValueError, RecursionError):  # RecursionError: a body nested deeper than json reads
         body = None
     if not isinstance(body, dict):
         raise Refused(error(HTTPStatus.BAD_REQUEST, "bad_json"))

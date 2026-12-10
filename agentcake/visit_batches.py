@@ -10,20 +10,37 @@ its signal records from that session too, those of BROUGHT: the page record, the
 once, when the page opened, and they describe the browser this session runs in as well, and the start of the watch on
 agent marks says that the watch runs on the page. botscent's records come too, with only their reasons that describe
 the browser and its machine (env_rules.json botscent.machine_reasons, among them 1Password's credential accessors,
-which name Muse's cloud browser): botscent made those checks when the page opened as well. What an agent product
-showed at a moment of that session (a mark it drew, botscent's other reasons, which name such marks too, and the
-verdict and name botscent drew from all of them) and the page's other moments stay there: an agent that acted before
-the session began is no evidence of who acts in it, nor is a DOM lookup the page's exit record lists from before it
-(hookHits, each with its time). A page view whose page record is in this session opened here and brings nothing,
-whatever page view id another session used.
+which name Muse's cloud browser), from any of its records (cake.js makes one when the page opens, at each change
+botscent reports, a while later and at the exit): whenever botscent found them, they describe the browser this
+session runs in as well. What an agent product showed at a moment of that session (a mark it drew, botscent's other
+reasons, which name such marks too, and the verdict and name botscent drew from all of them) and the page's other
+moments stay there: an agent that acted before the session began is no evidence of who acts in it, nor is a DOM
+lookup the page's exit record lists from before it (hookHits, each with its time). A page view whose page record is
+in this session opened here and brings nothing, whatever page view id another session used.
 
 collect_requests(con, session_id) -> the network facts of the visit's upload requests (netfacts.request_facts),
 oldest first, in from_cake's collect_requests shape: {"headers": [[name, value], ...]}, with "ip_class" when the
 address was looked up (no key: unknown). The server half of each page is in the srv table (batches.token_id), and in
 the requests rows of source "log" a web server's log added: page requests, which are left out here.
 
+first_urls(con, session_id) -> {pv: (parts, whole)} of the URL its first batch with one gave: its parts
+(addresses.split; None when it cannot be read, or when urlsplit would not read it as written: with a tab, a line break
+or another control character in it, which it removes, or a space at either end) and whether it is whole (not when it
+is as long as the cap upload.py cuts it at: it may be the start of a longer one). log_match.py matches log lines by
+these URLs, and evidence.py checks the lines against them when it reads them: an upload that comes late (by seq) can
+make another URL the first.
+
+page_mark(parts) -> a short mark of a page: its URL's scheme, host and path (parts as first_urls gives them), what a
+log line is matched by, hashed (no address is kept); its host as a line's is compared (addresses.host: lower case,
+without its scheme's default port), so one page written two ways has one mark. A line log_match.py matched as its page
+view's own keeps its page's mark, and evidence.py counts it as the visit's own while the page view's first URL has that
+mark.
+
 log_page_requests(con, session_id) -> {pv: {"headers", "logged"}} for the matched log-imported page requests of one
 visit, first log row per page view winning; legacy rows without "logged" infer it from named formats or fall back to [].
+
+continued(con, session_id, views) -> the page views among views that continue in this session, opened in another one
+before: no page request now is theirs (log_match.py), nor a line kept for one (evidence.py).
 
 raw_record(record) -> a raw input record as the judge reads it: collect keeps what an upload held (anything with a
 time), and cake.js copies what the browser reports, which a page's script can redefine; a field the judge reads
@@ -32,9 +49,11 @@ recorded, as touch_device.py reads the environment record; so is a position (RAW
 not there. A record cake.js made comes back as it is. batches() gives the raw records so, and evidence.py hands them to
 the behaviour layer so.
 """
+import hashlib
 import json
 
-from agentcake import log_formats, streams
+from agentcake import addresses, log_formats, streams
+from agentcake.datafiles import sizes
 from agentcake.detect.env_rules import load_rules
 from agentcake.detect.shapes import is_measure
 from agentcake.upload import FORMAT_VERSION, RECORD_FIELDS
@@ -74,6 +93,21 @@ def collect_requests(con, session_id, left_out=()):
     return out
 
 
+def first_urls(con, session_id):
+    """The page views' first URLs (see the module docstring)."""
+    found, cap = {}, sizes()["max_chars"]["url"]
+    for pv, url in con.execute("SELECT pv, url FROM batches WHERE session_id=? ORDER BY pv, seq", (session_id,)):
+        if pv not in found and url:
+            found[pv] = (addresses.split(url) if url.isprintable() and url == url.strip(" ") else None), len(url) < cap
+    return found
+
+
+def page_mark(parts):
+    """A short mark of a page (see the module docstring)."""
+    text = "\n".join((parts.scheme, addresses.host(parts.netloc, parts.scheme) or "", parts.path or "/"))
+    return hashlib.sha256(text.encode("utf-8", "surrogatepass")).hexdigest()[:sizes()["page_mark_hex"]]
+
+
 def log_page_requests(con, session_id):
     """Matched log-imported page requests of one visit, as {pv: {"headers", "logged"}} for env_signals.from_cake."""
     out = {}
@@ -89,6 +123,47 @@ def log_page_requests(con, session_id):
             logged = log_formats.logged_headers(facts.get("format")) or []
         out[pv] = {"headers": facts.get("headers") or [], "logged": logged}
     return out
+
+
+def continued(con, session_id, views):
+    """The page views among views that continue in this session, opened in another one before: this session has no page
+    record of them, and cake.js began it on them (its session record says so by itself, kept or not the session it
+    opened in) or an earlier session of the same tab holds them (the collector cut the tab's visit, session_split.py).
+    Their page request came before, in that other session: a request now is another tab's (log_match.py), and so is a
+    line kept for one (evidence.py). Another tab's session with the same page view id says nothing (Codex review,
+    rounds 5 and 6)."""
+    wanted, kinds = {pv for pv in views if pv is not None}, {}
+    if not wanted:
+        return set()
+    for _, _, text, page in streams.read_events(con, session_id, [SIGNALS_STREAM], with_page=True):
+        record = json.loads(text) if page in wanted else None
+        kind = record.get("ty") if isinstance(record, dict) else None
+        if isinstance(kind, str):  # a kind that is no text, which the upload reader keeps, says nothing
+            kinds.setdefault(page, set()).add(kind)
+    unopened = {pv for pv in wanted if PAGE_RECORD not in kinds.get(pv, ())}
+    began_here = {pv for pv in unopened if SESSION_RECORD in kinds.get(pv, ())}
+    return began_here | _held_earlier_in_tab(con, session_id, unopened - began_here)
+
+
+def _held_earlier_in_tab(con, session_id, views):
+    """Of views, those an earlier session of this session's tab holds (none in a data folder from before session_split,
+    which has no session_web): one begun no later, as the collector received it. session_split cuts a tab's next session
+    only once the one before is there, so a tab's sessions never began in the other order; but uploads that waited in
+    the browser come in together, and then two of its sessions began in the same millisecond (Codex review, round 7,
+    item 2)."""
+    tabs = con.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'session_web'").fetchone()
+    if not views or not tabs:
+        return set()
+    earlier = con.execute(
+        "SELECT w.session_id FROM session_web w JOIN sessions s ON s.id = w.session_id JOIN sessions me ON me.id = ? "
+        "WHERE w.tab_id = (SELECT tab_id FROM session_web WHERE session_id = ?) AND w.session_id != me.id "
+        "AND s.start_ms <= me.start_ms",
+        (session_id, session_id)).fetchall()
+    held = set()
+    for (other,) in earlier:
+        held |= {pv for pv in views - held
+                 if con.execute("SELECT 1 FROM batches WHERE session_id=? AND pv=? LIMIT 1", (other, pv)).fetchone()}
+    return held
 
 
 def batches(con, session_id):

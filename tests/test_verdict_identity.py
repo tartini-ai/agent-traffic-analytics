@@ -18,7 +18,8 @@ sys.path.insert(0, os.path.join(ROOT, "tests"))
 from test_lists_overlap import exclusive_address, shared_address  # noqa: E402
 from verdict_cases import (CHATGPT_USER, CHROME_MAC, GOOGLEBOT, HEADLESS, MANUS, declared, evidence,  # noqa: E402
                            first_address, forged, verified)
-from agentcake.detect import lists, verdict, verdict_identity  # noqa: E402
+import cake_home  # noqa: E402
+from agentcake.detect import lists, verdict, verdict_identity, webbotauth  # noqa: E402
 
 GPTBOT = "Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko); compatible; GPTBot/1.1; +https://openai.com/gptbot"
 OAI_SEARCHBOT = ("Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko); compatible; OAI-SearchBot/1.0; "
@@ -41,6 +42,10 @@ def reason_ids(identity):
 
 def find_reason(identity, reason_id):
     return next(r for r in identity.reasons if r["id"] == reason_id)
+
+
+def setUpModule():
+    cake_home.scratch(unittest.addModuleCleanup)  # the lists in use are read from the data folder
 
 
 class FromSignals(unittest.TestCase):
@@ -170,6 +175,27 @@ class Verifying(unittest.TestCase):
         outside = identify(uas=GOOGLEBOT)
         self.assertEqual((outside.entry, outside.status, outside.impersonating["id"]),
                          (None, "impersonation", "googlebot"))
+
+    def test_a_verified_signature_holds_from_outside_its_companys_published_ranges(self):
+        # docs/agents.md: a name from outside its company's ranges is impersonation unless a signature verifies it
+        google_agent = CHROME_MAC + " Google-Agent"
+        unsigned = identify(uas=google_agent)  # NOWHERE: in no published range
+        self.assertEqual((unsigned.status, unsigned.impersonating["id"]), ("impersonation", "google-agent"))
+        signed = identify(uas=google_agent, signatures={"collector": verified("agent.bot.goog")})
+        self.assertEqual((signed.entry["id"], signed.status, signed.via), ("google-agent", "verified", "signature"))
+
+    def test_a_signature_over_what_a_proxy_rewrites_leaves_the_name_to_the_ranges_that_confirm_it(self):
+        # docs/agents.md: such a mismatch isn't impersonation, and AgentCake then checks the name as it checks a bare
+        # Signature-Agent claim, against the ranges that confirm it (the public repository's #38): verified inside them;
+        # a plain browser's User-Agent, so the name can only come from Signature-Agent (fourth Codex review)
+        inside = first_address("google-user-triggered-agents")
+        claim = webbotauth.Verification(webbotauth.DECLARED, "claim-only", claimed="agent.bot.goog")  # no signature
+        claimed = identify(uas=CHROME_MAC, address=inside, signatures={"collector": claim})
+        self.assertEqual((claimed.entry["id"], claimed.status, claimed.via), ("google-agent", "verified", "ip"))
+        rewritten = forged("agent.bot.goog", covers='"@authority" "@path" "signature-agent"')
+        found = identify(uas=CHROME_MAC, address=inside, signatures={"collector": rewritten})
+        self.assertEqual((found.entry["id"], found.status, found.via), ("google-agent", "verified", "ip"))
+        self.assertEqual(reason_ids(found)[-2:], ["verify.signature-proxy", "verify.ip-range"])
 
     def test_local_mode_and_no_address_cannot_verify(self):
         local = identify(mode="local", uas=GOOGLEBOT)

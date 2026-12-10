@@ -1,11 +1,12 @@
-"""GET /api/web?range=24h|7d|30d|all: the dashboard's web analytics: how many visitors, and the
+"""GET /api/web?range=24h|7d|30d|all&intent=: the dashboard's web analytics: how many visitors, and the
 Sources, Devices and Geography tables, the way PostHog's web analytics shows them (Visitors = uniq(person_id) in
 products/web_analytics/backend/hogql_queries/web_overview.py; one row per breakdown value with its visitors and views
 in stats_table.py).
 
 First the sessions with data newer than their verdict are judged (judging.catch_up, as the dashboard does), and the
 range's sessions that no first page record has described yet are described from what was kept of them
-(web_props.fill, at most data/web_analytics.json fill_sessions per request). Then, over the sessions that count in
+(web_props.fill, at most data/web_analytics.json fill_sessions per request; one whose records this Python cannot read,
+zstd an AgentCake before 0.6.5 wrote, waits for a Python that reads them). Then, over the sessions that count in
 the range (visits.py: a session spans its browser's tabs; web_sessions.py reads what each one's numbers are made
 of: its page views in all its tabs, its visitor, source, device and place from its first tab):
 
@@ -57,7 +58,9 @@ of: its page views in all its tabs, its visitor, source, device and place from i
                pages call it (label, as /api/overview's agents_seen; name null and its category for one no name
                fits; a session two agents acted in, in two tabs, counts for each), most sessions first, then the
                label: {"name", "label", "category", "operator", "form", "sessions", "visitors", "page_views",
-               "active_ms", "pages_per_session"}, each counted as the cards and the Trends chart count it
+               "active_ms", "pages_per_session"}, each counted as the cards and the Trends chart count it; with
+               intent, only the sessions whose kept likely intent is that one (visit_intent.py: a session whose
+               intent is not computed yet is in none). The rest of the answer is every session's in the range
     paths      the Path table, over the Human and Agent sessions: per path (a page view's location.pathname, PostHog's
                $pathname) {"path", "agent", "human", "visitors", "agent_visitors", "human_visitors", "page_views",
                "agent_page_views", "human_page_views"}: the sessions that viewed it, their distinct visitors and
@@ -74,7 +77,7 @@ of: its page views in all its tabs, its visitor, source, device and place from i
 """
 from collections import defaultdict
 
-from agentcake import config, geoip, judging, store, timezone, web_props
+from agentcake import codecs, config, geoip, intent, judging, store, timezone, web_props
 from agentcake.api import answers, periods, places, visits, web_dimensions, web_sessions
 from agentcake.api.visits import AGENT_VERDICT, VERDICT
 from agentcake.datafiles import load
@@ -92,6 +95,7 @@ def settings():
 @answers.view
 def view(request):
     range_key = answers.choice(request, "range", periods.range_keys())
+    likely = answers.choice(request, "intent", intent.keys())
     judging.catch_up()
     c = config.load_cfg()
     now, zone = periods.now_ms(), timezone.chosen(c)
@@ -99,10 +103,11 @@ def view(request):
     scope = visits.Scope().between(start)
     con = visits.connect()
     try:
-        fill(con, scope)
-        sessions = web_sessions.load(con, scope)
-        _count_as(sessions, first_hashes(con))
-        paths = _paths(con, scope)
+        fill(con, scope)  # first: it writes, and the reads are one snapshot, so that no session shows two ways
+        with visits.snapshot(con):
+            sessions = web_sessions.load(con, scope)
+            _count_as(sessions, first_hashes(con))
+            paths = _paths(con, scope)
     finally:
         con.close()
     place = places.answer(c)
@@ -110,17 +115,25 @@ def view(request):
     return answers.ok({"visitors": visitors(sessions), "page_views": page_views(sessions),
                        "active_time": active_time(sessions),
                        "trends": trends(sessions, range_key, start, now, zone), "time_zone": timezone.short(zone, now),
-                       "agents": agents(sessions),
+                       "agents": agents(sessions, likely),
                        "paths": path_rows(paths, sessions), "tables": tables(counted, place["source"]),
                        "shown": settings()["rows_shown"], "place": place})
 
 
 def fill(con, scope):
-    """Describe the tab sessions of the scope's sessions that no first page record has (web_props.fill), in a
-    transaction of its own."""
+    """Describe the tab sessions of the scope's sessions that no first page record has (web_props.fill: each in a
+    savepoint of its own), holding the store's lock; not one with records this Python cannot read (see the module
+    docstring). First a look for any such tab without the look into its records' codecs, which reads each tab's
+    chunks: a range whose tabs are all described, as nearly every range is once each was filled, reads none."""
+    if not con.execute(f"SELECT 1 FROM {visits.SESSIONS} {visits.TABS} WHERE {scope.sql()} AND pw.entry_t IS NULL "
+                       "LIMIT 1", scope.args).fetchone():
+        return
+    readable, read = codecs.readable(), (web_props.SIGNALS, web_props.RAW)
     ids = [session_id for (session_id,) in con.execute(
         f"SELECT ps.id FROM {visits.SESSIONS} {visits.TABS} WHERE {scope.sql()} AND pw.entry_t IS NULL "
-        "ORDER BY ps.start_ms DESC LIMIT ?", scope.args + (settings()["fill_sessions"],))]
+        "AND NOT EXISTS (SELECT 1 FROM chunks c WHERE c.session_id = ps.id AND c.stream IN (?, ?) "
+        f"AND c.codec NOT IN ({','.join('?' * len(readable))})) ORDER BY ps.start_ms DESC LIMIT ?",
+        scope.args + read + readable + (settings()["fill_sessions"],))]
     if not ids:
         return
     with store.LOCK:
@@ -201,12 +214,12 @@ def _trend_numbers(sessions):
             "pages_per_session": views / len(sessions) if sessions else None}
 
 
-def agents(sessions):
+def agents(sessions, likely=None):
     """Top agents (see the module docstring): the Agent sessions grouped by what the pages call their agents, a
-    session two agents acted in (in two tabs) in each one's group."""
+    session two agents acted in (in two tabs) in each one's group; with likely, only that intent's sessions."""
     by_label, called = defaultdict(list), {}
     for session in sessions:
-        if session["verdict"] == AGENT_VERDICT:
+        if session["verdict"] == AGENT_VERDICT and likely in (None, session["intent"]):
             for one in session["agents"]:
                 by_label[one.label].append(session)
                 called[one.label] = one

@@ -8,8 +8,11 @@ is 404 on the public port; the local page does not answer on this computer's net
 headers count only on the public listener and only with trust_lb on, X-Forwarded-For and the like never; the
 visitor's place comes from the city database (one copied in while the server runs is used at once), never from a
 header; the visitor's address is in no file of CAKE_HOME, in no stored event and not in the server's output; collect,
-and only collect, answers a page on another origin (the subdomain route) with CORS, and its preflight with 204.
+and only collect, answers a page on another origin (the subdomain route) with CORS, and its preflight with 204. What
+anyone can send the public port (a request target or a body framing it cannot read, a body nested deeper than json
+reads) is refused, and the server goes on answering and writes no traceback.
 """
+import gzip
 import ipaddress
 import json
 import os
@@ -24,6 +27,7 @@ from unittest import mock
 TESTS = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [os.path.dirname(TESTS), TESTS]
 import geo_fixtures  # noqa: E402
+import cake_home  # noqa: E402
 from agentcake import config, edge_api, geoip, netfacts, routes, streams  # noqa: E402  (needs the path above)
 from agentcake.detect import lists  # noqa: E402
 from cake_server import (PREFIX, SERVER_MD, SITE_KEY, START_TIMEOUT_S, CakeServer, documented_public_routes,  # noqa: E402
@@ -205,6 +209,7 @@ class LoadBalancerHeaders(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
+        cake_home.scratch(cls.addClassCleanup)  # published_range() reads the lists in use from the data folder
         cls.address = published_agent_address()
         cls.expected_range = netfacts.published_range(cls.address)[0]
         trusting, not_trusting = CakeServer(trust_lb=True), CakeServer(trust_lb=False)
@@ -295,12 +300,12 @@ class UnreadableRequestTarget(unittest.TestCase):
         self.assertNotIn("Traceback", self.output)
 
 
-def status_of_post(port, path, framing):
-    """The status a listener answers a POST with these framing header lines and no body with; None when it closes
+def status_of_post(port, path, framing, body=b""):
+    """The status a listener answers a POST with these framing header lines and this body with; None when it closes
     the connection without an answer or is still waiting for a body after START_TIMEOUT_S."""
     lines = [f"POST {path} HTTP/1.1", f"Host: 127.0.0.1:{port}", "Content-Type: text/plain"] + framing
     with socket.create_connection(("127.0.0.1", port), timeout=START_TIMEOUT_S) as s:
-        s.sendall(("\r\n".join(lines) + "\r\n\r\n").encode("latin-1"))
+        s.sendall(("\r\n".join(lines) + "\r\n\r\n").encode("latin-1") + body)
         try:
             first = s.makefile("rb").readline().decode("latin-1")
         except TimeoutError:
@@ -314,7 +319,9 @@ class BodyFraming(unittest.TestCase):
     server read until the client hung up, and text made it write a traceback and answer nothing."""
 
     REFUSED = {("Content-Length: -1",): 400, ("Content-Length: ten",): 400, ("Content-Length: 5, 5",): 400,
-               ("Content-Length: 5", "Content-Length: 5"): 400, ("Transfer-Encoding: chunked",): 411}
+               ("Content-Length: \x0b5",): 400,  # a vertical tab is not HTTP's whitespace (RFC 9110 5.6.3)
+               ("Content-Length: 5", "Content-Length: 5"): 400, ("Transfer-Encoding: chunked",): 411,
+               ("Content-Length: " + "9" * 5000,): 413}  # more digits than int() reads (4,300): it raised
 
     @classmethod
     def setUpClass(cls):
@@ -325,6 +332,9 @@ class BodyFraming(unittest.TestCase):
                         for name, (port, prefix, _) in listeners.items() for framing in cls.REFUSED}
         cls.too_large = {name: status_of_post(port, prefix + routes.COLLECT, [f"Content-Length: {limit + 1}"])
                          for name, (port, prefix, limit) in listeners.items()}
+        padded = ["Content-Length: " + "0" * 5000 + "5"]  # in range, written with more digits than int() reads
+        cls.padded = {name: status_of_post(port, prefix + routes.COLLECT, padded, b"hello")
+                      for name, (port, prefix, _) in listeners.items()}
         cls.health = (http(cls.server.local + "/api/health")[0], http(cls.server.public + "/healthz")[0])
         cls.output = cls.server.stop()
 
@@ -338,8 +348,49 @@ class BodyFraming(unittest.TestCase):
     def test_a_length_over_the_limit_is_413_on_both_listeners(self):
         self.assertEqual(self.too_large, {"local": 413, "public": 413})
 
+    def test_a_length_in_range_written_with_leading_zeros_is_read(self):
+        """Its five bytes are read, and are no upload: 400, as any body that is not JSON."""
+        self.assertEqual(self.padded, {"local": 400, "public": 400})
+
     def test_the_listeners_go_on_answering_and_write_no_traceback(self):
         self.assertEqual(self.health, (200, 200))
+        self.assertNotIn("Traceback", self.output)
+
+
+def status_of_collect(url, body):
+    """The status collect answers a POST of body with, or None when the listener closes the connection without one."""
+    try:
+        return http(url + routes.COLLECT, body, {"Content-Type": "text/plain"}, "POST")[0]
+    except ConnectionError:
+        return None
+
+
+class NestedPastJson(unittest.TestCase):
+    """Anyone can post collect a body nested deeper than json reads: gzipped, about 2 KB, and a gzipped upload may
+    unzip to local_max_body_bytes on either listener. Both listeners refuse it 400, as any body that is not JSON,
+    record the next visit and write no traceback: they used to close the connection unanswered and write one each
+    time, before the site key was checked."""
+
+    DEPTH = 1_000_000  # levels: deeper than json reads in any thread (about 130,000 in a 16 MB stack)
+
+    @classmethod
+    def setUpClass(cls):
+        cls.server = CakeServer(trust_lb=False)
+        deep = gzip.compress(b'{"k":"' + SITE_KEY.encode() + b'","x":' + b"[" * cls.DEPTH + b"]" * cls.DEPTH + b"}")
+        bases = {"local": cls.server.local, "public": cls.server.public}
+        cls.statuses = {name: status_of_collect(base, deep) for name, base in bases.items()}
+        cls.visits = {name: status_of_collect(base, visit(f"afterdeep{name}")) for name, base in bases.items()}
+        cls.output = cls.server.stop()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.server.remove()
+
+    def test_both_listeners_refuse_it_400(self):
+        self.assertEqual(self.statuses, {"local": 400, "public": 400})
+
+    def test_the_next_visit_is_recorded_and_the_server_writes_no_traceback(self):
+        self.assertEqual(self.visits, {"local": 204, "public": 204})
         self.assertNotIn("Traceback", self.output)
 
 

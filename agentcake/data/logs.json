@@ -1,5 +1,5 @@
 {
-  "about": "Web server access logs for `agentcake logs import`: the formats AgentCake reads, what each web server's format string means, which lines are page requests, which of their headers go to AgentCake, and what the recommended formats add to the usual ones. A format is described by the web server's own format string and compiled into a parser, the idea GoAccess uses for its log formats (github.com/allinurl/goaccess, MIT); no GoAccess code is used. The format strings and config lines are the same as in docs/nginx.conf.example, docs/apache.conf.example and docs/Caddyfile.example, which tests/test_log_formats.py checks.",
+  "about": "Web server access logs for `agentcake logs import`: the formats AgentCake reads, what each web server's format string means, which lines are page requests, which of their headers go to AgentCake, and what the recommended formats add to the usual ones. A recommended format that changes gets a new name and replaces the one before it (replaces): a log in the earlier one is still read, also when the site changes its format within one file, and an AgentCake reads each name as the format it was then. A format is described by the web server's own format string and compiled into a parser, the idea GoAccess uses for its log formats (github.com/allinurl/goaccess, MIT); no GoAccess code is used. The format strings and config lines are the same as in docs/nginx.conf.example, docs/apache.conf.example and docs/Caddyfile.example, which tests/test_log_formats.py checks.",
 
   "formats": {
     "caddy-json": {
@@ -11,22 +11,35 @@
       "schemes": {"tls": "https", "plain": "http"},
       "config": ["\tlog {", "\t\toutput file /var/log/caddy/agentcake.log", "\t\tformat json", "\t}"]
     },
-    "nginx-agentcake": {
+    "nginx-agentcake-2": {
       "server": "nginx",
-      "about": "The recommended nginx format: the time in milliseconds, the Host, and the headers that tell browsers, signed agents and automation apart.",
-      "template": "$remote_addr [$msec] \"$request\" $status $scheme \"$http_host\" \"$http_user_agent\" \"$http_accept_language\" \"$http_sec_fetch_site\" \"$http_sec_fetch_mode\" \"$http_sec_fetch_dest\" \"$http_sec_fetch_user\" \"$http_sec_ch_ua\" \"$http_signature_agent\" \"$http_signature_input\" \"$http_signature\"",
+      "about": "The recommended nginx format: the time in milliseconds, the Host, the headers that tell browsers, signed agents and automation apart, and Sec-Purpose, which a page request made in advance carries. Sec-Purpose has a key in front of it (sec_purpose=), so that a line of nginx-agentcake with a field of a site's own added at the end is not read as this format, with that field's value as Sec-Purpose.",
+      "replaces": "nginx-agentcake",
+      "template": "$remote_addr [$msec] \"$request\" $status $scheme \"$http_host\" \"$http_user_agent\" \"$http_accept_language\" \"$http_sec_fetch_site\" \"$http_sec_fetch_mode\" \"$http_sec_fetch_dest\" \"$http_sec_fetch_user\" \"$http_sec_ch_ua\" \"$http_signature_agent\" \"$http_signature_input\" \"$http_signature\" sec_purpose=\"$http_sec_purpose\"",
       "config": ["log_format agentcake '$remote_addr [$msec] \"$request\" $status $scheme \"$http_host\" '",
                  "                     '\"$http_user_agent\" \"$http_accept_language\" '",
                  "                     '\"$http_sec_fetch_site\" \"$http_sec_fetch_mode\" \"$http_sec_fetch_dest\" \"$http_sec_fetch_user\" '",
-                 "                     '\"$http_sec_ch_ua\" \"$http_signature_agent\" \"$http_signature_input\" \"$http_signature\"';",
+                 "                     '\"$http_sec_ch_ua\" \"$http_signature_agent\" \"$http_signature_input\" \"$http_signature\" '",
+                 "                     'sec_purpose=\"$http_sec_purpose\"';",
                  "access_log /var/log/nginx/agentcake.log agentcake;"]
+    },
+    "nginx-agentcake": {
+      "server": "nginx",
+      "about": "The nginx format recommended up to AgentCake 0.6.4: nginx-agentcake-2 without Sec-Purpose. It is still read.",
+      "template": "$remote_addr [$msec] \"$request\" $status $scheme \"$http_host\" \"$http_user_agent\" \"$http_accept_language\" \"$http_sec_fetch_site\" \"$http_sec_fetch_mode\" \"$http_sec_fetch_dest\" \"$http_sec_fetch_user\" \"$http_sec_ch_ua\" \"$http_signature_agent\" \"$http_signature_input\" \"$http_signature\""
+    },
+    "apache-agentcake-2": {
+      "server": "apache",
+      "about": "The recommended Apache format (mod_log_config): the same fields as nginx-agentcake-2, the time in milliseconds when the request began.",
+      "replaces": "apache-agentcake",
+      "template": "%a [%{msec}t] \"%r\" %>s \"%{Host}i\" \"%{User-Agent}i\" \"%{Accept-Language}i\" \"%{Sec-Fetch-Site}i\" \"%{Sec-Fetch-Mode}i\" \"%{Sec-Fetch-Dest}i\" \"%{Sec-Fetch-User}i\" \"%{Sec-CH-UA}i\" \"%{Signature-Agent}i\" \"%{Signature-Input}i\" \"%{Signature}i\" sec_purpose=\"%{Sec-Purpose}i\"",
+      "config": ["LogFormat \"%a [%{msec}t] \\\"%r\\\" %>s \\\"%{Host}i\\\" \\\"%{User-Agent}i\\\" \\\"%{Accept-Language}i\\\" \\\"%{Sec-Fetch-Site}i\\\" \\\"%{Sec-Fetch-Mode}i\\\" \\\"%{Sec-Fetch-Dest}i\\\" \\\"%{Sec-Fetch-User}i\\\" \\\"%{Sec-CH-UA}i\\\" \\\"%{Signature-Agent}i\\\" \\\"%{Signature-Input}i\\\" \\\"%{Signature}i\\\" sec_purpose=\\\"%{Sec-Purpose}i\\\"\" agentcake",
+                 "CustomLog \"${APACHE_LOG_DIR}/agentcake.log\" agentcake"]
     },
     "apache-agentcake": {
       "server": "apache",
-      "about": "The recommended Apache format (mod_log_config): the same fields as nginx-agentcake, the time in milliseconds when the request began.",
-      "template": "%a [%{msec}t] \"%r\" %>s \"%{Host}i\" \"%{User-Agent}i\" \"%{Accept-Language}i\" \"%{Sec-Fetch-Site}i\" \"%{Sec-Fetch-Mode}i\" \"%{Sec-Fetch-Dest}i\" \"%{Sec-Fetch-User}i\" \"%{Sec-CH-UA}i\" \"%{Signature-Agent}i\" \"%{Signature-Input}i\" \"%{Signature}i\"",
-      "config": ["LogFormat \"%a [%{msec}t] \\\"%r\\\" %>s \\\"%{Host}i\\\" \\\"%{User-Agent}i\\\" \\\"%{Accept-Language}i\\\" \\\"%{Sec-Fetch-Site}i\\\" \\\"%{Sec-Fetch-Mode}i\\\" \\\"%{Sec-Fetch-Dest}i\\\" \\\"%{Sec-Fetch-User}i\\\" \\\"%{Sec-CH-UA}i\\\" \\\"%{Signature-Agent}i\\\" \\\"%{Signature-Input}i\\\" \\\"%{Signature}i\\\"\" agentcake",
-                 "CustomLog \"${APACHE_LOG_DIR}/agentcake.log\" agentcake"]
+      "about": "The Apache format recommended up to AgentCake 0.6.4: apache-agentcake-2 without Sec-Purpose. It is still read.",
+      "template": "%a [%{msec}t] \"%r\" %>s \"%{Host}i\" \"%{User-Agent}i\" \"%{Accept-Language}i\" \"%{Sec-Fetch-Site}i\" \"%{Sec-Fetch-Mode}i\" \"%{Sec-Fetch-Dest}i\" \"%{Sec-Fetch-User}i\" \"%{Sec-CH-UA}i\" \"%{Signature-Agent}i\" \"%{Signature-Input}i\" \"%{Signature}i\""
     },
     "combined": {
       "server": "nginx",
@@ -35,7 +48,8 @@
       "apache_template": "%h %l %u %t \"%r\" %>s %b \"%{Referer}i\" \"%{User-Agent}i\""
     }
   },
-  "detect": {"order": ["caddy-json", "nginx-agentcake", "apache-agentcake", "combined"], "sample_lines": 50},
+  "detect": {"order": ["caddy-json", "nginx-agentcake-2", "nginx-agentcake", "apache-agentcake-2", "apache-agentcake",
+                       "combined"], "sample_lines": 50},
   "servers": {"about": "How each web server is named in what `logs formats` prints.", "nginx": "nginx",
               "apache": "Apache", "caddy": "Caddy"},
   "custom": {"about": "The names of a format given by its own format string (--nginx-format, --apache-format).",
@@ -47,13 +61,13 @@
     "roles": {"remote_addr": "ip", "realip_remote_addr": "ip", "msec": "time_s", "time_local": "time_clf",
               "time_iso8601": "time_iso", "request": "request", "request_method": "method", "request_uri": "target",
               "uri": "path", "args": "query", "server_protocol": "protocol", "status": "status", "http_host": "host",
-              "host": "host", "scheme": "scheme"}
+              "host": "server_name", "scheme": "scheme"}
   },
   "apache": {
     "about": "mod_log_config directives (httpd.apache.org/docs/2.4/mod/mod_log_config.html) that carry a field AgentCake reads; %{Name}i is the request header Name. %t without an argument is written in brackets. Other directives are matched and left out.",
     "header_letter": "i",
     "roles": {"a": "ip", "h": "ip", "t": "time_clf_bracketed", "r": "request", "m": "method", "U": "path", "q": "query_marked",
-              "H": "protocol", "s": "status", "V": "host"},
+              "H": "protocol", "s": "status", "V": "server_name"},
     "time_arguments": {"msec": "time_ms", "begin:msec": "time_ms", "end:msec": "time_ms", "sec": "time_sec",
                        "begin:sec": "time_sec", "end:sec": "time_sec", "usec": "time_us", "begin:usec": "time_us",
                        "end:usec": "time_us"}
@@ -72,18 +86,21 @@
   },
 
   "send_headers": {
-    "about": "The headers of a page request sent to AgentCake: what the network facts keep (data/netfacts.json) and what verifies a Web Bot Auth signature. Never cookies, credentials or the Referer, even when a log holds them (Caddy logs every header).",
+    "about": "The headers of a page request sent to AgentCake: what the network facts keep (data/netfacts.json) and what verifies a Web Bot Auth signature. Never cookies, credentials or the Referer, even when a log holds them (Caddy logs every header). Since 0.6.5 each envelope also says which of them its format logs (fields.logged), so that a header the format logs and the request did not send is known to be missing. An import before 0.6.5 sent no such list, nor the headers in unsent_by_earlier_imports: for its envelopes, and the rows kept from them, the format's own fields are read without those, which stay unknown.",
     "names": ["user-agent", "accept-language", "sec-fetch-site", "sec-fetch-mode", "sec-fetch-dest", "sec-fetch-user",
-              "sec-ch-ua", "sec-ch-ua-mobile", "sec-ch-ua-platform", "signature-agent", "signature-input", "signature"]
+              "sec-ch-ua", "sec-ch-ua-mobile", "sec-ch-ua-platform", "signature-agent", "signature-input", "signature",
+              "sec-purpose"],
+    "unsent_by_earlier_imports": ["sec-purpose"]
   },
 
   "recommended": {
-    "about": "What the recommended formats log beyond combined, and whether every current browser sends it on a page request (always_sent): one of those empty on every line of a log is likely removed on the way, by a proxy or a CDN. host is the Host header; a signature over @authority cannot be checked without it.",
+    "about": "What the recommended formats log beyond combined, and whether every current browser sends it on a page request (always_sent): one of those empty on every line of a log is likely removed on the way, by a proxy or a CDN. host is the Host header; a signature over @authority cannot be checked without it. sec-purpose is sent only on a page request made in advance (a prefetch or prerender).",
     "fields": {"host": {"always_sent": true}, "user-agent": {"always_sent": true}, "accept-language": {"always_sent": true},
                "sec-fetch-site": {"always_sent": true}, "sec-fetch-mode": {"always_sent": true},
                "sec-fetch-dest": {"always_sent": true}, "sec-fetch-user": {"always_sent": false},
                "sec-ch-ua": {"always_sent": false}, "signature-agent": {"always_sent": false},
-               "signature-input": {"always_sent": false}, "signature": {"always_sent": false}},
+               "signature-input": {"always_sent": false}, "signature": {"always_sent": false},
+               "sec-purpose": {"always_sent": false}},
     "empty_min_requests": 20
   },
 

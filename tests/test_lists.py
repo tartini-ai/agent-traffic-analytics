@@ -4,18 +4,18 @@
 
 Checks the bundled lists in agentcake/data/lists/: ten self-declared User-Agents get the right name and category
 (threshold A7: AI working for a human is an Agent, a named non-agent program is a Bot), the classes PostHog can name
-are named too, ordinary browsers are never named, an address is placed in the published range it
-belongs to and then forgotten, the age of the lists is reported against its age limit, and none of it opens a socket
-; the signers are checked in test_lists_signers.py. Addresses used here are read from the bundled ranges at
-test time or come from the documentation ranges of RFC 5737, so no real visitor address appears in this file.
+are named too, ordinary browsers are never named, an address is placed in the published range it belongs to and
+then forgotten, and none of it opens a socket. The signers are checked in test_lists_signers.py, the lists' age
+and which copy is used in test_lists_snapshot.py. Addresses used here are read from the bundled ranges at test
+time or come from the documentation ranges of RFC 5737, so no real visitor address appears in this file.
 """
-import datetime, ipaddress, json, os, shutil, socket, sys, tempfile, unittest
+import datetime, ipaddress, json, os, socket, sys, tempfile, unittest
 from unittest import mock
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, HERE)
 
-from agentcake.detect import lists  # noqa: E402
+from agentcake.detect import lists, lists_compat  # noqa: E402
 
 BUNDLED = os.path.join(HERE, "agentcake", "data", "lists")
 TEST_NET = "192.0.2.10"  # RFC 5737 documentation range: in nobody's published list
@@ -115,6 +115,20 @@ class NamesTest(unittest.TestCase):
         self.assertEqual((claude["name"], claude["matched"]), ("Claude Duet", "Claude-Agent"))
         self.assertEqual((grok["id"], grok["category"], grok["evidence"]), ("grok-bot", "agent", "unverified"))
 
+    def test_every_names_own_user_agent_names_it_and_nothing_else(self):
+        # Two entries that match the same User-Agent name nothing (a conflict) or take each other's: MiniMaxAgent/1.0,
+        # node and Ruby named nothing, and Java/<version> went to a second Java entry, until they became one entry each.
+        sample = {"token": "{}", "word": "{}", "versioned": "{}/1.0", "exact": "{}", "prefix": "{}1.0"}  # regex: none
+        with open(os.path.join(BUNDLED, "names.json"), encoding="utf-8") as f:
+            entries = json.load(f)["names"]
+        for entry in entries:
+            for pattern in entry["patterns"]:
+                if pattern["match"] in sample:
+                    ua = sample[pattern["match"]].format(pattern["text"])
+                    with self.subTest(ua=ua):
+                        found = self.snapshot.match_ua(ua) or {}
+                        self.assertEqual((found.get("id"), found.get("conflict")), (entry["id"], None))
+
     def test_grok_bot_is_distinct_from_other_grok_user_agents(self):
         for ua, name in (("GrokAgent/1.0", "grok-bot"), ("grok-agent/1.0", "grok-agent"), ("GrokBot/1.0", "grokbot")):
             with self.subTest(ua=ua):
@@ -190,6 +204,31 @@ class NamesTest(unittest.TestCase):
         self.assertEqual(self.snapshot.name("claude-chrome")["row"], "ai")
         self.assertIsNone(self.snapshot.name("no-such-name"))
 
+    def test_a_name_a_verdict_kept_stands_for_its_entry_now_or_before_it_was_renamed(self):
+        # api/rows.py: a tab judged before 0.6.5 kept claude-agent's earlier name, its User-Agent token
+        self.assertEqual(self.snapshot.named("Claude Duet")["id"], "claude-agent")
+        self.assertEqual(self.snapshot.named("Claude-Agent")["name"], "Claude Duet")
+        self.assertEqual(self.snapshot.named("Cursor")["id"], "cursor", "a name now, though another entry's token")
+        self.assertIsNone(self.snapshot.named("Claude Code"), "a name two entries have stands for neither")
+        self.assertIsNone(self.snapshot.named("No Such Agent"))
+
+    def test_the_names_kept_for_an_entry_pick_it_alike(self):
+        # api/visits.py's agent filter: the name now and the one a tab judged before 0.6.5 kept pick one agent
+        self.assertEqual(self.snapshot.alike("Claude Duet"), ["Claude Duet", "Claude-Agent"])
+        self.assertEqual(self.snapshot.alike("Claude-Agent"), ["Claude-Agent", "Claude Duet"])
+        # a name two entries have now (claude-code, claude-code-mcp-client) and the names kept for each: one agent
+        self.assertEqual(self.snapshot.alike("Claude Code")[0], "Claude Code")
+        self.assertLessEqual({"Claude-Code", "claude-code-mcp-client"}, set(self.snapshot.alike("Claude Code")))
+        self.assertIn("Claude Code", self.snapshot.alike("Claude-Code"))
+        self.assertEqual(self.snapshot.alike("No Such Agent"), ["No Such Agent"])
+
+    def test_a_kept_name_stands_for_one_entry_or_none(self):
+        # A: a's name and b's token; A-Bot: a's token alone; B-Bot: a regular expression; Twice: a's and b's
+        entries = {"a": {"name": "A", "patterns": [{"match": "token", "text": text} for text in ("A-Bot", "Twice")]},
+                   "b": {"name": "B", "patterns": [{"match": match, "text": text} for match, text in
+                                                   (("token", "A"), ("regex", "B-Bot"), ("word", "Twice"))]}}
+        self.assertEqual(lists_compat.named_ids(entries), {"A": "a", "B": "b", "A-Bot": "a"})
+
     def test_claude_in_chrome_goes_by_its_product_name(self):
         # botscent still lists it as Claude for Chrome, its earlier name: the recipe (sources.json) corrects it, and
         # no other data file says the old name (rule titles, reasons)
@@ -209,6 +248,14 @@ class NamesTest(unittest.TestCase):
         self.assertIsNone(self.snapshot.match_ua("Mozilla/5.0"))
         self.assertEqual([h["id"] for h in self.snapshot.ua_hints("Mozilla/5.0")], ["bare-mozilla-ua"])
         self.assertEqual(self.snapshot.ua_hints(HUMANS[0]), [])
+        # PostHog calls two forged shapes Truncated WebKit UA: cut short after Safari/537.3, or after AppleWebKit/537.36
+        cut = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36"
+        for ua in (cut + " (KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.3", cut):
+            self.assertIsNone(self.snapshot.match_ua(ua), ua)
+            self.assertEqual([h["id"] for h in self.snapshot.ua_hints(ua)], ["truncated-webkit-ua"], ua)
+        with open(os.path.join(BUNDLED, "names.json"), encoding="utf-8") as f:
+            names = json.load(f)
+        self.assertEqual({h["id"] for h in names["hints"]} & {n["id"] for n in names["names"]}, set())  # none names
 
 
 class AddressesTest(unittest.TestCase):
@@ -260,103 +307,6 @@ class AddressesTest(unittest.TestCase):
         # published_range() of 0.3.3: the first range of any kind in the file's order, as (label, kind).
         self.assertEqual(self.snapshot.first_range(first_address(self.snapshot, "cloudflare")), ("Cloudflare", "cdn"))
         self.assertIsNone(self.snapshot.first_range(TEST_NET))
-
-
-class StatusTest(unittest.TestCase):
-    def setUp(self):
-        self.snapshot = lists.Lists.load(BUNDLED)
-        self.built = datetime.date.fromisoformat(self.snapshot.built)
-
-    def test_age_against_the_limit(self):
-        fresh = self.snapshot.status(max_age_days=30, today=self.built + datetime.timedelta(days=30))
-        stale = self.snapshot.status(max_age_days=30, today=self.built + datetime.timedelta(days=31))
-        self.assertEqual((fresh["age_days"], fresh["stale"]), (30, False))
-        self.assertEqual((stale["age_days"], stale["stale"]), (31, True))
-        self.assertEqual(stale["location"], "bundled")
-
-    def test_a_clock_behind_the_build_date_reads_as_the_build_day(self):
-        # A computer whose clock is behind the day the lists were built (a wrong clock, a fixed demo clock) must not
-        # read "Built on <date> (-3 days ago)." in Settings or "-3 day(s) old" in doctor.
-        behind = self.snapshot.status(max_age_days=30, today=self.built - datetime.timedelta(days=3))
-        self.assertEqual((behind["age_days"], behind["stale"]), (0, False))
-
-    def test_status_lists_every_source_with_its_snapshot(self):
-        sources = self.snapshot.status(max_age_days=30, today=self.built)["sources"]
-        for name in ("botscent", "posthog", "ai-robots-txt"):
-            self.assertRegex(sources[name]["commit"], "^[0-9a-f]{40}$")
-
-
-def copy_bundled(root, built):
-    """The release's lists as an update dated `built` under root (its folder, written in place)."""
-    target = os.path.join(root, built)
-    os.makedirs(target)
-    for name in lists.SNAPSHOT_FILES:
-        with open(os.path.join(BUNDLED, name), encoding="utf-8") as f:
-            data = json.load(f)
-        data["built"] = built
-        with open(os.path.join(target, name), "w", encoding="utf-8") as f:
-            json.dump(data, f)
-    return target
-
-
-def shifted(days):
-    """The release's lists' date moved by days."""
-    return str(datetime.date.fromisoformat(lists.Lists.load(BUNDLED).built) + datetime.timedelta(days=days))
-
-
-class SnapshotChoiceTest(unittest.TestCase):
-    def setUp(self):
-        self.root = tempfile.mkdtemp(prefix="cake-lists-")
-        self.addCleanup(shutil.rmtree, self.root)
-
-    def copy_bundled(self, built):
-        return copy_bundled(self.root, built)
-
-    def shifted(self, days):
-        return shifted(days)
-
-    def test_a_newer_update_is_used(self):
-        newer = self.copy_bundled(self.shifted(5))
-        chosen = lists.Lists.load(BUNDLED, user_root=self.root)
-        self.assertEqual((chosen.built, chosen.location), (self.shifted(5), newer))
-
-    def test_an_older_update_loses_to_a_newer_release(self):
-        self.copy_bundled(self.shifted(-5))
-        self.assertEqual(lists.Lists.load(BUNDLED, user_root=self.root).location, "bundled")
-
-    def test_a_broken_update_is_ignored(self):
-        broken = self.copy_bundled(self.shifted(5))
-        with open(os.path.join(broken, "names.json"), "w", encoding="utf-8") as f:
-            f.write("{ not json")
-        self.assertEqual(lists.Lists.load(BUNDLED, user_root=self.root).location, "bundled")
-
-    def test_an_incomplete_update_is_ignored(self):
-        partial = self.copy_bundled(self.shifted(5))
-        os.remove(os.path.join(partial, "signers.json"))
-        self.assertEqual(lists.Lists.load(BUNDLED, user_root=self.root).location, "bundled")
-
-
-class CurrentTest(unittest.TestCase):
-    """current(): the lists in use for this CAKE_HOME, kept for the process until an update changes its dated copies,
-    whichever process wrote it (`agentcake lists update` beside a running serve, or another serve)."""
-
-    def setUp(self):
-        environment = mock.patch.dict(os.environ, {"CAKE_HOME": tempfile.mkdtemp(prefix="cake-lists-")})
-        environment.start()
-        self.addCleanup(environment.stop)
-        self.addCleanup(shutil.rmtree, os.environ["CAKE_HOME"])
-        lists.reload()
-        self.addCleanup(lists.reload)
-
-    def test_the_lists_are_read_once_while_no_update_comes(self):
-        self.assertIs(lists.current(), lists.current())
-
-    def test_an_update_another_process_wrote_is_used_without_a_restart(self):
-        self.assertEqual(lists.current().location, "bundled")
-        newer = copy_bundled(lists.user_root(), shifted(5))
-        self.assertEqual(lists.current().location, newer)
-        newest = copy_bundled(lists.user_root(), shifted(6))
-        self.assertEqual(lists.current().location, newest)
 
 
 class NoNetworkTest(unittest.TestCase):

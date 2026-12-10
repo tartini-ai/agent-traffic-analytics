@@ -25,9 +25,11 @@ export type ReplaySource = {
   end_ms: number
 }
 
-/** A replay is there to play unless it was deleted or never had anything in it ("dropped" still plays what is left). */
+/** A replay is there to play unless it was deleted, can't be read on this Python or never had anything in it
+ * ("dropped" still plays what is left). */
 export const playable = (replay: Pick<ReplayInfo, "chunks" | "missing">) =>
-  replay.chunks.length > 0 && replay.missing !== "freed" && replay.missing !== "none"
+  replay.chunks.length > 0 && replay.missing !== "freed" && replay.missing !== "unreadable" && replay.missing !== "no_lzma" &&
+  replay.missing !== "none"
 
 /** Pages belonging to one tab (and, when a tab resumed in disjoint parts after idle, only this part's window). */
 function pagesFor(d: SessionDetail, tab: number, index: number): SessionPage[] {

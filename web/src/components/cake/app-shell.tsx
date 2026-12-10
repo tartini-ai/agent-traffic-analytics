@@ -1,8 +1,9 @@
 // Top bar + page frame. Navigation uses Button (ghost; outline for the current page); `project` is the website's link
-// beside the logo (ProjectLink); the Style menu sits at the bar's end (StyleMenu, DESIGN.md §17). DESIGN.md §6. In
-// Minimal the pages are tabs, the current one underlined.
+// beside the logo (ProjectLink); then the Style menu (StyleMenu, DESIGN.md §17) and, on the dashboard at a web address
+// with a login, `logOut` (LogOutButton, §6.7) at the bar's end. DESIGN.md §6. In Minimal the pages are tabs, the
+// current one underlined.
 import type { ReactNode } from "react"
-import { Activity, List, Settings } from "lucide-react"
+import { Activity, List, LogOut, Settings } from "lucide-react"
 import { Link, NavLink } from "react-router"
 import { Button } from "@/components/ui/button"
 import { PRODUCT_NAME } from "@/lib/product"
@@ -19,7 +20,7 @@ const NAV = [
 /** Minimal's top bar items: as tall as the bar, no frame, the current page underlined at the bar's foot. */
 const NAV_MINIMAL = "minimal:h-auto minimal:self-stretch minimal:rounded-none minimal:border-x-0 minimal:border-t-0 minimal:border-b-3 minimal:border-b-transparent minimal:bg-transparent minimal:px-3 minimal:font-medium minimal:text-muted-foreground minimal:hover:bg-muted minimal:hover:text-foreground minimal:aria-[current=page]:border-b-foreground minimal:aria-[current=page]:font-semibold minimal:aria-[current=page]:text-foreground"
 
-export function AppShell({ project, children }: { project?: ReactNode; children: ReactNode }) {
+export function AppShell({ project, logOut, children }: { project?: ReactNode; logOut?: ReactNode; children: ReactNode }) {
   return (
     <div className="min-h-svh overflow-x-clip">
       <header className="sticky top-0 z-10 border-b-2 border-line bg-background minimal:border-b minimal:bg-card">
@@ -40,9 +41,20 @@ export function AppShell({ project, children }: { project?: ReactNode; children:
             ))}
           </nav>
           <StyleMenu />
+          {logOut}
         </div>
       </header>
       <main className="mx-auto max-w-6xl px-4 pt-6 pb-16">{children}</main>
     </div>
+  )
+}
+
+/** "Log out" at the end of the top bar on the dashboard at a web address (pages/login.tsx): this browser's login ends.
+ *  Below lg only its icon shows, as for the pages and the Style menu; busy while the request is on its way. */
+export function LogOutButton({ onClick, busy = false }: { onClick: () => void; busy?: boolean }) {
+  return (
+    <Button variant="ghost" onClick={onClick} disabled={busy} aria-busy={busy || undefined}>
+      <LogOut aria-hidden /><span className="max-lg:sr-only">{WORDS.login.logOut}</span>
+    </Button>
   )
 }

@@ -5,7 +5,10 @@
 //   visitor.js and session.js from agentcake/static/src/ there, with the tab's real sessionStorage and localStorage and
 //   stand-ins for the parts session.js talks to (as tests/browser/session_logic.mjs does in Node). A browser cannot
 //   be made to wait 30 minutes (Playwright's fake clock moves performance.now() but not the timeStamp of DOM events),
-//   so each activity is given its time.
+//   so each activity is given its time. In the scenarios of two tabs, what one tab writes to localStorage reaches the
+//   other half a second late, in order (an init script): another tab's write reaches a tab's process a moment later,
+//   and on a slow machine after the driver's next step. So a tab whose next step depends on what the other wrote takes
+//   it once it reads that (seen: a mark written after it, up to 10 s).
 // And <out>/script.json: the whole cake.js on the test pages, in real time: two tabs, a window one of them opens with
 //   window.open, then reset() in the first tab and a click in the second (the uploads are in <out>/collect.ndjson).
 import { readFileSync } from 'node:fs'
@@ -30,6 +33,8 @@ const HOUR = 60 * MINUTE
 const T0 = 1794518371300
 const SEND_MS = CFG.batch.interval_min_ms + 1500 // a timer batch has gone, and its answer arrived
 const SYNC_MS = CFG.session.persist_every_ms + 200 // a tab reads the browser's session again after this much activity
+const SEEN_MS = 10000 // the longest a tab waits to read what another wrote (half a second here, more on a slow machine)
+const MARK = 'test_mark' // a key of localStorage that cake.js does not use
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 const blank = (n) => `${args.base}/pages/plain.html?nocake=1&tab=${n}` // a page of the site without cake.js
 
@@ -84,6 +89,17 @@ const call = (page, name, t) => page.evaluate(({ name, t }) => window.__cake[nam
 const whys = (page) => page.evaluate(() => window.__cake.whys())
 const storage = (page) => page.evaluate(() => ({ tab: { ...sessionStorage }, browser: { ...localStorage } }))
 const ids = (state) => state.ids
+let marks = 0
+
+/** Waits until `to` reads what `from` has written to localStorage. Writes reach another tab's process later, in the
+ * order written, so it waits for a mark `from` writes after them. Up to SEEN_MS; past that the scenario goes on, and
+ * its check fails as the tab did not take what the other wrote. */
+async function seen(from, to) {
+  const mark = String(++marks)
+  await from.evaluate(([key, value]) => localStorage.setItem(key, value), [MARK, mark])
+  const end = Date.now() + SEEN_MS
+  while (Date.now() < end && await to.evaluate((key) => localStorage.getItem(key), MARK) !== mark) await sleep(20)
+}
 
 /** Each scenario in a profile of its own. */
 async function scenario(browser, fn, contextOptions = {}) {
@@ -99,19 +115,22 @@ const rules = {
   async two_tabs(context) {
     const one = await open(context, 1)
     const two = await open(context, 2)
-    return { one: ids(await call(one, 'begin', T0)), two: ids(await call(two, 'begin', T0 + MINUTE)) }
+    const first = ids(await call(one, 'begin', T0))
+    await seen(one, two)
+    return { one: first, two: ids(await call(two, 'begin', T0 + MINUTE)) }
   },
 
   // tab 1 acts every 5 minutes; tab 2, quiet for 40 minutes, then acts: the same browser session, tab 2's own cut
   async idle_tab(context) {
     const one = await open(context, 1)
     const two = await open(context, 2)
-    const first = { one: ids(await call(one, 'begin', T0)), two: ids(await call(two, 'begin', T0)) }
+    const first = { one: ids(await call(one, 'begin', T0)) }
+    await seen(one, two)
+    first.two = ids(await call(two, 'begin', T0))
     for (let minutes = 5; minutes <= 40; minutes += 5) await call(one, 'act', T0 + minutes * MINUTE)
-    const after = {
-      one: ids(await call(one, 'act', T0 + 40 * MINUTE + SYNC_MS)),
-      two: ids(await call(two, 'act', T0 + 40 * MINUTE + 2 * SYNC_MS))
-    }
+    const after = { one: ids(await call(one, 'act', T0 + 40 * MINUTE + SYNC_MS)) }
+    await seen(one, two)
+    after.two = ids(await call(two, 'act', T0 + 40 * MINUTE + 2 * SYNC_MS))
     return { first, after, whys: { one: await whys(one), two: await whys(two) } }
   },
 
@@ -119,11 +138,13 @@ const rules = {
   async all_idle(context) {
     const one = await open(context, 1)
     const two = await open(context, 2)
-    const first = { one: ids(await call(one, 'begin', T0)), two: ids(await call(two, 'begin', T0 + MINUTE)) }
-    const after = {
-      one: ids(await call(one, 'act', T0 + 32 * MINUTE)),
-      two: ids(await call(two, 'act', T0 + 33 * MINUTE))
-    }
+    const first = { one: ids(await call(one, 'begin', T0)) }
+    await seen(one, two)
+    first.two = ids(await call(two, 'begin', T0 + MINUTE))
+    await seen(two, one)
+    const after = { one: ids(await call(one, 'act', T0 + 32 * MINUTE)) }
+    await seen(one, two)
+    after.two = ids(await call(two, 'act', T0 + 33 * MINUTE))
     return { first, after, whys: { one: await whys(one), two: await whys(two) } }
   },
 
@@ -134,12 +155,17 @@ const rules = {
     const first = { one: ids(await call(one, 'begin', T0)) }
     let t = T0
     for (; t <= T0 + 24 * HOUR; t += 10 * MINUTE) {
-      if (t === T0 + 12 * HOUR) first.two = ids(await call(two, 'begin', t))
+      if (t === T0 + 12 * HOUR) {
+        await seen(one, two)
+        first.two = ids(await call(two, 'begin', t))
+      }
       await call(one, 'act', t)
       if (first.two && t + SYNC_MS <= T0 + 24 * HOUR) await call(two, 'act', t + SYNC_MS)
     }
-    return { first, after: { one: ids(await call(one, 'act', t)), two: ids(await call(two, 'act', t + SYNC_MS)) },
-      whys: { one: await whys(one), two: await whys(two) } }
+    const after = { one: ids(await call(one, 'act', t)) }
+    await seen(one, two)
+    after.two = ids(await call(two, 'act', t + SYNC_MS))
+    return { first, after, whys: { one: await whys(one), two: await whys(two) } }
   },
 
   // window.open (Chromium copies sessionStorage to it) and a duplicated tab (its storage copied as Chrome copies it)
@@ -176,8 +202,11 @@ const rules = {
   async reset(context) {
     const one = await open(context, 1)
     const two = await open(context, 2)
-    const first = { one: await call(one, 'begin', T0), two: await call(two, 'begin', T0) }
+    const first = { one: await call(one, 'begin', T0) }
+    await seen(one, two)
+    first.two = await call(two, 'begin', T0)
     const one2 = await call(one, 'reset', T0 + MINUTE)
+    await seen(one, two)
     const two2 = await call(two, 'act', T0 + 2 * MINUTE)
     const log = await two.evaluate(() => window.__cake.log.map((entry) => entry.slice(0, 2)))
     return { first, after: { one: one2, two: two2 }, whys: { one: await whys(one), two: await whys(two) }, log }
@@ -224,9 +253,59 @@ const fullQuota = () => {
     return setItem.call(this, key, value)
   }
 }
-const INIT = { refused: refuseLocalStorage, quota: fullQuota }
+/** A tab of a slow machine: what other tabs write to localStorage reaches it LAG_MS late, in the order written. Its own
+ * writes it sees at once, and one it makes after another tab's write has reached it outlasts that write. */
+const lagging = () => {
+  const LAG_MS = 500
+  let local
+  try {
+    local = window.localStorage
+  } catch {
+    return // a page that has no localStorage (the first, blank document of a tab)
+  }
+  const { getItem, setItem, removeItem } = Storage.prototype
+  const view = new Map() // this tab's view of localStorage
+  const own = new Map() // key: when this tab last wrote it
+  for (let i = 0; i < local.length; i++) view.set(local.key(i), getItem.call(local, local.key(i)))
+  addEventListener('storage', (event) => {
+    if (event.storageArea !== local) return
+    const received = performance.now()
+    setTimeout(() => {
+      if (event.key === null) return view.clear()
+      if ((own.get(event.key) || -1) > received) return // this tab wrote it since: its own write came later
+      if (event.newValue === null) view.delete(event.key)
+      else view.set(event.key, event.newValue)
+    }, LAG_MS)
+  })
+  const mine = (key) => own.set(String(key), performance.now())
+  Storage.prototype.getItem = function (key) {
+    if (this !== local) return getItem.call(this, key)
+    return view.has(String(key)) ? view.get(String(key)) : null
+  }
+  Storage.prototype.setItem = function (key, value) {
+    setItem.call(this, key, value)
+    if (this !== local) return
+    view.set(String(key), String(value))
+    mine(key)
+  }
+  Storage.prototype.removeItem = function (key) {
+    removeItem.call(this, key)
+    if (this !== local) return
+    view.delete(String(key))
+    mine(key)
+  }
+}
+const INIT = {
+  refused: refuseLocalStorage,
+  quota: fullQuota,
+  two_tabs: lagging,
+  idle_tab: lagging,
+  all_idle: lagging,
+  max: lagging,
+  reset: lagging
+}
 
-/** The whole cake.js in real time (see the top); returns what each page kept at the end. */
+/** The whole cake.js in real time (see the top); returns what each page kept at the end and when the end was. */
 async function script(context) {
   const page = async (url) => {
     const opened = await context.newPage()
@@ -261,7 +340,14 @@ async function script(context) {
   await sleep(SEND_MS)
   const kept = {}
   for (const [name, target] of Object.entries({ one, two, popup })) kept[name] = await storage(target)
-  return kept
+  // The scenario ends here, on the pages' clock (cake.js's records carry the same); the check counts what came before.
+  const ended = await one.evaluate(() => performance.timeOrigin + performance.now())
+  // As the browser context closes, each window is hidden and then loses focus. That blur is activity, so the popup
+  // takes the browser's new session and sends a session record; on a slow machine it arrives before the browser is
+  // gone. Here the popup loses focus after the scenario for certain, and what it sends has time to arrive.
+  await popup.evaluate(() => window.dispatchEvent(new FocusEvent('blur')))
+  await sleep(SEND_MS)
+  return { kept, ended }
 }
 
 await mkdir(args.out, { recursive: true })
@@ -276,8 +362,8 @@ try {
   }
   found.errors = errors.splice(0)
   await writeFile(path.join(args.out, 'rules.json'), JSON.stringify(found, null, 2))
-  const kept = await scenario(browser, script)
-  await writeFile(path.join(args.out, 'script.json'), JSON.stringify({ kept, errors }, null, 2))
+  const { kept, ended } = await scenario(browser, script)
+  await writeFile(path.join(args.out, 'script.json'), JSON.stringify({ kept, ended, errors }, null, 2))
 } finally {
   await browser.close()
 }

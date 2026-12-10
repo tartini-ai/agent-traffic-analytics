@@ -2,7 +2,8 @@
 /api/web give, beside an agent's label, its operator (the company whose published agent range the visit came from,
 when no name fits) and its form (what the label writes after the name, the operator or Unnamed), so the pages never
 take a label apart. The session list's agent filter picks a label, as the dashboard counts it: a product that comes in
-more than one form one form at a time, each by its own count; a product's name still picks all of its forms.
+more than one form one form at a time, each by its own count; a product's name still picks all of its forms. An agent
+judged before its list entry was renamed and since is one agent on every page that counts agents.
 
     python3 -I -m unittest discover -s tests -p test_api_agent_labels.py -v      (from the AgentCake folder)
 """
@@ -19,6 +20,10 @@ from agentcake.detect.verdict_text import agent_label  # noqa: E402
 MUSE = {"display_name": "Muse", "name_certainty": "likely", "kind": "cloud-agent"}
 MUSE_CLOUD, MUSE_EXTENSION = dict(MUSE, form="cloud_browser"), dict(MUSE, form="extension")
 OPENAI = {"display_name": None, "category": "infrastructure", "operator": "OpenAI", "form": None}
+# claude-agent as a tab judged before 0.6.5 kept it (its User-Agent token, verified by Anthropic's published range) and
+# as a tab judged since keeps it (lists.Lists.named)
+CLAUDE_AGENT = {"display_name": "Claude-Agent", "name_certainty": "certain", "kind": "cloud-agent"}
+CLAUDE_DUET = dict(CLAUDE_AGENT, display_name="Claude Duet", name_certainty="likely")
 OPENAI_CLOUD = dict(OPENAI, form="cloud_browser")
 AUTOMATED = {"display_name": None, "category": "automated"}
 NOTHING_MORE = {"display_name": None, "category": "local_agent"}
@@ -83,6 +88,74 @@ class AcrossTabs(LabelsCase):
         self.assertEqual(row["agent"], "Claude in Chrome", "a named agent first")
         seen = self.get("/api/overview", "overview")["agents_seen"]
         self.assertEqual(sorted(seen, key=lambda agent: agent["label"]), [dict(claude, sessions=1), dict(automated, sessions=1)])
+
+    def test_a_tab_judged_before_its_agent_was_renamed_names_the_same_agent(self):
+        # one agent, called by its name now, verified as the older tab's range verified it
+        self.two_tabs()
+        self.judged(FIRST, "agent", CLAUDE_AGENT)
+        self.judged(SECOND, "agent", CLAUDE_DUET)
+        visit_rows.joined(self.con, VISIT, [(FIRST, "w1"), (SECOND, "w2")])
+        row = self.get("/api/sessions", "sessions")["results"][0]
+        self.assertEqual((row.get("agents"), row["agent"], row["certainty"]), (None, "Claude Duet", "verified"))
+        session = self.get(f"/api/session/{VISIT}", "session")["session"]
+        self.assertEqual((session.get("agents"), session["agent"], session["certainty"]),
+                         (None, "Claude Duet", "verified"))
+
+    def test_the_tab_whose_range_verified_the_name_makes_it_verified_whichever_tab_came_first(self):
+        self.two_tabs()
+        self.judged(FIRST, "agent", CLAUDE_DUET)
+        self.judged(SECOND, "agent", CLAUDE_AGENT)
+        visit_rows.joined(self.con, VISIT, [(FIRST, "w1"), (SECOND, "w2")])
+        row = self.get("/api/sessions", "sessions")["results"][0]
+        self.assertEqual((row.get("agents"), row["agent"], row["certainty"]), (None, "Claude Duet", "verified"))
+
+
+class Renamed(LabelsCase):
+    """claude-agent judged before 0.6.5 renamed it (Claude-Agent) and since (Claude Duet): a session of one tab with
+    each name, and a visit with a tab of each, are three sessions of one agent, each counted once, by its name now."""
+
+    def setUp(self):
+        super().setUp()
+        self.sessions(CLAUDE_AGENT, CLAUDE_DUET)
+        self.two_tabs()
+        self.judged(FIRST, "agent", CLAUDE_AGENT)
+        self.judged(SECOND, "agent", CLAUDE_DUET)
+        visit_rows.joined(self.con, VISIT, [(FIRST, "w1"), (SECOND, "w2")])
+
+    def test_each_session_names_it_by_its_name_now_and_each_tab_by_its_own(self):
+        rows = self.get("/api/sessions", "sessions")["results"]
+        self.assertEqual([row["agent"] for row in rows], ["Claude Duet"] * 3)
+        tabs = self.get(f"/api/session/{VISIT}", "session")["tabs"]
+        self.assertEqual([tab["agent_label"] for tab in tabs], ["Claude-Agent", "Claude Duet"])
+
+    def test_the_dashboard_counts_it_as_one_agent(self):
+        duet = {"name": "Claude Duet", "label": "Claude Duet", "category": None, "operator": None, "form": None}
+        self.assertEqual(self.get("/api/overview", "overview")["agents_seen"], [dict(duet, sessions=3)])
+
+    def test_the_session_list_offers_it_once_and_its_name_picks_all_its_sessions(self):
+        listed = self.get("/api/sessions", "sessions", agent="Claude Duet")
+        self.assertEqual((listed["agent_names"], listed["total"]), (["Claude Duet"], 3))
+
+    def test_the_top_agents_count_it_as_one_agent(self):
+        top = self.get("/api/web", "web")["agents"]
+        self.assertEqual([(agent["label"], agent["sessions"]) for agent in top], [("Claude Duet", 3)])
+
+
+class SharedName(LabelsCase):
+    """Claude Code, the name two list entries have now (claude-code, claude-code-mcp-client), and Claude-Code, the name
+    a tab judged before claude-code had it would keep: one agent, as the pages call both Claude Code."""
+
+    def setUp(self):
+        super().setUp()
+        self.sessions(dict(CLAUDE_AGENT, display_name="Claude-Code"), dict(CLAUDE_AGENT, display_name="Claude Code"))
+
+    def test_the_dashboard_counts_one_agent(self):
+        code = {"name": "Claude Code", "label": "Claude Code", "category": None, "operator": None, "form": None}
+        self.assertEqual(self.get("/api/overview", "overview")["agents_seen"], [dict(code, sessions=2)])
+
+    def test_the_session_list_offers_it_once_and_its_name_picks_both_sessions(self):
+        listed = self.get("/api/sessions", "sessions", agent="Claude Code")
+        self.assertEqual((listed["agent_names"], listed["total"]), (["Claude Code"], 2))
 
 
 class AgentFilter(LabelsCase):

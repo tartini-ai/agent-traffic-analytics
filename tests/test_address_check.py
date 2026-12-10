@@ -10,10 +10,11 @@ and other sites do not count, and a fix shows within a few sessions while a sess
 same as when it was recorded. Sessions are written straight into the requests table here, in netfacts.request_facts'
 shape; the platform simulation posts its visits through collect.
 """
-import json, os, sys, tempfile, unittest
+import json, os, sys, unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
+import cake_home  # noqa: E402
 from agentcake import address_check, config, store  # noqa: E402
 from agentcake.datafiles import load  # noqa: E402
 from agentcake.units import MS_PER_S  # noqa: E402
@@ -25,7 +26,7 @@ GAP_MS = 60 * MS_PER_S  # one session a minute
 
 class AddressCheckCase(unittest.TestCase):
     def setUp(self):
-        os.environ["CAKE_HOME"] = tempfile.mkdtemp(prefix="cake-test-")
+        cake_home.scratch(self.addCleanup)
         os.environ.pop("CAKE_PORT", None)
         config.save_user(site_key="ck_address_check", public_listen="127.0.0.1:9", trust_lb=True)
         self.con = store.db()

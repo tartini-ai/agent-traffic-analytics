@@ -1,12 +1,18 @@
 # AGENTS.md (AgentCake)
 
 If a user asks you to install, set up or check AgentCake, follow [`INSTALL.md`](INSTALL.md) step by step: one command
-per step, and the `agentcake` command always by its full path. The pipe that sends the middleware secret to the platform
-is the only exception to one command per step. In this folder (AgentCake's source, or its release folder
-`agentcake-<version>/`) that is `<this folder>/bin/agentcake`. Installation starts only after your plan is approved.
+per step, and the `agentcake` command always by its full path. The command that sends the middleware secret to the
+platform is the only exception to one command per step. In this folder (AgentCake's source, or its release folder
+`agentcake-<version>/`) that is `<this folder>/bin/agentcake`. On Windows, where that sh script doesn't run, it is
+`& '<python.exe>' -I '<this folder>\agentcake\__main__.py'`, with the full path of a `python.exe` 3.11 or newer.
+Installation starts only after your plan is approved.
+On an install and on an upgrade alike, your plan shows the shop's pages for the user to confirm, and your last message
+names the ones that you set, or why you set none.
 INSTALL.md also covers connecting the user's website. After the user approves your plan and its costs, you can create
 the server and add the DNS record. You can also set variables, deploy the website and paste the script tag in a site
-builder. The user signs in, enters passwords, tokens and codes, pays, upgrades plans and accepts terms. End with
+builder. The user signs in, enters passwords, tokens and codes, pays, upgrades plans and accepts terms. With the
+dashboard at a web address, never open it or create its account: whoever opens it first creates the account, so once
+it is open, tell the user to open it at once and create the account there. End with
 `agentcake doctor` and report its result, the local page to open (`http://127.0.0.1:7878/`) and that, after they
 register, it shows how to connect their website. The first time the user opens the local page it asks them to register:
 that is theirs to do. Give them the address; never fill in their e-mail address or press "Register and continue" for

@@ -3,7 +3,10 @@
 // the session list filters its sample rows the way cake filters the database (except by date: the samples carry
 // formatted times only), POST /api/settings is checked against its schema and kept in memory until the server stops,
 // an unknown session or chunk is a 404, and GET /api/register says registered (fixtures/register.json), so the pages
-// show at once (the registration card is shot with register/first-run, shots.mjs PAGE_ANSWERS). A session's sample is
+// show at once (the registration card is shot with register/first-run, shots.mjs PAGE_ANSWERS). They answer as the
+// local page, which has no login: at 127.0.0.1 the pages ask nothing about one, and at another name GET /api/login
+// is a 404 (no such address), so no page shows the login page (it is shot at DASHBOARD_NAME with fixtures/login.json,
+// shots.mjs PAGE_ANSWERS). A session's sample is
 // fixtures/session.json or fixtures/session/<id>.json; its replay chunks are fixtures/replay/<id>/<n>.json
 // (recorded by scripts/replay-fixtures.mjs), and a tab's of a session of several tabs (…/replay?tab=<id>, one of the
 // sample's tabs) fixtures/replay/<tab id>/<n>.json (scripts/tab-sample.mjs, idle-sample.mjs).
@@ -58,7 +61,7 @@ export function fixtureApi({ set } = {}) {
       const route = `${req.method} ${resource}${id === undefined ? "" : "/:id"}${part === undefined ? "" : `/${part}`}${extra.length ? "/…" : ""}`
       switch (route) {
         case "GET overview": return send(200, answer("overview"))
-        case "GET web": return send(200, answer("web"))
+        case "GET web": return send(200, webAnswer(answer("web"), answer("sessions"), url.searchParams))
         case "GET funnel": return send(200, funnelReport(answer("funnel"), url.searchParams.getAll("step")))
         case "GET sessions": return send(200, sessionsPage(answer("sessions"), url.searchParams))
         case "GET session/:id": {
@@ -94,36 +97,73 @@ function funnelReport(example, paths) {
   if (paths.length < 2 || paths.some((path) => !path.startsWith("/") || /[?#]/.test(path)))
     throw new Error("Enter two or more page paths that start with / and leave out any query string or fragment.")
   if (paths.length === example.steps.length && paths.every((path, i) => path === example.steps[i].path)) return example
-  return { steps: paths.map((path) => ({ path, agent: 0, human: 0 })) }
+  return { steps: paths.map((path) => ({ path, agent: 0, human: 0 })), unreadable: 0 }
+}
+
+/** The likely intent asked for (src/data/types.ts IntentKey: the keys of the sample's intent_counts), or null. */
+function intentAsked(params, page) {
+  const value = params.get("intent")
+  if (!value) return null
+  if (!Object.hasOwn(page.intent_counts, value)) throw new Error(`intent must be one of ${Object.keys(page.intent_counts).join(", ")}`)
+  return value
+}
+
+/** The agents of a session row, as Top agents names them (AgentName): each of its tabs' agents, or its own. */
+const agentsOf = (s) => s.agents ?? [{ name: s.agent, label: s.agent_label, category: s.agent_category, operator: s.agent_operator, form: s.agent_form }]
+
+/** The dashboard's web analytics sample; with intent, Top agents (agents) counts only the Agent sessions of that likely
+ *  intent, from the sample list's rows, each agent of a session once, most sessions first (agentcake/api/web.py): their
+ *  sessions and page views (the pages each row went to), and no visitors or active time, which the rows don't carry.
+ *  The rest of the answer is the sample's. */
+function webAnswer(web, list, params) {
+  const likely = intentAsked(params, list)
+  if (!likely) return web
+  const seen = new Map()
+  for (const s of list.results.filter((s) => s.verdict === "agent" && s.intent?.key === likely))
+    for (const { name, label, category, operator, form } of agentsOf(s)) {
+      const agent = seen.get(label) ?? { name, label, category, operator, form, sessions: 0, visitors: null, page_views: 0, active_ms: null }
+      seen.set(label, { ...agent, sessions: agent.sessions + 1, page_views: agent.page_views + s.pages })
+    }
+  const agents = [...seen.values()].map((a) => ({ ...a, pages_per_session: a.page_views / a.sessions }))
+    .sort((a, b) => b.sessions - a.sessions || (a.label < b.label ? -1 : a.label > b.label ? 1 : 0))
+  return { ...web, agents }
 }
 
 /** The sample list, filtered by verdict, turns, agent (a named agent's label, or its product's name for all its
- *  forms, as agentcake/api/visits.py's Scope.agent) and any visited paths available in the sample details. A cursor asks
- *  for the next page, which the sample doesn't have. */
+ *  forms, as agentcake/api/visits.py's Scope.agent), likely intent and any visited paths available in the sample
+ *  details. A cursor asks for the next page, which the sample doesn't have. */
 function sessionsPage(page, params) {
   if (params.get("cursor")) return { ...page, results: [], next: null }
-  const agent = params.get("agent"), pathname = params.get("path")
+  const agent = params.get("agent"), pathname = params.get("path"), likely = intentAsked(params, page)
   const picked = Object.entries(FILTERS).flatMap(([param, field]) => {
     const value = params.get(param)
     if (!value || (param === "verdict" && value === "all")) return []
-    if (!(value in page.counts)) throw new Error(`${param} must be one of ${Object.keys(page.counts).join(", ")}`)
+    if (!Object.hasOwn(page.counts, value)) throw new Error(`${param} must be one of ${Object.keys(page.counts).join(", ")}`)
     return [[field, value]]
   })
   // the named agents of a session, as AgentName: a session two agents acted in matches either
-  const named = (s) => (s.agents ?? [{ name: s.agent, label: s.agent_label }]).filter((a) => a.name)
+  const named = (s) => agentsOf(s).filter((a) => a.name)
   const scoped = pathname ? page.results.filter((s) => s.verdict !== "bot" &&
     sessionSample(s.id)?.pages.some((view) => view.path.split("?")[0] === pathname)) : page.results
-  const listed = agent ? scoped.filter((s) => named(s).some((a) => a.label === agent || a.name === agent)) : scoped
+  const byAgent = (rows) => agent ? rows.filter((s) => named(s).some((a) => a.label === agent || a.name === agent)) : rows
+  const intended = likely ? scoped.filter((s) => s.intent?.key === likely) : scoped
+  const listed = byAgent(intended)
   const results = listed.filter((s) => picked.every(([field, value]) => s[field] === value))
-  if (pathname) {
+  // how many sessions have each intent under every filter but intent: the sample's own while nothing else narrows the
+  // list, else its rows'
+  const kept = byAgent(scoped).filter((s) => picked.every(([field, value]) => s[field] === value))
+  const intent_counts = agent || pathname || picked.length
+    ? Object.fromEntries(Object.keys(page.intent_counts).map((key) => [key, kept.filter((s) => s.intent?.key === key).length]))
+    : page.intent_counts
+  if (pathname || likely) {
     const counts = Object.fromEntries(Object.keys(page.counts).map((group) => [group,
       listed.filter((s) => group === "all" || [s.verdict, s.agent_turns, s.evidence].includes(group)).length]))
-    const agent_names = [...new Set(scoped.filter((s) => s.verdict === "agent").flatMap((s) => named(s).map((a) => a.label)))]
-    return { ...page, counts, agent_names, results, total: results.length, next: null }
+    const agent_names = [...new Set(intended.filter((s) => s.verdict === "agent").flatMap((s) => named(s).map((a) => a.label)))]
+    return { ...page, counts, agent_names, results, total: results.length, intent_counts, next: null }
   }
   // the sample holds one page of a longer list: its counts say how many one filter keeps, the rows how many two keep
   const total = agent || picked.length > 1 ? results.length : picked.length ? page.counts[picked[0][1]] : page.total
-  return { ...page, results, total }
+  return { ...page, results, total, intent_counts }
 }
 
 /** Settings after a POST body, or the error cake would answer. */

@@ -12,10 +12,10 @@ path rules result in additional costs.
 
 | Case | Cost per month | Details |
 |---|---|---|
-| Trial on this computer | $0 | You don't need a server or a DNS record. For the steps, see [INSTALL.md](../INSTALL.md). |
 | Server on Oracle's free tier | $0 | Oracle's [Always Free VM](https://docs.oracle.com/en-us/iaas/Content/FreeTier/freetier_topic-Always_Free_Resources.htm) has 1/8 OCPU and 1 GB of memory. Oracle can reclaim an idle instance, and your home region can run out of capacity. |
 | Server at another provider | [$3.65 to $12.18](#server-costs) | The range is for the cheapest plans with 1 GB of memory and a public IPv4 address. In three US regions, Google Cloud's [e2-micro and a standard disk are free](https://cloud.google.com/free/docs/free-cloud-features#compute), but the IPv4 address costs $3.65 a month. Hetzner's plan in Helsinki costs €5.49 a month, excluding VAT. |
 | Your existing domain | $0 | Add [one DNS record](../SERVER.md#2-add-a-dns-record) for a subdomain, such as `cake.example.com`. |
+| Dashboard at a web address (optional) | $0 | Add one more DNS record for its subdomain, such as `agentcake.example.com`. It uses the same server and the same Caddy. For details, see [At a web address](../SERVER.md#at-a-web-address). |
 | sslip.io name | $0 | [sslip.io](https://sslip.io/) provides a free DNS name for a site without its own domain. An sslip.io name is suitable for a trial. To learn about the risks, see [Sites without their own domain](../SERVER.md#sites-without-their-own-domain). |
 | New .com domain | $0.93 | For a production site, a .com domain from Cloudflare Registrar costs [$11.17 a year](https://pricing.registrar.cloudflare.com/). |
 | HTTPS certificate | $0 | Caddy obtains a free certificate from [Let's Encrypt](https://letsencrypt.org/about/). |
@@ -95,7 +95,7 @@ additional cost of each platform. For server prices, see [Server costs](#server-
 | Django | Add the page script before `</head>` in each template.<br>The [`CakeEdgeWSGI`](../edge/python/README.md#django) middleware in `wsgi.py` is optional.<br>Set up a server on a subdomain and add one DNS record. | None.<br>The middleware comes with AgentCake at no cost. |
 | PHP | Add the page script before `</head>` in each template.<br>The [`cake_edge.php`](../edge/php/README.md#any-php-site) middleware is optional.<br>Set up a server on a subdomain and add one DNS record. | None.<br>The middleware comes with AgentCake at no cost. |
 | **Other cases** | | |
-| Trial on this computer | Install AgentCake on this computer.<br>Add the page script to the site that you run locally.<br>You don't need a server or a DNS record. | None. |
+| Site that runs only on this computer | Install AgentCake on this computer.<br>Add the page script to the site that you run locally.<br>You don't need a server or a DNS record. | None. |
 | Site without its own domain | For a trial, use a free [sslip.io name](../SERVER.md#sites-without-their-own-domain) instead of a DNS record.<br>Use a static IP address for the server.<br>For production, use a domain that you control. | An sslip.io name is free.<br>A new .com domain costs [$11.17 a year](https://pricing.registrar.cloudflare.com/). |
 | DNS on Cloudflare | To add the page script, follow the steps for your hosting platform.<br>Set up a server on a subdomain and add one DNS record.<br>[DNS only](../SERVER.md#sites-behind-cloudflares-proxy) is the recommended setting for the record. | None.<br>[Cloudflare's DNS](https://www.cloudflare.com/plans/) is free. |
 

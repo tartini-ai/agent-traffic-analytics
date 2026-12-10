@@ -27,7 +27,7 @@ class DemoWalk(unittest.TestCase):
             raise unittest.SkipTest("browser tests need " + "; ".join(lacking))
         out = harness.out_dir("demo-walk")
         cls.walk = subprocess.run(["node", WALK, "--out", out, "--paces", ",".join(PACES)], capture_output=True,
-                                  text=True, timeout=harness.DRIVE_TIMEOUT_S,
+                                  text=True, encoding="utf-8", timeout=harness.DRIVE_TIMEOUT_S,
                                   env=dict(os.environ, CAKE_PLAYWRIGHT=harness.playwright_dir()))
         report = os.path.join(out, "demo-walk.json")
         if not os.path.exists(report):

@@ -10,6 +10,8 @@
 //   direct     Playwright's own clicks and fills, as a script would do it
 //   humanlike  curved mouse paths with jitter, pauses, wheel scrolling, typing key by key
 //   bounce     24 pages, each left 0.3–0.8 s after it opened
+//   bounce-slow  the same walk with the pages' CPU SLOW_THROTTLE times slower (Chromium's CPU throttling), as on a
+//              slow machine: no page lives long enough for cake.js to finish its after-load detectors
 //   timing     the same pages with and without cake.js, to measure what cake.js adds (writes timing.json)
 //   hidden     types --canary into an ordinary field and one the site owner hides (pages/hidden.html)
 //   privacy    types --canary (a made-up string) and the test card number into every kind of field, then checks out
@@ -39,6 +41,7 @@ const base = args.base
 const blocked = args.blocked || ''
 const canary = args.canary || ''
 const CPU_THROTTLE = Number(process.env.CAKE_CPU_THROTTLE || 1)
+const SLOW_THROTTLE = 10 // bounce-slow: cake.js's after-load detectors take seconds, longer than any of its pages
 const out = args.out
 const VIEWPORT = { width: 1280, height: 900 }
 const SETTLE_MS = 1500 // after leaving the site: let keepalive uploads land before the context closes
@@ -219,11 +222,15 @@ async function shopHumanlike(page, log) {
 }
 
 // ---------------------------------------------------------------- bounce: open, leave after 0.3–0.8 s
+// cake.js finishes the visit's frame checks on the first page that lives long enough; when none of the quick pages
+// does (a slow machine, bounce-slow), the last page waits for them, as the other walks wait at their end.
 async function bounce(page, log) {
+  const records = watchRecords(page)
   for (const url of BOUNCE_PAGES) {
     await page.goto(base + url, { waitUntil: 'domcontentloaded' })
     await sleep(between(300, 800))
   }
+  await records.until(null, VISIT_KINDS)
 }
 
 // ---------------------------------------------------------------- privacy: what must never reach cake
@@ -333,16 +340,17 @@ async function timing(browser, runs) {
 // What a scenario needs in its browser context before its page opens.
 const PREPARE = { ...CONSENT_PREPARE }
 
-async function slowDown(context, page) {
-  if (CPU_THROTTLE <= 1) return
+async function slowDown(context, page, rate) {
+  if (rate <= 1) return
   const cdp = await context.newCDPSession(page)
-  await cdp.send('Emulation.setCPUThrottlingRate', { rate: CPU_THROTTLE })
+  await cdp.send('Emulation.setCPUThrottlingRate', { rate })
 }
 
 const SCENARIOS = {
   direct: shopDirect,
   humanlike: shopHumanlike,
   bounce,
+  'bounce-slow': bounce,
   privacy,
   hidden,
   ...consentScenarios(base)
@@ -363,7 +371,7 @@ async function main() {
         const context = await browser.newContext({ viewport: VIEWPORT })
         if (PREPARE[scenario]) await PREPARE[scenario](context)
         const page = await context.newPage()
-        await slowDown(context, page)
+        await slowDown(context, page, Math.max(CPU_THROTTLE, scenario === 'bounce-slow' ? SLOW_THROTTLE : 1))
         const log = { scenario, run, pages: [], clicks: [], marks: {}, started: Date.now() }
         track(page, log)
         await SCENARIOS[scenario](page, log)

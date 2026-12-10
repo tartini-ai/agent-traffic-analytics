@@ -2,7 +2,7 @@
 // can't (CardError inside a card that asks for its own data), and Loaded to pick between them and the page. Made of
 // Crumb, Card, Alert and Button only.
 import type { ReactNode } from "react"
-import { RotateCw } from "lucide-react"
+import { LoaderCircle, RotateCw } from "lucide-react"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
@@ -21,20 +21,26 @@ export function PageLoading({ what, waiting = false }: { what: string; waiting?:
   )
 }
 
-/** "Try again", after something couldn't load: a page's data or a replay. */
-export function RetryButton({ onClick }: { onClick: () => void }) {
-  return <Button variant="outline" size="sm" onClick={onClick}><RotateCw aria-hidden />Try again</Button>
+/** "Try again", after something couldn't load or be done: a page's data, a replay, a log out; busy: the new try is on
+ *  its way (off, with a spinner). */
+export function RetryButton({ onClick, busy = false }: { onClick: () => void; busy?: boolean }) {
+  return (
+    <Button variant="outline" size="sm" onClick={onClick} disabled={busy} aria-busy={busy || undefined}>
+      {busy ? <LoaderCircle className="animate-spin" aria-hidden /> : <RotateCw aria-hidden />}Try again
+    </Button>
+  )
 }
 
-/** What happened and what to do: the message comes from the API (or says cake can't be reached). */
-export function PageError({ title, message, onRetry }: { title: string; message: string; onRetry?: () => void }) {
+/** What happened and what to do: the message comes from the API (or says cake can't be reached); retrying: its "Try
+ *  again" is on its way. */
+export function PageError({ title, message, onRetry, retrying = false }: { title: string; message: string; onRetry?: () => void; retrying?: boolean }) {
   return (
     <Card variant="sunk" role="alert">
       <CardContent className="flex flex-col items-center gap-3 py-6 text-center">
         <Crumb pose="oops" className="w-32" label={WORDS.crumb.error} />
         <h2 className="text-lg font-semibold">{title}</h2>
         <p className="text-sm text-muted-foreground">{message}</p>
-        {onRetry && <RetryButton onClick={onRetry} />}
+        {onRetry && <RetryButton onClick={onRetry} busy={retrying} />}
       </CardContent>
     </Card>
   )

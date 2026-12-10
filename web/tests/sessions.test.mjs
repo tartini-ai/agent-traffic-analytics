@@ -2,7 +2,8 @@
 // (picked by default), Agent, Human and Bot, each verdict in its badge's colours by one rule; Agent rows stand out and
 // bot rows are muted, under Agent the split (Agent only, Human + agent) combines with the agent's name (a link to one
 // name shows that agent), the count names one session in the singular, and the agent and date filters reach the API
-// (an old link's Today opens the default range, Last 7 days). After an upgrade from a version before 0.6.2, the
+// (an old link's Today opens the default range, Last 7 days). The likely intent filter lists each intent with how many
+// sessions have it under the other filters, and narrows the list. After an upgrade from a version before 0.6.2, the
 // dashboard's note on joining its tabs into sessions shows above the filters too, and none once they are.
 // Usage: node --test tests/
 import assert from "node:assert/strict"
@@ -13,6 +14,8 @@ import { WORDS } from "../src/lib/words.ts"
 import { VISIT_UPGRADE, avatarLooks, openTab, sample, startApp, unsureGrey } from "./app.mjs"
 
 const judging = JSON.parse(readFileSync(new URL("../../agentcake/data/judging.en.json", import.meta.url), "utf8"))
+/** The likely intents' names, in the order the API tries them (agentcake/data/intent.json). */
+const INTENTS = JSON.parse(readFileSync(new URL("../../agentcake/data/intent.json", import.meta.url), "utf8")).names
 
 const WAIT_MS = 15000
 let app
@@ -23,6 +26,12 @@ const list = sample("sessions")
 const ids = (page) => page.$$eval('a[href^="#/sessions/"]', (rows) => rows.map((row) => row.getAttribute("href").split("?", 1)[0].split("/").pop()))
 const rowById = (page, id) => page.locator(`a[href="#/sessions/${id}"], a[href^="#/sessions/${id}?"]`)
 const sessionsAsked = (requests) => requests.map((u) => new URL(u)).filter((u) => u.pathname === "/api/sessions").map((u) => Object.fromEntries(u.searchParams))
+
+/** The likely intent menu's options as they read, once it is open. */
+async function intentOptions(page) {
+  await page.getByRole("listbox").waitFor({ timeout: WAIT_MS })
+  return (await page.getByRole("option").allInnerTexts()).map((t) => t.replace(/\s+/g, " ").trim())
+}
 
 async function open(query = "", style) {
   const tab = await openTab(app, { style })
@@ -114,7 +123,7 @@ test("in Cake, the filter bar is one height: its dropdowns are pills as tall as 
       const box = el.getBoundingClientRect()
       return { height: Math.round(box.height), pill: parseFloat(getComputedStyle(el).borderTopLeftRadius) >= box.height / 2 }
     }))
-    assert.deepEqual(await shapes('[data-slot="select-trigger"]'), Array(2).fill({ height: 32, pill: true }), "the agent and date dropdowns")
+    assert.deepEqual(await shapes('[data-slot="select-trigger"]'), Array(3).fill({ height: 32, pill: true }), "the agent, likely intent and date dropdowns")
     assert.deepEqual(await shapes('[aria-label="Session type"] > *'), Array(4).fill({ height: 32, pill: true }), "All, Agent, Human and Bot")
     assert.ok((await shapes('[aria-label="Human involvement"] > *')).every((chip) => chip.pill), "the small chips are pills too")
   } finally { await tab.close() }
@@ -253,6 +262,69 @@ test("the agent and date filters reach /api/sessions and narrow the rows; there 
     await tab.page.waitForFunction(() => document.querySelectorAll('a[href^="#/sessions/"]').length === 1)
     assert.ok(sessionsAsked(tab.requests).some((q) => q.agent === muse && q.range === "24h"))
     assert.equal(await tab.page.getByRole("combobox", { name: "Source" }).count(), 0)
+  } finally { await tab.close() }
+})
+
+test("the likely intent filter lists All intents first, then each intent with how many sessions have it; one picked narrows the list", async () => {
+  const tab = await open()
+  try {
+    const filter = tab.page.getByRole("combobox", { name: WORDS.intent.name, exact: true })
+    assert.equal((await filter.innerText()).trim(), WORDS.intent.all)
+    const counted = [WORDS.intent.all, ...Object.entries(INTENTS).map(([key, name]) => `${name} ${integer(list.intent_counts[key])}`)]
+    await filter.click()
+    assert.deepEqual(await intentOptions(tab.page), counted)
+    const asked = tab.page.waitForRequest((r) => {
+      const u = new URL(r.url())
+      return u.pathname === "/api/sessions" && u.searchParams.get("intent") === "shopping"
+    }, { timeout: WAIT_MS })
+    await tab.page.getByRole("option", { name: new RegExp(`^${INTENTS.shopping} `) }).click()
+    await tab.page.waitForURL(/intent=shopping/)
+    await asked
+    const want = list.results.filter((s) => s.intent?.key === "shopping").map((s) => s.id)
+    assert.ok(want.length > 0 && want.length < list.results.length, "the sample shows the filter at work")
+    await tab.page.waitForFunction((n) => document.querySelectorAll('a[href^="#/sessions/"]').length === n, want.length)
+    assert.deepEqual(await ids(tab.page), want)
+    assert.equal((await filter.innerText()).replace(/\s+/g, " ").trim(), `${INTENTS.shopping} ${integer(list.intent_counts.shopping)}`)
+    // each intent is counted under every filter but intent: picking one changes no count
+    await filter.click()
+    assert.deepEqual(await intentOptions(tab.page), counted)
+    await tab.page.keyboard.press("Escape")
+  } finally { await tab.close() }
+})
+
+test("the intent filter combines with the verdict, reads its intent from the address and goes with Clear filters", async () => {
+  const tab = await open("?filter=agent&intent=comparing")
+  try {
+    const agents = list.results.filter((s) => s.verdict === "agent")
+    const want = agents.filter((s) => s.intent?.key === "comparing").map((s) => s.id)
+    assert.ok(want.length > 0 && want.length < agents.length, "the sample shows both filters at work")
+    await tab.page.waitForFunction((n) => document.querySelectorAll('a[href^="#/sessions/"]').length === n, want.length)
+    assert.deepEqual(await ids(tab.page), want)
+    assert.ok(sessionsAsked(tab.requests).some((q) => q.verdict === "agent" && q.intent === "comparing"))
+    // each intent is counted under the verdict picked (the sample server counts the sample's Agent rows)
+    await tab.page.getByRole("combobox", { name: WORDS.intent.name, exact: true }).click()
+    assert.deepEqual((await intentOptions(tab.page)).slice(1),
+      Object.entries(INTENTS).map(([key, name]) => `${name} ${integer(agents.filter((s) => s.intent?.key === key).length)}`))
+    await tab.page.keyboard.press("Escape")
+    await tab.page.route("**/api/sessions**", (route) => route.fulfill({ json: { ...list, results: [], total: 0, next: null } }))
+    await tab.page.goto(app.url("#/sessions?intent=login&agent=Muse"))
+    // no session has both: the hint names the intent, the date range and the agent filter
+    await tab.page.getByText(WORDS.intent.noMatches, { exact: true }).waitFor({ timeout: WAIT_MS })
+    assert.match(WORDS.intent.noMatches, /likely intent.*date range.*agent filter/)
+    await tab.page.getByRole("button", { name: "Clear filters" }).click()
+    await tab.page.waitForURL((url) => !url.hash.includes("intent="))
+    // the page draws the cleared filters just after the address changes (react-router renders in a transition)
+    await tab.page.getByRole("combobox", { name: WORDS.intent.name, exact: true }).filter({ hasText: new RegExp(`^${WORDS.intent.all}$`) })
+      .waitFor({ timeout: WAIT_MS })
+  } finally { await tab.close() }
+})
+
+test("an intent the list doesn't know opens the list unfiltered", async () => {
+  const tab = await open("?intent=buying")
+  try {
+    assert.equal((await tab.page.getByRole("combobox", { name: WORDS.intent.name, exact: true }).innerText()).trim(), WORDS.intent.all)
+    const asked = sessionsAsked(tab.requests)
+    assert.ok(asked.length > 0 && asked.every((q) => !("intent" in q)))
   } finally { await tab.close() }
 })
 

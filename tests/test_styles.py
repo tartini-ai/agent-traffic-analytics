@@ -3,27 +3,33 @@
     python3 -I -m unittest discover -s tests -p test_styles.py -v      (from the cake folder)
 
 rrweb copies a page's CSS into every full snapshot; cake keeps each such text once, by hash, and gives the events
-back byte for byte. Small styles, other streams and a switched-off setting leave the text where it is.
+back byte for byte. Small styles, other streams and a switched-off setting leave the text where it is. A stylesheet is
+kept compressed with lzma; one an AgentCake before 0.6.5 kept with zstd is put back too, on a Python that reads zstd.
+A new visit that sends such a stylesheet keeps it again with lzma, on any Python: its own replay never needs zstd.
 """
 import json
 import os
 import sys
-import tempfile
 import unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, HERE)
-from agentcake import replay_chunks, store, streams, styles  # noqa: E402
+import cake_home  # noqa: E402
+from agentcake import codecs, replay_chunks, store, streams, styles  # noqa: E402
 from agentcake.storage_config import SETTINGS  # noqa: E402
+from zstd_frames import needs_lzma, without_zstd, writing_zstd  # noqa: E402
 
 BASE = 1794517500000
 LATER = BASE + 120_000
 CSS = ".nav{color:#123}\n.btn::after{content:\"\\u2192 → \\\\\"}\t/* é */ " * 30  # quotes, escapes, non-ASCII
 STYLE_TEXT = "h1{margin:0 auto;font:600 2rem/1.2 serif}" * 20
+DEPTH = 1_500  # levels: deeper than Python's recursion goes (1,000), not deeper than json reads from 3.12 on
 
 
-def fresh_db():
-    os.environ["CAKE_HOME"] = tempfile.mkdtemp(prefix="cake-test-")
+def fresh_db(add_cleanup):
+    """A new database in a scratch CAKE_HOME, until add_cleanup's cleanups run (cake_home.scratch)."""
+    cake_home.scratch(add_cleanup)
     return store.db()
 
 
@@ -44,7 +50,7 @@ def stored_lines(con, sid):
 
 class Dedup(unittest.TestCase):
     def setUp(self):
-        self.con = fresh_db()
+        self.con = fresh_db(self.addCleanup)
         self.addCleanup(self.con.close)
 
     def put(self, sid, items, stream="rrweb", cfg=SETTINGS):
@@ -76,6 +82,57 @@ class Dedup(unittest.TestCase):
             self.assertNotIn(".nav{", text)
             self.assertEqual(self.read(f"visit{n}"), [snapshot(BASE + n)])
 
+    @needs_lzma
+    def test_a_stylesheet_is_kept_compressed_with_lzma(self):
+        self.put("visit", [(BASE, snapshot(BASE))])
+        self.assertEqual(self.con.execute("SELECT DISTINCT codec FROM styles").fetchall(), [("lzma",)])
+        self.assertEqual(self.read("visit"), [snapshot(BASE)])
+
+    def test_a_stylesheet_an_older_agentcake_kept_with_zstd_is_put_back(self):
+        if codecs.ZSTD is None:
+            self.skipTest("this Python has no compression.zstd")
+        with writing_zstd():
+            self.put("visit", [(BASE, snapshot(BASE))])
+        self.assertEqual(self.con.execute("SELECT DISTINCT codec FROM styles").fetchall(), [("zstd",)])
+        self.assertEqual(self.read("visit"), [snapshot(BASE)])
+
+    @needs_lzma
+    def test_without_zstd_a_new_visit_keeps_a_stylesheet_again_that_an_older_agentcake_kept_with_zstd(self):
+        """A data folder an AgentCake before 0.6.5 wrote on Python 3.14, moved to a Python without compression.zstd:
+        a new visit that sends the same stylesheet must not refer to a row that cannot be read."""
+        with writing_zstd():
+            self.put("old", [(BASE, snapshot(BASE))])
+        with without_zstd():
+            self.put("new", [(BASE + 1, snapshot(BASE + 1))])
+            self.assertEqual(self.read("new"), [snapshot(BASE + 1)])
+        self.assertEqual(self.con.execute("SELECT DISTINCT codec FROM styles").fetchall(), [("lzma",)])
+        self.assertEqual(self.con.execute("SELECT COUNT(*) FROM styles").fetchone()[0], 2, "still once each")
+
+    @needs_lzma
+    def test_with_zstd_too_a_new_visit_keeps_it_again_with_lzma(self):
+        """On Python 3.14, between the upgrade and the night that rewrites the older stylesheets (recompress.py): the
+        new visit's replay must not need zstd, or a move to Python 3.11-3.13 before that night loses it."""
+        if codecs.ZSTD is None:
+            self.skipTest("this Python has no compression.zstd")
+        with writing_zstd():
+            self.put("old", [(BASE, snapshot(BASE))])
+        self.put("new", [(BASE + 1, snapshot(BASE + 1))])
+        self.assertEqual(self.con.execute("SELECT DISTINCT codec FROM styles").fetchall(), [("lzma",)])
+        self.assertEqual([self.read(sid) for sid in ("old", "new")], [[snapshot(BASE)], [snapshot(BASE + 1)]])
+
+    def test_whether_a_replay_can_be_read_is_told_by_its_stylesheets_codecs_not_their_text(self):
+        """The replay's chunk answer asks it for each 10-second window the player loads (api/replay.py): the
+        stylesheets' codecs tell, without their text, which may be most of a replay's bytes."""
+        self.put("visit", [(BASE, snapshot(BASE))])
+        statements = []
+        self.con.set_trace_callback(statements.append)
+        try:
+            self.assertFalse(streams.unreadable(self.con, "visit", "rrweb"))
+        finally:
+            self.con.set_trace_callback(None)
+        self.assertTrue([sql for sql in statements if "styles" in sql], "it looked at the stylesheets")
+        self.assertEqual([sql for sql in statements if "body" in sql], [])
+
     def test_small_styles_other_streams_and_the_off_switch_keep_text_inline(self):
         small = snapshot(BASE, css="a{b:c}")
         self.put("small", [(BASE, small)])
@@ -85,6 +142,41 @@ class Dedup(unittest.TestCase):
         self.put("off", [(BASE, snapshot(BASE))], cfg=dict(SETTINGS, css_dedup=False))
         self.assertEqual(stored_lines(self.con, "off")[0][2], [])
         self.assertEqual(self.read("off"), [snapshot(BASE)])
+
+    def test_an_event_nested_deeper_than_python_recursion_is_walked_to_its_end(self):
+        """An upload holds any JSON: an event nested 1,500 levels deep (deeper than Python's recursion goes), with a
+        stylesheet at the bottom and one after it, is sealed with both taken out, and read back byte for byte. Its text
+        is written here as it is sent: json.dumps on Python 3.11 writes no more levels than its recursion goes, and
+        json.loads there reads no more either (the next test is that case)."""
+        bottom = json.dumps({"type": 3, "textContent": STYLE_TEXT, "isStyle": True, "id": 9})
+        deep = ('{"type": 2, "data": {"node": ' + "[" * DEPTH + bottom + "]" * DEPTH
+                + ', "_cssText": ' + json.dumps(CSS) + '}, "timestamp": ' + str(BASE) + "}")
+        try:
+            json.loads(deep)
+        except RecursionError:
+            self.skipTest("this Python's json reads fewer levels than 1,500 (3.11): the next test is that case")
+        text, refs = styles.cut_styles(self.con, deep, BASE)
+        self.assertEqual((len(refs), "serif" in text, CSS in text), (2, False, False))
+        self.put("deep", [(BASE, deep), (BASE + 5, '{"type":3,"data":{"source":1}}')])
+        self.assertEqual(self.read("deep"), [deep, '{"type":3,"data":{"source":1}}'])
+        self.assertEqual(len(stored_lines(self.con, "deep")[0][2]), 2)
+
+    def test_an_event_json_cannot_read_here_is_sealed_as_it_is(self):
+        """An event a Python that reads more levels of JSON stored (a database moved to Python 3.11, whose json reads
+        about 1,000) is sealed whole, its stylesheets left in the line, and read back byte for byte."""
+        event = snapshot(BASE)
+        loads = json.loads
+
+        def shallow(text, *args, **kwargs):
+            if text == event:
+                raise RecursionError("maximum recursion depth exceeded while decoding a JSON array")
+            return loads(text, *args, **kwargs)
+
+        with mock.patch.object(json, "loads", side_effect=shallow):
+            self.assertEqual(styles.cut_styles(self.con, event, BASE), (event, []))
+            self.put("shallow", [(BASE, event)])
+        self.assertEqual(stored_lines(self.con, "shallow")[0][2], [])
+        self.assertEqual(self.read("shallow"), [event])
 
     def test_text_that_only_looks_like_a_stylesheet_is_left_alone(self):
         tricky = json.dumps({"type": 3, "data": {"note": "_cssText isStyle", "adds": []}, "timestamp": BASE})

@@ -51,7 +51,7 @@ const tabs = TABS.map((t, i) => ({
   id: t.id, tab: i + 1, start_ms: t.start, end_ms: t.end, verdict: t.verdict, evidence: t.thin ? "thin" : null,
   agent_turns: t.verdict === "agent" ? "agent_only" : null, agent: t.agent ?? null, agent_label: t.agent_label ?? null,
   agent_category: t.agent_category ?? null, certainty: t.certainty ?? null,
-  percent: t.thin ? 50 : t.percent, summary: t.thin ? "Not enough actions to classify." : t.summary, layers: t.thin ? TOO_FEW : t.layers,
+  percent: t.thin ? null : t.percent, summary: t.thin ? "Not enough actions to classify." : t.summary, layers: t.thin ? TOO_FEW : t.layers,
   segments: t.runs, handoffs: i === VERDICT_TAB ? [HANDOFF] : [],
   replay: i === 0 ? { start_ms: CHUNKS[0].start_ms, start_url: `${ORIGIN}${t.path}`, chunks: CHUNKS, missing: null }
     : { start_ms: t.start, start_url: `${ORIGIN}${t.path}`, chunks: [], missing: "none" },

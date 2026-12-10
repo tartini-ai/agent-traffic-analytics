@@ -9,11 +9,11 @@ their copies, and a visit that went on across the upgrade (rows, then newer chun
 import json
 import os
 import sys
-import tempfile
 import unittest
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, HERE)
+import cake_home  # noqa: E402
 from agentcake import session_replay, store, streams  # noqa: E402
 
 BASE = 1794517500000
@@ -25,7 +25,7 @@ def event(ts, n):
 
 class Replay(unittest.TestCase):
     def setUp(self):
-        os.environ["CAKE_HOME"] = tempfile.mkdtemp(prefix="cake-test-")
+        cake_home.scratch(self.addCleanup)
         self.con = store.db()
         self.addCleanup(self.con.close)
         self.rows = [(BASE + (i // 2) * 100, event(BASE + (i // 2) * 100, i)) for i in range(10)]  # pairs share a ms

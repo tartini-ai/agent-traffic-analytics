@@ -35,6 +35,11 @@ const TAXONOMY_KEYS = ["title", "counted", "verdicts", "unsure", "evidence", "tu
 /** {name} in these words is the product's name, filled in here as the API fills in its own words. */
 const taxonomy = JSON.parse(JSON.stringify(Object.fromEntries(TAXONOMY_KEYS.map((key) => [key, judging[key]]))).replaceAll("{name}", product.name))
 
+/** The likely intents' keys and names, in the order their rules are tried, from the file the API's intents come from
+ *  (agentcake/data/intent.json names): the pages read them as import.meta.env.VITE_INTENTS (src/lib/intents.ts). */
+const intentNames: Record<string, string> = JSON.parse(readFileSync(path.resolve(__dirname, "../agentcake/data/intent.json"), "utf8")).names
+const intents = Object.entries(intentNames).map(([key, label]) => ({ key, label }))
+
 /** The month names and "{month} {year}" the Trends chart's time axis writes months with ("Nov 2026"), from the words the
  *  API writes its days and hours with (agentcake/data/api.en.json "when"): the pages read them as
  *  import.meta.env.VITE_MONTHS (src/components/cake/trends-chart.tsx). */
@@ -50,6 +55,7 @@ export default defineConfig({
     "import.meta.env.VITE_SOURCE": JSON.stringify(source),
     "import.meta.env.VITE_TAXONOMY": JSON.stringify(taxonomy),
     "import.meta.env.VITE_MONTHS": JSON.stringify(months),
+    "import.meta.env.VITE_INTENTS": JSON.stringify(intents),
   },
   plugins: [react(), tailwindcss(), fixtureApiForDev(), thirdPartyNotices({ root: __dirname, settingsFile: path.resolve(__dirname, "notices.json") })],
   resolve: { alias: { "@": path.resolve(__dirname, "./src") } },

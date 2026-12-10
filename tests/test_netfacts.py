@@ -15,13 +15,12 @@ import json
 import os
 import shutil
 import sys
-import tempfile
 import unittest
-from unittest import mock
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, HERE)
 import geo_fixtures  # noqa: E402
+import cake_home  # noqa: E402
 from agentcake import collect, config, geoip, ip_salt, netfacts, store, visit_batches  # noqa: E402
 from agentcake.datafiles import load, sizes  # noqa: E402
 from agentcake.detect import env_signals  # noqa: E402
@@ -67,6 +66,10 @@ def batch(seq=0, pv="pv1"):
             "e": [], "r": [{"t": T0 + seq, "ty": "click", "tr": 1}], "x": []}
 
 
+def setUpModule():
+    cake_home.scratch(unittest.addModuleCleanup)  # RequestFacts reads the lists and looks for the city database in it
+
+
 class RequestFacts(unittest.TestCase):
     def test_the_listed_headers_are_kept_as_sent_with_every_name_in_order(self):
         facts = facts_for(CHROME, lb=False)
@@ -90,6 +93,13 @@ class RequestFacts(unittest.TestCase):
                ["Signature", "sig1=:AAAA:"]]
         self.assertEqual([pair for pair in facts_for(CHROME + sig, lb=False)["headers"] if pair[0].startswith("Signature")],
                          sig)
+
+    def test_an_uploads_sec_purpose_keeps_only_its_name(self):
+        """Sec-Purpose says what a page request was for: a log line's page request keeps it (log_match.py), an
+        upload only its name."""
+        facts = facts_for(CHROME + [["Sec-Purpose", "prefetch;prerender"]], lb=False)
+        self.assertNotIn("Sec-Purpose", dict(facts["headers"]))
+        self.assertIn("sec-purpose", facts["names"])
 
     def test_values_are_cut_to_their_caps(self):
         caps = sizes()["max_chars"]
@@ -165,9 +175,7 @@ class Place(unittest.TestCase):
     """The country, region and city of the visitor's address come from the city database on this server."""
 
     def setUp(self):
-        environment = mock.patch.dict(os.environ, {"CAKE_HOME": tempfile.mkdtemp(prefix="cake-test-")})
-        environment.start()
-        self.addCleanup(environment.stop)
+        cake_home.scratch(self.addCleanup)
         geo_fixtures.install(geoip.user_folder())
 
     def net(self, pairs):
@@ -199,7 +207,7 @@ class Place(unittest.TestCase):
 
 class Salt(unittest.TestCase):
     def setUp(self):
-        os.environ["CAKE_HOME"] = tempfile.mkdtemp(prefix="cake-test-")
+        cake_home.scratch(self.addCleanup)
         self.con = store.db()
         self.addCleanup(self.con.close)
 
@@ -217,7 +225,7 @@ class Salt(unittest.TestCase):
 
 class Collected(unittest.TestCase):
     def setUp(self):
-        os.environ["CAKE_HOME"] = tempfile.mkdtemp(prefix="cake-test-")
+        cake_home.scratch(self.addCleanup)
         os.environ.pop("CAKE_PORT", None)
         config.save_user(site_key=KEY, trust_lb=True, site_domain="shop.example")
         self.con = store.db()

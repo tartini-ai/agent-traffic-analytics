@@ -1,8 +1,8 @@
 """One release, from one commit, into one folder: what `python3 -I tools/release.py build` runs.
 
-The steps: export the commit (source.py) into a scratch folder; check its lists are fresh (bundled_lists.py), that
-deploy/Caddyfile trusts their Cloudflare ranges (caddyfile.py), that the WordPress plugin names the version being
-released (middleware.py), and that its cake.js is current; name README's
+The steps: export the commit (source.py) into a scratch folder; check its lists are fresh and made by its own list
+build (bundled_lists.py), that deploy/Caddyfile trusts their Cloudflare ranges (caddyfile.py), that the WordPress
+plugin names the version being released (middleware.py), and that its cake.js is current; name README's
 pictures at the release's tag (readme.py); build the local pages into the package (webapp.py), copy the sites'
 middleware into it (middleware.py) and minify cake.js (cakejs.py); write the wheel, the .pyz and the release folder,
 then SHA256SUMS; look for what must never ship (scan.py). Only when all of that passed are the files moved into the
@@ -33,7 +33,8 @@ def check_out_dir(out_dir):
 
 def node_version():
     try:
-        return subprocess.run(["node", "--version"], capture_output=True, text=True).stdout.strip().lstrip("v")
+        return subprocess.run(["node", "--version"], capture_output=True, text=True,
+                              encoding="utf-8").stdout.strip().lstrip("v")
     except FileNotFoundError:
         return None
 
@@ -64,6 +65,7 @@ def prepare(repository, commit, tree, tag, log):
         raise ReleaseError(f"tag {tag} does not match the version, {project.version} (agentcake/__init__.py)")
     epoch = source.commit_time(repository, commit)
     lists_age = bundled_lists.check_fresh(tree, settings, epoch)
+    bundled_lists.check_recipe(tree, settings)
     caddyfile.check(tree, settings)
     middleware.check_plugin_version(tree, settings, project.version)
     pinned = readme.pin_tree(tree, settings, project)

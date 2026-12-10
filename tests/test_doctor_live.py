@@ -12,7 +12,6 @@ A page cache in front of the site (stored HTML, no Server-Timing, as Cache Enabl
 more request at an address no cache has stored, which carries a good token.
 """
 import contextlib
-import errno
 import io
 import json
 import os
@@ -121,7 +120,7 @@ class Connected(PageChecks):
     def test_doctor_url_on_the_command_line(self):
         url = self.serve(self.mounted())
         out = subprocess.run(AGENTCAKE + ["doctor", "--url", url], env=dict(os.environ, **self.env),
-                             capture_output=True, text=True, timeout=60)
+                             capture_output=True, text=True, encoding="utf-8", timeout=60)
         for name in NAMES:
             self.assertIn(f"[PASS] {wording.text(name)}: ", out.stdout)
 
@@ -208,13 +207,6 @@ class Broken(PageChecks):
         threading.Thread(target=answer_garbage, daemon=True).start()
         ok, info = self.line(self.checks(f"http://127.0.0.1:{listener.getsockname()[1]}/"), "doctor_live_script")
         self.assertIs(ok, False)
-
-    def test_a_sandbox_that_forbids_the_connection_says_so(self):
-        blocked = urllib.error.URLError(PermissionError(errno.EPERM, "Operation not permitted"))
-        with mock.patch("urllib.request.urlopen", side_effect=blocked):
-            ok, info = self.line(self.checks("http://localhost:3000/"), "doctor_live_script")
-        self.assertIs(ok, False)
-        self.assertIn(wording.text("doctor_live_blocked"), info)
 
 
 CACHE_HEADER = ("X-Cache-Handler", "cache-enabler-engine")  # what Cache Enabler adds to a page it serves

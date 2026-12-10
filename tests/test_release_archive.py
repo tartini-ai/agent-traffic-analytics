@@ -11,6 +11,7 @@ import tarfile
 import tempfile
 import unittest
 
+import release_platforms  # noqa: F401  (on Windows it skips this module: no release is built there)
 from release_trees import ROOT, VERSION, edit_pyproject, make_tree, scratch, settings
 
 import agentcake  # noqa: E402  (release_trees puts the repository on sys.path)
@@ -39,10 +40,14 @@ BESIDE_THE_PACKAGE = {
     "docker-compose.yml": "AgentCake and Caddy on a server, `docker compose up -d` (SERVER.md)",
     "docs/Caddyfile.example": "Caddy's log lines that `agentcake logs import` reads (SERVER.md)",
     "docs/FAQ.md": "answers to common questions (README.md)",
+    "docs/agents.md": "every agent and bot AgentCake names and how it recognizes each (docs/FAQ.md)",
     "docs/apache.conf.example": "Apache's log lines that `agentcake logs import` reads (SERVER.md)",
     "docs/collect-format.md": "what an upload holds (PRIVACY.md)",
+    "docs/compare.md": "how AgentCake compares with web analytics and bot protection (docs/FAQ.md)",
     "docs/hosting.md": "what AgentCake needs and what it costs on each hosting platform (SERVER.md)",
     "docs/locales/zh-CN/README.md": "README.md in Chinese",
+    "docs/locales/zh-CN/manual-install.md": "docs/manual-install.md in Chinese",
+    "docs/manual-install.md": "installing and uninstalling AgentCake by hand, without a coding agent (README.md)",
     "docs/nginx.conf.example": "nginx's log lines that `agentcake logs import` reads (SERVER.md)",
     "docs/privacy-notice-template.md": "the privacy notice a website adapts (INSTALL.md, PRIVACY.md)",
     "pyproject.toml": "pip, building the wheel from the folder",
@@ -145,7 +150,7 @@ class RealReleaseFolder(unittest.TestCase):
             tar.extractall(out, filter="data")
         env = dict(os.environ, CAKE_HOME=scratch(self))
         done = subprocess.run([os.path.join(out, self.top, "bin", "agentcake"), "--version"], capture_output=True,
-                              text=True, env=env)
+                              text=True, encoding="utf-8", env=env)
         self.assertEqual((done.returncode, done.stdout.strip()), (0, f"agentcake {agentcake.__version__}"))
 
 

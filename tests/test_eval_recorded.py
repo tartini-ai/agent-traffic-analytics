@@ -17,6 +17,7 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if REPO not in sys.path:
     sys.path.insert(0, REPO)
 
+import cake_home  # noqa: E402
 from agentcake import datafiles, eval as cake_eval  # noqa: E402
 from agentcake.evaluation import bots, calibration, datasets, gate, measures, report, sources, tables  # noqa: E402
 
@@ -26,6 +27,10 @@ LIMIT_S = 3
 SELF_COLLECTED = ["cc-playwright-mcp", "cc-devtools-mcp", "cic-mcp", "fake-patchright-ghost", "fake-camoufox",
                   "fake-pw-humanlike", "fake-pw-builtin", "fake-pptr-ghost-humanize", "fake-pw-humancursor",
                   "fake-selenium-humancursor", "fake-pw-fingerprint", "fake-pptr-setua"]
+
+
+def setUpModule():
+    cake_home.scratch(unittest.addModuleCleanup)  # the lists in use are read from the data folder
 
 
 class GateData(unittest.TestCase):

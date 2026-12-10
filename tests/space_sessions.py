@@ -1,22 +1,22 @@
 """Sessions of every kind recorded into a scratch CAKE_HOME, for the disk-rule tests (tests/test_space.py and
 tests/test_space_disk.py).
 
-fresh_cake() makes a CAKE_HOME and returns cake 0.3.4's single-module names for the functions the tests call;
-add_session() records a session (its sessions row, a replay of incompressible events, raw input, environment signals)
-sealed into chunk files; add_mix() records MIX, one session of every kind; replay(), recorded() and
-chunk_file_bytes() read back what is kept; disk_with() stands in for shutil.disk_usage.
+fresh_cake(add_cleanup) makes a scratch CAKE_HOME (cake_home.scratch) and returns cake 0.3.4's single-module names
+for the functions the tests call; add_session() records a session (its sessions row, a replay of incompressible events,
+raw input, environment signals) sealed into chunk files; add_mix() records MIX, one session of every kind; replay(),
+recorded() and chunk_file_bytes() read back what is kept; disk_with() stands in for shutil.disk_usage.
 """
 import json
 import os
 import random
 import sys
-import tempfile
 import types
 from collections import namedtuple
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if REPO not in sys.path:
     sys.path.insert(0, REPO)
+import cake_home  # noqa: E402
 from agentcake import config, judging, replay_chunks, server, space, store, streams  # noqa: E402
 
 # cake 0.3.4's single-module names, from the agentcake modules they moved to
@@ -41,9 +41,8 @@ MIX = (("human1", "human", 0, "H1/L?", 10 * DAY), ("agent1", "agent", 100, "L?/V
        ("humanLive", "human", 0, "H1/L?", 10 * 60_000))
 
 
-def fresh_cake():
-    home = tempfile.mkdtemp(prefix="cake-test-")
-    os.environ["CAKE_HOME"] = home  # agentcake reads CAKE_HOME on every call: nothing to reload
+def fresh_cake(add_cleanup):
+    home = cake_home.scratch(add_cleanup)  # agentcake reads CAKE_HOME on every call: nothing to reload
     return CAKE, home
 
 

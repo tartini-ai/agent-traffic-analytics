@@ -20,6 +20,7 @@ sys.path.insert(0, os.path.join(ROOT, "tests"))
 
 from verdict_cases import (AGENT_RUN, ANTIGRAVITY, CHROME_LINUX, HUMAN_RUN, behavior, evidence,  # noqa: E402
                            first_address, hit, run, too_little, verified)
+import cake_home  # noqa: E402
 from agentcake.api import visits  # noqa: E402
 from agentcake.detect import verdict  # noqa: E402
 
@@ -42,6 +43,10 @@ def in_cloud_browser(list_id, behavior_result, **more):
                         address=first_address("aws"), behavior_result=behavior_result, **more)
     return evidence(uas=CHROME_LINUX, platform="Linux x86_64", hits=[hit("env.product.muse")],
                     behavior_result=behavior_result, **more)
+
+
+def setUpModule():
+    cake_home.scratch(unittest.addModuleCleanup)  # the lists in use are read from the data folder
 
 
 class DeclaredBrowser(unittest.TestCase):

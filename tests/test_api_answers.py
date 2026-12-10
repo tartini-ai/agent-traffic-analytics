@@ -9,18 +9,18 @@ address under /api that no view answers, are refused with the contract's error b
 """
 import os
 import sys
-import tempfile
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from api_client import Client, contract_problems, strict_json  # noqa: E402
+import cake_home  # noqa: E402
 from agentcake import config, streams, store  # noqa: E402
 from agentcake.api import answers  # noqa: E402
 
 
 class Asking(unittest.TestCase):
     def setUp(self):
-        os.environ["CAKE_HOME"] = tempfile.mkdtemp(prefix="cake-test-")
+        cake_home.scratch(self.addCleanup)
         os.environ.pop("CAKE_PORT", None)
         config.save_user(site_key="ck_answers", disk_min_free_mb=0)
         self.port = config.load_cfg()["port"]
@@ -55,6 +55,8 @@ class Asking(unittest.TestCase):
                                                                  content_type="application/x-www-form-urlencoded"), 415))
         self.error(client.post("/api/settings", b"[1, 2]"), 400)
         self.error(client.post("/api/settings", b"{not json"), 400)
+        deep = 1_000_000  # levels: deeper than json reads in any thread (json raises RecursionError, not ValueError)
+        self.error(client.post("/api/settings", b"[" * deep + b"]" * deep), 400)
 
     def test_a_value_that_is_not_a_choice_names_the_choices(self):
         said = self.error(Client().get("/api/overview", range="year"), 400)
@@ -65,6 +67,17 @@ class Asking(unittest.TestCase):
         for path in ("/api/overview", "/api/web", "/api/sessions"):
             said = self.error(Client().get(path, range="today"), 400)
             self.assertEqual(said, "range must be one of the following values: 24h, 7d, 30d, all.", path)
+
+    def test_a_lone_surrogate_goes_out_as_its_escape(self):
+        """A stored record keeps half of a cut emoji as JSON's escape (upload.record_text), and an answer may give it
+        back (a 0.3.x replay's href, on the session page): UTF-8 cannot write it, so the answer writes the escape, which
+        JSON.parse reads as the same text. An error that names it, too."""
+        for answer in (answers.ok({"href": "https://shop.example.com/\ud800", "name": "Café"}),
+                       answers.error_text(400, "no setting \udc80")):
+            with self.subTest(body=answer.body[:30]):
+                written = answer.body.encode("utf-8")
+                self.assertEqual(strict_json(written.decode("utf-8")), strict_json(answer.body))
+        self.assertIn("Café", answers.ok({"name": "Café"}).body, "other text is written as it is")
 
     def test_a_number_json_cannot_hold_goes_out_as_null(self):
         """As JSON.stringify writes it: Python's json reads 1e400 as infinity, and a browser's JSON.parse refuses the

@@ -95,7 +95,8 @@ class InstallationGuardrails(unittest.TestCase):
         copy, the secret's command and the tunnel use gcloud only for the server created here."""
         install = flat(read(INSTALL_MD))
         for words in ("To copy the release files to a Google Cloud server that you created:",
-                      "On a Google Cloud server that you created, use the `gcloud compute ssh` form inside `$(...)`.",
+                      "On a Google Cloud server that you created, write the server command in the "
+                      "`gcloud compute ssh` form,",
                       "On an existing server, `<server>` is the SSH name that the site owner gave you.",
                       "For a Google Cloud server that you created, the command is:"):
             self.assertIn(words, install)

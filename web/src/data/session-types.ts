@@ -2,7 +2,7 @@
 // (agentcake/api/replay.py): one session's page. Part of the /api contract of ./types.ts, which re-exports these types
 // (kept apart so each file stays one job).
 import type { Attribution } from "./place-types"
-import type { Actor, AgentCategory, AgentForm, AgentTurns, Certainty, Evidence, Handoff, Segment, SessionSummary, Timeline, Verdict } from "./types"
+import type { Actor, Handoff, IntentKey, Segment, SessionSummary, Timeline, Verdict } from "./types"
 
 // ---------------------------------------------------------------- GET /api/session/<id>
 
@@ -37,10 +37,11 @@ export type SessionPage = {
   /** The tab it opened in, only in a session with more than one. */
   tab?: number
 }
-/** Why a replay is gone or cut short: deleted to free disk space ("When the budget is full, free space for me"; the
- *  verdict, timeline and server half stay), some events not stored while the disk budget was full, or nothing to
- *  replay (the visit sent no page events). */
-export type ReplayMissing = "freed" | "dropped" | "none"
+/** Why a replay is gone, cut short or can't be read: deleted to free disk space ("When the budget is full, free space
+ *  for me"; the verdict, timeline and server half stay), saved with zstd (unreadable) or lzma (no_lzma), which this
+ *  Python can't open, some events not stored while the disk budget was full, or nothing to replay (the visit sent no
+ *  page events). */
+export type ReplayMissing = "freed" | "unreadable" | "no_lzma" | "dropped" | "none"
 /** The replay's chunks (one per 10 seconds of activity), read one at a time from …/replay?chunk=<n>: the player
  *  reads the chunk it plays and the one after it, and the chunks before a moment it jumps to. */
 export type ReplayInfo = {
@@ -98,8 +99,8 @@ export type TabReplay = Pick<ReplayInfo, "start_ms" | "start_url" | "chunks" | "
 
 /** One tab of a session with more than one. Each tab is judged on its own (its verdict, how sure, its reasons and who
  *  acted when); the session's verdict is made from theirs. A tab that went quiet for 30 minutes while another was in
- *  use, and then went on, is the same tab: its two parts share its number. */
-export type SessionTab = {
+ *  use, and then went on, is the same tab: its two parts share its number. Its verdict and agent, as a session's. */
+export type SessionTab = Pick<SessionSummary, "verdict" | "evidence" | "agent_turns" | "agent" | "agent_label" | "agent_category" | "agent_operator" | "agent_form" | "certainty"> & {
   /** The tab's own id: its replay is …/replay?tab=<id>, and /sessions/<id> (an address from before a session spanned
    *  tabs) opens the session with this tab picked. */
   id: string
@@ -108,15 +109,6 @@ export type SessionTab = {
   /** When its recording starts and ends, on the session's clock. */
   start_ms: number
   end_ms: number
-  verdict: Verdict
-  evidence: Evidence | null
-  agent_turns: AgentTurns | null
-  agent: string | null
-  agent_label: string | null
-  agent_category: AgentCategory | null
-  agent_operator: string | null
-  agent_form: AgentForm | null
-  certainty: Certainty | null
   percent: number | null
   /** Its own "Why this classification": the summary and the four layers, on the session's clock. */
   summary: string
@@ -159,7 +151,14 @@ export type SessionDetail = {
   /** The tab an address named, when it named one of the session's tabs rather than the session: the page opens with it
    *  picked. */
   named_tab?: string
+  /** Its likely intent over all its tabs (agentcake/visit_intent.py); when it cannot be found, the one kept, as the
+   *  list shows it (null: none). */
+  intent: Intent | null
 }
+
+/** A session's likely intent, the reasons for it, and whether a page type it rests on was guessed from common
+ *  addresses (a kind the shop's settings leave out, or a sign-in or account page, which have no setting). */
+export type Intent = { key: IntentKey; label: string; reasons: { text: string }[]; guessed: boolean }
 
 // ---------------------------------------------------------------- GET /api/session/<id>/replay?chunk=<n>&tab=<id>
 

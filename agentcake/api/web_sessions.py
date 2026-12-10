@@ -9,8 +9,9 @@ the time the website was in front, the union of the stretches each tab's page wa
 runs from the first record of any tab to the last (web_time.session_active, which `agentcake session-counts` counts
 by too). A session of one tab keeps the numbers it always had, from its own session_web row (web_time.active).
 
-    load(con, scope) -> [{"id", "verdict", "agents", "visitor", "person", "page_views", "start_ms", "time",
-                          <dimension>: key}]   time: (active_ms, total_ms), or None without a time
+    load(con, scope) -> [{"id", "verdict", "intent", "agents", "visitor", "person", "page_views", "start_ms", "time",
+                          <dimension>: key}]   time: (active_ms, total_ms), or None without a time; intent: the
+                          kept likely intent's key (visit_intent.py), None while it is not computed
 """
 from collections import namedtuple
 
@@ -30,7 +31,8 @@ def load(con, scope):
 
 def _load(con, scope):
     keys = [f"{expression} AS {dimension}" for dimension, expression in web_dimensions.EXPRESSIONS.items()]
-    cursor = con.execute(f"SELECT v.id AS id, {visits.VERDICT} AS verdict, w.visitor AS visitor, w.person AS person, "
+    cursor = con.execute(f"SELECT v.id AS id, {visits.VERDICT} AS verdict, v.intent AS intent, w.visitor AS visitor, "
+                         "w.person AS person, "
                          f"v.start_ms AS start_ms, {', '.join(keys)} FROM {visits.SESSIONS} LEFT JOIN session_web w "
                          f"ON w.session_id = s.id WHERE {scope.sql()}", scope.args)
     names = [column[0] for column in cursor.description]
@@ -45,5 +47,5 @@ def _load(con, scope):
         session["person"] = session["person"] or next((tab.person for tab in listed if tab.person), None)
         session["agents"] = [called for called, _ in rows.names(listed, session["verdict"])]
         times = [(tab.id, tab.first_t, tab.last_t, tab.hidden_ms, tab.hidden_since) for tab in listed]
-        session["time"] = web_time.session_active(con, times)
+        session["time"] = web_time.session_active(con, times, skip_missing=True)  # what can be read: a copy too
     return sessions

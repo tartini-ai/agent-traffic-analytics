@@ -23,9 +23,15 @@ from what cake.js records (static/src/source.js, visitor.js) and what the collec
                                time span of every record kept. The
                                referrer of such a page record was sent whole; only its domain is taken. A session
                                without a page record gets the campaign parameters of its own address. A visitor id
-                               cannot be made up afterwards: those sessions have none.
+                               cannot be made up afterwards: those sessions have none. Each session is filled on its
+                               own: one that cannot be (its records cannot be read, as in a copy of the database
+                               without its chunk files or with a chunk that fails its checks) is left as it was, what
+                               was written of it undone, with one line in the log, and the next call tries it again;
+                               the others are filled. A value of another shape than cake.js sends (an upload holds
+                               whatever was sent) is taken as not sent, as keep() takes it.
 """
 import json
+import sys
 from collections import namedtuple
 from urllib.parse import parse_qs
 
@@ -33,6 +39,7 @@ from agentcake import addresses, streams, web_channel, web_device, web_time
 from agentcake.datafiles import load
 from agentcake.detect.shapes import list_of, object_of
 from agentcake.upload import MAX_SAFE_INTEGER
+from agentcake.wording import error_line, text
 
 SCRIPT = load("data/cakejs.json")["script"]
 SOURCE = SCRIPT["source"]
@@ -151,28 +158,40 @@ def _offset(value):
 
 
 def fill(con, session_ids):
-    """Fill in the rows of these sessions that no first page record of cake.js's has filled (see the docstring)."""
+    """Fill in the rows of these sessions that no first page record of cake.js's has filled (see the docstring), each
+    in a savepoint of its own: one that fails is rolled back to it, logged in one line and left for the next call."""
     for session_id in session_ids:
-        row = con.execute("SELECT s.ua, s.url, s.net, s.start_ms, w.entry_t FROM sessions s LEFT JOIN session_web w "
-                          "ON w.session_id = s.id WHERE s.id=?", (session_id,)).fetchone()
-        if row is None:
-            continue
-        user_agent, url, net, start_ms, described = row
-        if described is not None:
-            continue
-        con.execute("INSERT OR IGNORE INTO session_web(session_id, tab_id) VALUES(?,?)", (session_id, session_id))
-        records = _stored_records(con, session_id)
-        first = next((r for stream, r, _ in records if stream == SIGNALS and r.get("ty") in (PAGE, SESSION)), None)
-        env = next((r.get("env") or {} for stream, r, _ in records if stream == SIGNALS and r.get("ty") == ENVIRONMENT),
-                   None)
-        rows = web_time.batch_rows(con, session_id)
-        web_time.fill(con, session_id, records, rows, url)
-        if env:
-            _environment(con, session_id, user_agent, env)
-        elif user_agent:
-            _device(con, session_id, user_agent)
-        _place(con, session_id, json.loads(net) if net else {})
-        _entry(con, session_id, from_record(first or {}) or _old_entry(first, url, start_ms))
+        con.execute("SAVEPOINT web_fill")
+        try:
+            _fill_one(con, session_id)
+        except Exception as error:  # a session that cannot be described must not stop the others or the request
+            con.execute("ROLLBACK TO web_fill")
+            print(text("web_fill_skipped", session=session_id, error=error_line(error)),
+                  file=sys.stderr, flush=True)
+        con.execute("RELEASE web_fill")
+
+
+def _fill_one(con, session_id):
+    row = con.execute("SELECT s.ua, s.url, s.net, s.start_ms, w.entry_t FROM sessions s LEFT JOIN session_web w "
+                      "ON w.session_id = s.id WHERE s.id=?", (session_id,)).fetchone()
+    if row is None:
+        return
+    user_agent, url, net, start_ms, described = row
+    if described is not None:
+        return
+    con.execute("INSERT OR IGNORE INTO session_web(session_id, tab_id) VALUES(?,?)", (session_id, session_id))
+    records = _stored_records(con, session_id)
+    first = next((r for stream, r, _ in records if stream == SIGNALS and r.get("ty") in (PAGE, SESSION)), None)
+    env = next((object_of(r.get("env")) for stream, r, _ in records
+                if stream == SIGNALS and r.get("ty") == ENVIRONMENT), None)
+    rows = web_time.batch_rows(con, session_id)
+    web_time.fill(con, session_id, records, rows, url)
+    if env:
+        _environment(con, session_id, user_agent, env)
+    elif user_agent:
+        _device(con, session_id, user_agent)
+    _place(con, session_id, json.loads(net) if net else {})
+    _entry(con, session_id, from_record(first or {}) or _old_entry(first, url, start_ms))
 
 
 def _stored_records(con, session_id):
@@ -180,8 +199,9 @@ def _stored_records(con, session_id):
     records that say whether the page was shown (no other raw record is parsed)."""
     found = []
     for _, stream, text, page in streams.read_events(con, session_id, [SIGNALS, RAW], with_page=True):
-        if stream == SIGNALS or VISIBILITY_MARK in text:
-            found.append((stream, json.loads(text), page))
+        record = streams.stored_record(text) if stream == SIGNALS or VISIBILITY_MARK in text else None
+        if isinstance(record, dict):  # one this Python cannot read (streams.stored_record) is left out
+            found.append((stream, record, page))
     return found
 
 

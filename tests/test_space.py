@@ -16,7 +16,6 @@ import json
 import os
 import shutil
 import sys
-import tempfile
 import threading
 import time
 import unittest
@@ -26,8 +25,10 @@ from unittest import mock
 
 TESTS = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [os.path.dirname(TESTS), TESTS]
-from agentcake import config, recompress, replay_chunks, space, streams  # noqa: E402  (needs the path above)
+import cake_home  # noqa: E402
+from agentcake import config, files, recompress, replay_chunks, space, streams  # noqa: E402  (needs the path above)
 from api_client import Client  # noqa: E402
+from windows_fixtures import in_use  # noqa: E402
 from agentcake.storage_config import SETTINGS  # noqa: E402
 from space_sessions import (DAY, MB, MIX, RAW_EVENTS, ROOMY, add_mix, add_session, chunk_file_bytes,  # noqa: E402
                             disk_with, fresh_cake, recorded, replay)
@@ -37,7 +38,7 @@ OLDEST_FIRST = [sid for sid, *_ in MIX]  # every kind of session, oldest first
 QUIET = OLDEST_FIRST[:-1]  # all but humanLive, which is still being recorded
 SERVER_POLL_S = 0.01  # how often a test server's loop checks for shutdown(); each tearDown waited out the default 0.5 s
 # The storage settings with the night recompression at the live level: for a test of what recompression does to the
-# rows, not of how small zstd-19 makes them (tests/test_recompress.py checks that); level 19 takes seconds here.
+# rows, not of how small the archive level makes them (tests/test_recompress.py checks that), which takes longer.
 LIVE_LEVEL_ARCHIVES = dict(SETTINGS, levels={codec: dict(levels, archive=levels["live"])
                                              for codec, levels in SETTINGS["levels"].items()})
 
@@ -47,8 +48,7 @@ class Space(unittest.TestCase):
     def setUpClass(cls):
         # The sessions are recorded once, in a CAKE_HOME of their own, and every test works on a copy of it: sealing
         # eleven sessions into chunk files is most of what a test's setup costs.
-        cls.cake, cls.recorded_home = fresh_cake()
-        cls.addClassCleanup(shutil.rmtree, cls.recorded_home, True)
+        cls.cake, cls.recorded_home = fresh_cake(cls.addClassCleanup)
         cls.now = int(time.time() * 1000)
         con = cls.cake.db()
         add_mix(cls.cake, con, cls.now)  # space_sessions.MIX: every kind of session, oldest first
@@ -56,10 +56,8 @@ class Space(unittest.TestCase):
         con.close()  # the last connection: its write-ahead log goes into cake.db, so the folder copies whole
 
     def setUp(self):
-        self.home = tempfile.mkdtemp(prefix="cake-test-")
-        self.addCleanup(shutil.rmtree, self.home, True)
+        self.home = cake_home.scratch(self.addCleanup)
         shutil.copytree(self.recorded_home, self.home, dirs_exist_ok=True)
-        os.environ["CAKE_HOME"] = self.home
         self.con = self.cake.db()
         self.addCleanup(self.con.close)
         self.used = self.cake.used_bytes(self.con)
@@ -206,6 +204,18 @@ class Space(unittest.TestCase):
         self.assertIsNone(space.reclaim_if_due(self.con, self.now), "once, until something is dropped again")
         self.assertEqual({sid: recorded(self.con, sid, ["raw", "env"]) for sid in QUIET}, raw, "moved, not lost")
 
+    def test_on_windows_a_file_another_process_has_open_waits_for_the_next_round_not_the_night(self):
+        """The replay page reading a chunk file holds it open, and Windows refuses to delete it then: the round
+        leaves it and stays due, so the next maintenance round deletes it."""
+        on_disk, dropped = chunk_file_bytes(), sum(streams.replay_bytes(self.con, sid) for sid in QUIET)
+        self.cake.free_space(self.con, self.tiny(), self.now)
+        self.con.commit()
+        with mock.patch.object(files, "WINDOWS", True), mock.patch("os.remove", side_effect=in_use()):
+            self.assertGreater(space.reclaim_if_due(self.con, self.now)["left"], 0)
+        self.assertEqual(space.reclaim_if_due(self.con, self.now)["left"], 0, "still due: the next round ran")
+        self.assertEqual(chunk_file_bytes(), on_disk - dropped)
+        self.assertIsNone(space.reclaim_if_due(self.con, self.now), "once nothing is left, until a drop")
+
     def test_a_chosen_retention_deletes_whole_old_sessions_with_their_chunks(self):
         # an agent session too: a retention is the user's own choice, unlike freeing space
         old = self.now - 40 * DAY
@@ -254,7 +264,7 @@ class FullOverHttp(unittest.TestCase):
     """A real collect POST against a full cake, both ways, and against a nearly full disk."""
 
     def setUp(self):
-        self.cake, self.home = fresh_cake()
+        self.cake, self.home = fresh_cake(self.addCleanup)
         roomy = mock.patch("shutil.disk_usage", ROOMY)  # whatever this computer's disk has free
         roomy.start()
         self.addCleanup(roomy.stop)
@@ -344,14 +354,14 @@ class FullOverHttp(unittest.TestCase):
 
 class Config(unittest.TestCase):
     def test_legacy_max_db_mb_becomes_the_budget(self):
-        cake, home = fresh_cake()
-        with open(os.path.join(home, "config.json"), "w") as f:
+        cake, home = fresh_cake(self.addCleanup)
+        with open(os.path.join(home, "config.json"), "w", encoding="utf-8") as f:
             json.dump({"max_db_mb": 3000, "site_key": "ck_abc"}, f)
         self.assertEqual(cake.load_cfg()["budget_mb"], 3000)
         self.assertNotIn("max_db_mb", cake.load_cfg())
 
     def test_choices(self):
-        cake, _ = fresh_cake()
+        cake, _ = fresh_cake(self.addCleanup)
         self.assertEqual(cake.coerce("retention_days", "90"), 90)
         self.assertEqual(cake.coerce("retention_days", "0"), 0)
         with self.assertRaises(ValueError):

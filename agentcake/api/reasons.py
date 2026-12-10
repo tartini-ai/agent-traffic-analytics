@@ -3,9 +3,11 @@ from the verdict.
 
 The verdict (judging.py) keeps each layer's state, which way it leans and how sure (verdict.py's layers: {"state",
 "why"?, "leans", "percent"}; detect/confidence.py; None in a verdict kept before 0.4.0) and its reasons layer by layer
-(verdict_text.reason). The page has the four layers name, verify, environment and behavior; a reason of a layer
-it does not have (weak signals, crawler-like patterns) shows in the layer data/api.json "reasons" names for it, and a
-prefetch's exclusion reasons never show (such a session is no visit). Each reason keeps its tone and its text and gets
+(verdict_text.reason). The page has the four layers name, verify, environment and behavior, and shows only the
+evidence that tells a human from an agent: a reason of a layer it does not have never shows. Those are the reasons a
+verdict keeps for information only (layer "weak": weak signals and crawler-like patterns, which never change a
+classification; the judge still finds and keeps them), in a verdict kept by any version, and a prefetch's exclusion
+reasons (such a session is no visit). Each reason keeps its tone and its text and gets
 the kind of evidence the page draws an icon for (data/api.json "reasons", in the order its comment gives). A layer the
 verdict does not name (a session judged before 0.4.0) is off. A reason is worded as it is shown (verdict_text.words: today's
 text, and its detail, the technical evidence the page shows under it, or None), not as it was when judged.
@@ -123,11 +125,11 @@ def _note(table, layer, key):
 
 def interface_layer(reason):
     """The page's layer for a reason (the layer its evidence belongs to: data/api.json "reasons"), or None for one
-    it does not show."""
+    it does not show: one of a layer the page does not have."""
     table, layer = _table(), reason.get("layer")
-    if reason.get("id") in table["layer_by_id"]:
-        return table["layer_by_id"][reason["id"]]
-    return layer if layer in table["layers"] else table["other_layers"].get(layer)
+    if layer not in table["layers"]:
+        return None
+    return table["layer_by_id"].get(reason.get("id"), layer)
 
 
 def kind(reason, layer):

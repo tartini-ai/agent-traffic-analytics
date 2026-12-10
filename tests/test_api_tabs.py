@@ -237,6 +237,7 @@ class ThePage(TabsCase):
         before = [click(T0 + S)] if human_first else []
         self.tab(FIRST, T0, "/", before + [click(T0 + 6 * S), click(T0 + 9 * S)])
         self.tab(SECOND, T0 + 20 * S, "/shop", [click(T0 + 22 * S), click(T0 + 29 * S)])
+        self.con.execute("DELETE FROM segments")  # the runs below are the judges' only: stored runs never overlap
         first_runs = ([(T0, T0 + 4 * S, "human")] if human_first else []) + [(T0 + 5 * S, T0 + 10 * S, "agent")]
         self.judged(FIRST, "mixed" if human_first else "agent", first_detail, runs=first_runs)
         self.judged(SECOND, "agent", second_detail, runs=[(T0 + 20 * S, T0 + 30 * S, "agent")])
@@ -291,6 +292,12 @@ class ThePage(TabsCase):
 class Replay(TabsCase):
     def chunk(self, address, **query):
         return Client().get(f"/api/session/{address}/replay", chunk="0", **query)
+
+    def test_a_chunk_number_is_read_as_text(self):
+        """int() refuses 5,000 digits, zeros before a number too, and the request went unanswered (digits.py)."""
+        self.two_tabs()
+        self.assertEqual(Client().get(f"/api/session/{VISIT}/replay", chunk="9" * 5000).status, 404)
+        self.assertEqual(Client().get(f"/api/session/{VISIT}/replay", chunk="0" * 5000).status, 200)
 
     def test_a_tabs_replay_is_read_by_its_id_on_the_sessions_clock(self):
         self.two_tabs()

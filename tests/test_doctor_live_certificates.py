@@ -68,8 +68,7 @@ class PageLine(unittest.TestCase):
             self.assertEqual([line[1] for line in after], [doctor_lines.SKIP] * len(after))
         return verdict, info
 
-    def assertNoSandbox(self, info):
-        self.assertNotIn(wording.text("doctor_live_blocked"), info)
+    def assertNoSandbox(self, info):  # doctor_live_blocked and doctor_live_no_route both name a sandbox
         self.assertNotIn("sandbox", info.lower())
 
     def assertOwnWords(self, info):
@@ -189,13 +188,17 @@ class TLSFailure(PageLine):
                 self.assertNoSandbox(info)
                 self.assertOwnWords(info)
 
-    def test_a_connection_the_system_refuses_is_still_a_sandbox(self):
-        for name in load("data/doctor.json")["blocked_errors"]:
+    def test_a_connection_the_system_refuses_is_still_a_refusal_or_no_route(self):
+        rules = load("data/doctor.json")
+        for name in rules["blocked_errors"]:
             with self.subTest(errno=name):
+                if not hasattr(errno, name):
+                    self.skipTest(f"{name} is another system's name (Windows names socket errors WSAE*)")
                 number = getattr(errno, name)
                 verdict, info = self.refused(OSError(number, os.strerror(number)))
                 self.assertIs(verdict, False)
-                self.assertIn(wording.text("doctor_live_blocked"), info)
+                entry = "doctor_live_no_route" if name in rules["no_route_errors"] else "doctor_live_blocked"
+                self.assertIn(wording.text(entry, error=os.strerror(number)), info)
 
 
 def verification_error(code, words):

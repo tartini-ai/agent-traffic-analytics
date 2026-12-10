@@ -1,21 +1,21 @@
-"""The environment layer: the rule table agentcake/data/env_rules.json and its evaluator,
-agentcake/detect/env_rules.py.
+"""The environment layer: the rule table agentcake/data/env_rules.json and its evaluator, agentcake/detect/env_rules.py.
 
     python3 -I -m unittest discover -s tests -v      (from the AgentCake folder)
 
 Every rule has hit and miss cases (tests/fixtures/env_rules/cases.json). The checks on the lab's recorded sessions
-(case T6's environment part) are kept with those recordings, outside the published repository.
-"""
-import copy, itertools, json, os, re, sys, unittest
+(case T6's environment part) are kept with those recordings, outside the published repository."""
+import copy, functools, itertools, json, os, re, sys, unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
+sys.path.insert(0, os.path.join(ROOT, "tests"))
+import cake_home  # noqa: E402
 from agentcake.detect import env_rules, lists  # noqa: E402
 from agentcake.detect.env_rules import EnvRulesError, evaluate, load_rules, parse_rules  # noqa: E402
-sys.path.insert(0, os.path.join(ROOT, "tests"))
 from verdict_cases import botscent_reasons, hit_fields  # noqa: E402
 
 FIXTURES = os.path.join(ROOT, "tests", "fixtures", "env_rules")
+setUpModule = functools.partial(cake_home.scratch, unittest.addModuleCleanup)  # the lists read the data folder
 DELETE = "$delete"  # in a case: remove this key, i.e. the input was not recorded
 # the brief: the DOM-lookup watch's rules (any automation frame, and the frames that are Puppeteer's or Playwright's
 # own) and the extension probe are off by default
@@ -123,8 +123,9 @@ class TableTest(unittest.TestCase):
                 parse_rules(merge(good, {"rules": [dict(first, **change)]}))
         with self.assertRaises(EnvRulesError):
             parse_rules(merge(good, {"rules": [first, first]}))
-        with self.assertRaisesRegex(EnvRulesError, "machine_reasons not in botscent.page_reasons"):
-            parse_rules(merge(good, {"botscent": {"machine_reasons": ["no.such.reason"]}}))
+        for machine in (["no.such.reason"], {"muse.cloud-browser.password-manager": True}, None, [[]], "x"):
+            with self.subTest(machine=machine), self.assertRaisesRegex(EnvRulesError, "botscent.machine_reasons"):
+                parse_rules(merge(good, {"botscent": {"machine_reasons": machine}}))
 
 
 class RuleCaseTest(unittest.TestCase):

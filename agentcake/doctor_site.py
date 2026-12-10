@@ -2,7 +2,7 @@
 
 Three lines. The website settings are complete (site_domain, site_dir). Every file that must load cake.js does, from
 this AgentCake's address and with its site key (site_code.py says which files: every page of a static site, the
-Next.js layout, every template with </head>; in server mode the address is path_prefix on the site's own domain,
+Next.js layout, every template with </head>; on the same-site path the address is path_prefix on the site's own domain,
 SERVER.md, and on the subdomain route also public_url with path_prefix: the 8th check of doctor_public.py); the
 WordPress plugin adds the line itself, so there only a page opened can tell (doctor_live.py). The server
 half's middleware is mounted where setup --print --site said, with the files it needs beside it (for Node, its copy in
@@ -15,16 +15,14 @@ from agentcake import paths, site_origin
 from agentcake.datafiles import load
 from agentcake.doctor_lines import SKIP
 from agentcake.site_code import SiteCode, installs_the_copy
-from agentcake.site_setup import SCRIPT_PATH, cake_root, server_mode
+from agentcake.site_setup import LEGACY_SCRIPT_PATH, SCRIPT_PATH, cake_root, same_site_path, server_mode
 from agentcake.wording import text
-
-LEGACY_SCRIPT_PATH = "/c.js"  # protocol: 0.3.x pages load c.js; routes.py serves the page script as both
 
 
 def own_domain_roots(c):
     """With site_domain set, the site's own full-URL roots on the same-site path (with and without www., as written
     and lower-case): what the WordPress plugin's "AgentCake address" (site_setup.plugin_address) puts into its script
-    tag. script_addresses() reads them in server mode only."""
+    tag. script_addresses() reads them on the server and on the same-site path only."""
     raw = (c.get("site_domain") or "").strip()
     domain = raw.lower()
     www = site_origin.WWW
@@ -39,10 +37,11 @@ def own_domain_roots(c):
 
 def script_addresses(c):
     """Where a page may load the page script from, as cake.js or 0.3.x's c.js: this AgentCake's address (cake_root:
-    with public_url, the subdomain route's), and in server mode also the same-site path (path_prefix alone and on
-    site_domain with and without www., as the WordPress plugin writes it), for a site moving from one route to the
-    other."""
-    roots = [cake_root(c)] + ([c.get("path_prefix") or "", *own_domain_roots(c)] if server_mode(c) else [])
+    with public_url, the subdomain route's), and on the server and the same-site path also the same-site path
+    (path_prefix alone and on site_domain with and without www., as the WordPress plugin writes it): on the server for
+    a site moving from one route to the other, on a computer that names it because that is its address."""
+    same_site = server_mode(c) or same_site_path(c)
+    roots = [cake_root(c)] + ([c.get("path_prefix") or "", *own_domain_roots(c)] if same_site else [])
     return list(dict.fromkeys(root + path for root in roots for path in (SCRIPT_PATH, LEGACY_SCRIPT_PATH)))
 
 

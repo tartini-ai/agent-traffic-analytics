@@ -42,6 +42,11 @@ test("the samples' AgentCake has registered, so every page shows at once", async
   assert.equal(body.registered, true)
 })
 
+test("the samples answer as the local page, which has no login, so no page shows the login page", async () => {
+  const { status } = await call("/api/login")
+  assert.equal(status, 404)
+})
+
 test("the session list filters by verdict, split and agent like the real one", async () => {
   assert.deepEqual(ids((await call("/api/sessions?verdict=agent")).body), ["7f3a-c1", "a91e-07", "19fc-90", "b06c-41", "f8a2-6d", "6e0f-13", "4c2d-71"])
   assert.deepEqual(ids((await call("/api/sessions?turns=human_agent")).body), ["7f3a-c1", "f8a2-6d", "4c2d-71"])
@@ -50,6 +55,51 @@ test("the session list filters by verdict, split and agent like the real one", a
   assert.deepEqual(ids((await call("/api/sessions?agent=Muse")).body), ["a91e-07"])
   // a session two agents acted in, one in each of its tabs, is either agent's
   assert.deepEqual(ids((await call("/api/sessions?agent=Codex%20in-app%20browser")).body), ["6e0f-13", "4c2d-71"])
+})
+
+test("the session list keeps the sessions of one likely intent and counts each intent under the other filters, like the real one", async () => {
+  const shopping = (await call("/api/sessions?intent=shopping")).body
+  fits(shopping, "sessions.schema.json")
+  assert.deepEqual(ids(shopping), ["7f3a-c1", "a91e-07", "2b9e-c4", "6e0f-13", "4c2d-71"])
+  // the counts and agent names are those of its sessions; how many each intent has is the whole list's
+  assert.deepEqual([shopping.counts, shopping.total], [{ all: 5, human: 1, agent: 4, bot: 0, agent_only: 2, human_agent: 2, thin: 0 }, 5])
+  assert.deepEqual(shopping.agent_names, ["Claude in Chrome", "Muse · Cloud browser", "Codex in-app browser"])
+  const whole = (await call("/api/sessions")).body
+  assert.deepEqual(shopping.intent_counts, whole.intent_counts)
+  assert.deepEqual(ids((await call("/api/sessions?intent=comparing&verdict=agent")).body), ["19fc-90", "b06c-41", "f8a2-6d"])
+  assert.deepEqual(ids((await call("/api/sessions?intent=login&verdict=agent")).body), [])
+  // another filter narrows the list: each intent is counted on the sessions that filter keeps, whatever the intent
+  for (const url of ["/api/sessions?verdict=bot", "/api/sessions?verdict=bot&intent=shopping"]) {
+    const { body } = await call(url)
+    fits(body, "sessions.schema.json")
+    assert.deepEqual(body.intent_counts, { shopping: 0, quick_visit: 1, collecting: 1, comparing: 0, login: 0, browsing: 0 }, url)
+  }
+})
+
+test("Top agents counts only the Agent sessions of one likely intent, each agent of a session once, from the sample rows", async () => {
+  const list = (await call("/api/sessions")).body
+  const whole = (await call("/api/web")).body
+  const shopping = (await call("/api/web?intent=shopping")).body
+  fits(shopping, "web.schema.json")
+  // the rows carry each session's pages, and no visitor ID or active time
+  const pages = (...ids) => ids.reduce((n, id) => n + list.results.find((s) => s.id === id).pages, 0)
+  assert.deepEqual(shopping.agents.map((a) => [a.label, a.sessions, a.visitors, a.page_views, a.active_ms, a.pages_per_session]), [
+    ["Claude in Chrome", 2, null, pages("7f3a-c1", "4c2d-71"), null, pages("7f3a-c1", "4c2d-71") / 2],
+    ["Codex in-app browser", 2, null, pages("6e0f-13", "4c2d-71"), null, pages("6e0f-13", "4c2d-71") / 2],
+    ["Muse · Cloud browser", 1, null, pages("a91e-07"), null, pages("a91e-07")]])
+  assert.deepEqual({ ...shopping, agents: whole.agents }, whole, "the rest of the answer is the sample's")
+  assert.deepEqual((await call("/api/web?intent=login")).body.agents, [])
+  // as the API names each agent of a session once (agentcake/api/rows.py names), no sample row names one twice
+  for (const s of list.results) if (s.agents) assert.equal(new Set(s.agents.map((a) => a.label)).size, s.agents.length, s.id)
+  // no intent has more of an agent's sessions or page views than the whole range has
+  for (const key of Object.keys(list.intent_counts)) {
+    for (const agent of (await call(`/api/web?intent=${key}`)).body.agents) {
+      const all = whole.agents.find((a) => a.label === agent.label)
+      assert.ok(all && agent.sessions <= all.sessions && agent.page_views <= all.page_views, `${key}: ${agent.label}`)
+    }
+  }
+  // the dashboard's own answer takes no intent
+  assert.deepEqual((await call("/api/overview?intent=shopping")).body, (await call("/api/overview")).body)
 })
 
 test("a session of two tabs answers each tab's replay chunks by ?tab=, and no tab of another session", async () => {
@@ -82,7 +132,11 @@ test("each sample session answers its own replay chunks, in order", async () => 
 
 test("unknown sessions, chunks, filters and addresses get an error body", async () => {
   for (const [url, status] of [["/api/session/0000-00", 404], ["/api/session/7f3a-c1/replay?chunk=99", 404], ["/api/session/7f3a-c1/replay?chunk=x", 404],
-    ["/api/session/2b9e-c4/replay?chunk=0", 404], ["/api/session/..%2Fsession/replay?chunk=0", 404], ["/api/sessions?verdict=robots", 400], ["/api/nothing", 404]]) {
+    ["/api/session/2b9e-c4/replay?chunk=0", 404], ["/api/session/..%2Fsession/replay?chunk=0", 404], ["/api/sessions?verdict=robots", 400],
+    ["/api/sessions?intent=robots", 400], ["/api/web?intent=robots", 400], ["/api/nothing", 404],
+    // keys every object inherits are no intent either
+    ["/api/sessions?intent=constructor", 400], ["/api/web?intent=toString", 400], ["/api/web?intent=__proto__", 400],
+    ["/api/sessions?verdict=constructor", 400], ["/api/sessions?turns=hasOwnProperty", 400]]) {
     const answer = await call(url)
     assert.equal(answer.status, status, url)
     fits(answer.body, "error.schema.json")

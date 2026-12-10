@@ -21,11 +21,11 @@
     "node": "24.22.1"
   },
   "lists": {
-    "$comment": "Every release ships freshly built lists. `release.py refresh` runs the scripts (online) in the working tree, to be reviewed and committed; `release.py build` refuses a commit whose lists were built more than max_age_days before it.",
+    "$comment": "Every release ships freshly built lists. `release.py refresh` runs the scripts (online) in the working tree, in this order, to be reviewed and committed: tools/build_agents_doc.py comes after tools/build_lists.py, since docs/agents.md is written from the new lists. 'outputs': what the scripts write, which the summary after them lists when it changed. `release.py build` refuses a commit whose lists were built more than max_age_days before it.",
     "names_file": "agentcake/data/lists/names.json",
     "max_age_days": 7,
-    "refresh": ["tools/build_lists.py", "tools/build_timezones.py"],
-    "data_folder": "agentcake/data"
+    "refresh": ["tools/build_lists.py", "tools/build_agents_doc.py", "tools/build_zoneinfo.py"],
+    "outputs": ["agentcake/data", "docs/agents.md"]
   },
   "caddyfile": {
     "$comment": "deploy/Caddyfile trusts Cloudflare's proxies, so the visitor's address comes from CF-Connecting-IP on a subdomain someone sets to Proxied. `release.py refresh` writes the ranges of the lists' range_id entry into the file's one line that starts with directive; `release.py build` refuses a commit whose line names other ranges (caddyfile.py).",
@@ -89,11 +89,12 @@
     "wheel_folder": "dist"
   },
   "pyz": {
-    "$comment": "agentcake.pyz: a zip of the package behind a shebang line; tools/releasing/pyz_main.py is its __main__.py and unpacks the package into <CAKE_HOME>/<unpack_folder>/<version>-<hash>/ on the first run. from_zip: the commands that read only the package's own files and run straight from the zip, making no CAKE_HOME (they work in a coding agent's sandbox, which cannot write CAKE_HOME); agentcake/cli.py answers them before reading any setting.",
+    "$comment": "agentcake.pyz: a zip of the package behind a shebang line; tools/releasing/pyz_main.py is its __main__.py and unpacks the package into <CAKE_HOME>/<unpack_folder>/<version>-<hash>/ on the first run. from_zip: the commands that read only the package's own files and run straight from the zip, making no CAKE_HOME (they work in a coding agent's sandbox, which cannot write CAKE_HOME); agentcake/cli.py answers them before reading any setting. busy_retry_s: on Windows, the rename that puts the unpacked package in place is tried again every \"every\" seconds for up to \"for\" seconds while Windows refuses it (a virus scanner reading the files just unpacked), the same times as agentcake/data/files.json \"busy_retry_s\" (tests/test_release_pyz.py checks that they agree).",
     "shebang": "#!/usr/bin/env python3",
     "bootstrap": "tools/releasing/pyz_main.py",
     "unpack_folder": "pyz",
     "from_zip": ["--version", "help", "-h", "--help"],
+    "busy_retry_s": {"every": 0.25, "for": 1},
     "build_hash_chars": 12
   },
   "zip_compresslevel": 9,

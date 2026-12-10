@@ -208,7 +208,7 @@ class Layout(unittest.TestCase):
 
     def test_the_check_runs_from_the_repository(self):
         done = subprocess.run([sys.executable, "-I", os.path.join(ROOT, "tools", "build_js.py"), "--check"],
-                              capture_output=True, text=True)
+                              capture_output=True, text=True, encoding="utf-8")
         self.assertEqual((done.returncode, done.stdout.strip()), (0, "cake.js is current"), done.stderr)
 
 

@@ -3,14 +3,17 @@
 Folder(root, data).texts() walks root (or reads one file) and yields (location, text):
 
 - each cell of each table of each SQLite database (cake.db, backups/...), opened read-only; a compressed BLOB (the
-  styles table keeps stylesheets zstd- or zlib-compressed) is decompressed first;
-- the header and each line of every replay chunk, found by its magic and decompressed (zstd or zlib, as its header
+  styles table keeps stylesheets lzma- or zlib-compressed, or zstd-compressed by an AgentCake before 0.6.5) is
+  decompressed first, as AgentCake reads it when its row names its codec (the styles table's body) or its magic does
+  (zstd, xz); one this Python cannot read or that does not decompress is unreadable;
+- the header and each line of every replay chunk, found by its magic and decompressed (lzma, zlib or zstd, as its header
   says) without asking the database where chunks are, so that a dead chunk a reclaim has not removed yet is read too;
   zeros (what `agentcake delete` leaves where a chunk was) are passed over;
 - each line of every other file (logs, JSON exports, config.json), a gzip- or zstd-compressed file decompressed first.
 
 Locations are relative to root and hold no content: "<file> <table>.<column> row <n>", "<file> chunk@<offset> line
-<n>", "<file> line <n>". counts says how much was read; skipped lists what rules.json says to leave out, with why;
+<n>", "<file> line <n>". counts says how much was read; skipped lists what rules.json says to leave out, with why
+(a folder, a file, or a table's column: skip_cells);
 unreadable lists what could not be read (a chunk in a codec this Python lacks, bytes that are not a chunk), which a
 scan must not pass as clean.
 """
@@ -30,9 +33,11 @@ from agentcake.storage_config import SETTINGS
 SQLITE_MAGIC = b"SQLite format 3\x00"  # protocol: the first bytes of every SQLite 3 database file
 GZIP_MAGIC = b"\x1f\x8b"  # protocol: RFC 1952
 ZSTD_MAGIC = b"\x28\xb5\x2f\xfd"  # protocol: RFC 8878, a zstd frame
+XZ_MAGIC = b"\xfd7zXZ\x00"  # protocol: the .xz format's Header Magic Bytes, the start of every lzma stream cake writes
 ZLIB_METHOD = 0x78  # protocol: RFC 1950, deflate with a 32 KiB window: the first byte of every zlib stream cake writes
 ZLIB_CHECK = 31  # protocol: RFC 1950, the first two bytes read as a number are a multiple of 31
 ZSTD_ERROR = getattr(codecs.ZSTD, "ZstdError", zlib.error)
+LZMA_ERROR = getattr(codecs.LZMA, "LZMAError", zlib.error)
 HEAD_BYTES = len(SQLITE_MAGIC)
 NEWLINE = b"\n"
 
@@ -104,13 +109,24 @@ class Folder:
             rows, has_rowid = con.execute(f"SELECT rowid, * FROM {quoted}"), True
         except sqlite3.OperationalError:  # a WITHOUT ROWID table: rows are numbered in the order they are read
             rows, has_rowid = con.execute(f"SELECT * FROM {quoted}"), False
+        named = columns.index("codec") if table == "styles" and "codec" in columns else None  # its body's codec
+        left_out, passed = {column for column in columns if f"{table}.{column}" in self.data["skip_cells"]}, set()
         for number, row in enumerate(rows, 1):
             if has_rowid:
                 number, row = row[0], row[1:]
             for column, value in zip(columns, row):
-                if value is not None:
-                    self.counts["cells"] += 1
-                    yield f"{rel} {table}.{column} row {number}", _cell_text(value)
+                if value is not None and column in left_out and column not in passed:
+                    passed.add(column)  # said once, with why, when it held something
+                    self.skipped.append((f"{rel} {table}.{column}", self.data["skip_cells"][f"{table}.{column}"]))
+                elif value is not None and column not in left_out:
+                    where = f"{rel} {table}.{column} row {number}"
+                    try:
+                        text = _cell_text(value, row[named] if named is not None and column == "body" else None)
+                    except (codecs.CodecUnavailable, codecs.CorruptPayload) as e:
+                        self.unreadable.append((where, str(e)))
+                        continue
+                    self.counts["cells"] += 1  # read: one that cannot be is counted as unreadable alone
+                    yield where, text
 
     # ------------------------------------------------------------------ replay chunks
     def _chunks(self, path, rel):
@@ -136,7 +152,7 @@ class Folder:
         if header is None:  # the magic by chance, or a damaged chunk: the bytes up to the next magic are reported
             return start + 1
         codec = header.get("codec")
-        if codec not in codecs.available():
+        if codec not in codecs.readable():
             self.unreadable.append((where, f"codec {codec!r}: this Python cannot read it"))
             return _next_magic(data, header_end)
         self.counts["chunks"] += 1
@@ -146,7 +162,7 @@ class Folder:
             for number, line in enumerate(_split_lines(stream.pieces()), 1):
                 self.counts["chunk lines"] += 1
                 yield f"{where} line {number}", line.decode("utf-8", "replace")
-        except (Truncated, zlib.error, ZSTD_ERROR) as e:
+        except (Truncated, zlib.error, ZSTD_ERROR, LZMA_ERROR) as e:
             self.unreadable.append((where, f"its payload does not decompress ({e})"))
             return _next_magic(data, header_end)
         return stream.end
@@ -175,7 +191,9 @@ class _Inflate:
         self.data, self.start, self.codec, self.block, self.end = data, start, codec, block, None
 
     def pieces(self):
-        return self._zstd() if self.codec == "zstd" else self._zlib()
+        if self.codec == "zlib":
+            return self._zlib()
+        return self._stream(codecs.ZSTD.ZstdDecompressor() if self.codec == "zstd" else codecs.LZMA.LZMADecompressor())
 
     def _next_block(self, fed):
         piece = self.data[fed:fed + self.block]
@@ -183,8 +201,9 @@ class _Inflate:
             raise Truncated("the file ends before the stream does")
         return piece
 
-    def _zstd(self):
-        stream, fed = codecs.ZSTD.ZstdDecompressor(), self.start
+    def _stream(self, stream):
+        """zstd's or lzma's decompressor, fed a block at a time."""
+        fed = self.start
         while not stream.eof:
             if stream.needs_input:
                 piece = self._next_block(fed)
@@ -234,17 +253,21 @@ def _split_lines(pieces):
         yield rest
 
 
-def _cell_text(value):
-    """A cell as text: a compressed BLOB decompressed, other bytes as UTF-8, anything else as str()."""
+def _cell_text(value, codec=None):
+    """A cell as text: a compressed BLOB decompressed, other bytes as UTF-8, anything else as str(). A BLOB whose codec
+    its row names, or whose magic tells it (zstd, xz), is decompressed as AgentCake reads it: codecs.CodecUnavailable
+    or codecs.CorruptPayload when it cannot be. One that only looks like gzip or zlib is read as it is when it does not
+    decompress."""
     if not isinstance(value, bytes):
         return str(value)
+    codec = codec or ("zstd" if value.startswith(ZSTD_MAGIC) else "lzma" if value.startswith(XZ_MAGIC) else None)
+    if codec is not None:
+        return b"".join(codecs.iter_decompress(codec, value, SETTINGS["read_block_bytes"])).decode("utf-8", "replace")
     try:
-        if value.startswith(ZSTD_MAGIC) and codecs.ZSTD is not None:
-            value = codecs.ZSTD.decompress(value)
-        elif value.startswith(GZIP_MAGIC):
+        if value.startswith(GZIP_MAGIC):
             value = gzip.decompress(value)
         elif len(value) > 1 and value[0] == ZLIB_METHOD and int.from_bytes(value[:2], "big") % ZLIB_CHECK == 0:
             value = zlib.decompress(value)
-    except (zlib.error, OSError, EOFError, ZSTD_ERROR):
+    except (zlib.error, OSError, EOFError):
         pass  # not compressed after all: read as it is
     return value.decode("utf-8", "replace")

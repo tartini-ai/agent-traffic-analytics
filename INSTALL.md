@@ -1,10 +1,10 @@
 # Set up AgentCake for a website
 
-Use this guide to set up **AgentCake 0.6.4** for a website. For each visit, AgentCake shows whether a human, an AI
+Use this guide to set up **AgentCake 0.6.5** for a website. For each visit, AgentCake shows whether a human, an AI
 agent, or a script bot was in control. It also shows when a human and an agent took turns.
 
-AgentCake is a single program that stores its data in one SQLite database. It runs on macOS and Linux. It can run on
-this computer or on a Linux server.
+AgentCake is a single program that stores its data in one SQLite database. It runs on macOS, Linux and
+Windows 10 or 11. It can run on this computer or on a Linux server.
 
 Keep this guide out of the website's repository. If you saved it in the repository, ask the site owner before you move
 it to `~/agentcake/`.
@@ -19,8 +19,24 @@ Follow the seven steps in order.
   language of the words they write themselves, in your updates too.
 - **One command per step**, as written. Do not chain commands with `&&`, `;` or `|`, and do not set variables
   (`NAME=value`): approval rules match a command by how it starts, so plain commands need the fewest approvals. The
-  only exception is the command for the secret, which uses a variable, `&&`, and a pipe. For details, see
+  only exception is the command for the secret, which keeps the secret in a variable and passes it on. For details, see
   [Set the variables](#set-the-variables).
+- **On Windows, use PowerShell**: Windows PowerShell 5.1, which comes with Windows, or PowerShell 7. Where a step
+  has a command **on Windows**, run that one there. AgentCake's own messages on Windows show PowerShell commands
+  too. These commands don't run in cmd.exe or Git Bash: if you have both a Bash tool and a PowerShell tool, run
+  them with the PowerShell tool. If you have no PowerShell tool, stop and tell the site owner that on Windows, this
+  guide needs one.
+  - Write `curl.exe` wherever this guide says `curl`: in Windows PowerShell 5.1, `curl` is another command.
+  - `~` is the user folder, such as `C:\Users\<name>`. In a command, write `$env:USERPROFILE` in its place and put
+    the whole path in double quotes, such as `"$env:USERPROFILE\.cake"`: Windows PowerShell 5.1 passes a `~` on to a
+    program as it is, and single quotes keep `$env:USERPROFILE` as text. A variable such as `CAKE_HOME` is
+    `$env:CAKE_HOME`.
+  - To empty a setting of AgentCake, give it a space, `' '`, in place of `""`: Windows PowerShell 5.1 leaves an
+    empty argument out, and AgentCake reads the space as empty.
+  - When a program is a PowerShell script (a `.ps1` file), PowerShell leaves a bare `--` out of its arguments: write
+    it in quotes, `'--'`.
+  - If PowerShell says that running scripts is disabled, run the tool's `.cmd` form, such as `npm.cmd` or
+    `vercel.cmd`. Leave the execution policy as it is.
 - After each step, do its **Check**. If a check fails, stop and tell the user what failed; do not skip it.
 - Steps marked **ASK** need the user's answer before you go on.
 - Never run `git clone` during setup. Use the prebuilt AgentCake release.
@@ -91,7 +107,10 @@ This step collects details for your plan without changing any files.
    Then compare the headers with the platform table below.
 6. To find the DNS provider, run `dig +short NS example.com` with the website's domain. You can also run
    `nslookup -type=NS example.com`. To match the name servers to a provider, see [Provider guides](#provider-guides).
-7. On this computer, run `uv --version`, `python3 --version`, and `ssh -V`, one at a time.
+   Windows has no `dig`: there, run nslookup, or `Resolve-DnsName -Type NS example.com`.
+7. On this computer, run `uv --version`, `python3 --version`, and `ssh -V`, one at a time. On Windows, run `py -0p`
+   in place of `python3 --version`: it lists the installed versions of Python, each with its path. On a computer
+   without Python, `python3` and `python` can open the Microsoft Store instead.
 8. To check for a provider's command-line tool, run its version command, such as `gcloud --version`. For each
    provider's tool, see [Provider guides](#provider-guides).
 9. For each tool that's installed, check which account and project it uses. These commands show the account without
@@ -118,6 +137,22 @@ This step collects details for your plan without changing any files.
    field. A false value means the session is signed out, even with exit code 0. The OCI command checks a known profile
    and user OCID. If either is unavailable, use the signed-in browser.
 10. If the folder is a git repository, run `git status`. Note the files that already have changes.
+11. Find out from the website's code whether it is a shop, and find its shop's pages in the code: the product pages, the
+    cart, the checkout, and the page shown after an order is placed. Do this on every run of this guide: on an
+    installation, on an upgrade, and when AgentCake is this guide's version already. Decide from the code of the website
+    that you connect, in this folder or in a folder under it, not from what you remember of the website: list its pages
+    or routes, such as the files under `app/` or `pages/` in Next.js, or the `.html` files of a static site. For each
+    kind, note the part of the address that its pages share, as the browser shows it, such as `/p/` for
+    `app/p/[slug]/page.tsx` in Next.js, and the file it came from. A page counts as a kind when its path contains one of
+    the kind's parts. When parts of two kinds fit one path, the longer part decides, so the order page
+    `/checkout/complete` can sit under the checkout `/checkout`. If a part also fits other pages, such as the cart's
+    `/basket` in `/baskets/gift`, choose another part, or name those pages in your plan. If no page is of these kinds,
+    the website isn't a shop: note the pages that you listed. With no code of the website in this folder or under it,
+    such as for a site builder like Shopify, there's nothing to list: note where you looked. AgentCake already knows the
+    common addresses of shops' pages, such as `/cart`. If you know AgentCake's command, from item 1 or from step 5, and
+    that AgentCake records the website's visits on this computer, also run the command with `config get`, and note its
+    values of `shop_product_paths`, `shop_cart_paths`, `shop_checkout_paths` and `shop_order_paths`. On a server,
+    [Set the shop's pages](#set-the-shops-pages) reads them once your plan is approved.
 
 An empty folder often means that the website runs on a site builder, such as Shopify or Wix. The page's HTML often
 names the builder. To read it, run `curl -s` with the website's address.
@@ -151,12 +186,12 @@ Choose one of three setup options.
 
 | Setup option | Best for | Location |
 |---|---|---|
-| This computer | A trial or a local website | This computer |
+| This computer | Visits that you make yourself, or a website that runs only on this computer | This computer |
 | Subdomain (default) | A public website | A subdomain such as `cake.example.com` on a Linux server |
 | Path of the website (advanced) | A public website behind its own load balancer or reverse proxy | Paths such as `/cake/cake.js` on a server behind that load balancer |
 
-- Visitors of a public website cannot reach 127.0.0.1 on this computer. To record their visits, run AgentCake on a
-  server.
+- AgentCake on this computer records only the visits made on this computer. A public website's visitors can't reach
+  it, so it receives none of their visits. To record them, run AgentCake on a server.
 - For the subdomain option, you need a Linux server with SSH access and a DNS record for the subdomain.
 - Use the path option only if the site owner prefers it.
 - For a site without its own domain, such as `you.github.io`, see
@@ -203,8 +238,10 @@ Write the questions in the site owner's language. Send them all in a single mess
 Skip any question that step 1 already answered. For other choices, use the defaults in step 4, and include them in
 your plan.
 
-For a live website, ask the site owner whether to start with a trial on this computer or with public visitors. If the
-site owner already answered a question, skip it.
+For a live website, ask the site owner where AgentCake runs: on a server (recommended), which receives the visits of
+all the website's visitors, or only on this computer, which records only the visits made on this computer and receives
+none of the website's visits. Leave costs out of this question: your plan in step 4 lists them. If the site owner
+already answered a question, skip it.
 
 Ask only about the details in this table. How you'll do each task, such as adding a DNS record with your browser tool or
 with step-by-step guidance, is part of your plan in step 4, not a question.
@@ -212,8 +249,9 @@ with step-by-step guidance, is part of your plan in step 4, not a question.
 | Detail | Ask about |
 |---|---|
 | Website address | The address of its home page |
-| Visitors | Local or public visitors |
+| Visitors | On a server (recommended), for the visits of all the website's visitors, or only the visits made on this computer |
 | Server | The SSH name of an existing server, or the cloud provider for a new one |
+| Dashboard address | For the subdomain option: whether to open the dashboard at a web address, such as `agentcake.example.com`, with a password. By default, the dashboard opens only on the server, through an SSH tunnel. |
 | DNS provider | The company that manages the domain's DNS |
 | Builder sign-in | Whether the site owner is signed in to the builder in the browser that your tool opens. You can also check this read-only with your browser tool. |
 | Builder account and site | The account name and the site's admin address |
@@ -222,7 +260,7 @@ with step-by-step guidance, is part of your plan in step 4, not a question.
 ## Step 4. Propose a plan
 
 Send the site owner your plan in a single message. Wait for their explicit approval before you make any changes.
-This step applies to every setup option, including a trial on this computer.
+This step applies to every setup option, including this computer.
 
 Write your plan in the site owner's language.
 
@@ -242,6 +280,7 @@ Your plan covers these topics:
 | Commands on this computer | `curl`, `shasum`, `agentcake setup --print --site` |
 | Commands on the server | `ssh <server> docker compose version` |
 | Server name | `<server>` |
+| Dashboard address | Only on the server, through an SSH tunnel (default), or `agentcake.example.com` with a password |
 | Repository and platform project | `OWNER/REPO` and the Vercel project in `.vercel/project.json` |
 | Builder account and site | The account name and the store's admin address, such as `admin.shopify.com/store/STORE` |
 | Environment | `production` |
@@ -250,6 +289,7 @@ Your plan covers these topics:
 | Rollback | How to restore the previous working version, such as **Publish Deploy** on Netlify or the backup theme on Shopify |
 | Download folder | `~/agentcake/` |
 | Costs | Monthly cost table |
+| Shop pages | Product pages: `/p/`, from `app/p/[slug]/page.tsx`. Cart: `/bag`, from `app/bag/page.tsx`. Set after the installation. Are these your shop's pages? |
 
 The site owner confirms the account and the project. If your plan installs a command-line tool on this computer, ask
 about each install in your plan as an item of its own, and wait for an explicit yes to it: approving your plan doesn't
@@ -258,10 +298,61 @@ approve an install.
 Copy the rows of the tasks table that apply to this setup into your plan. Include the How and Check columns. In the
 How column, keep only the option that you chose.
 
+Every plan has the Shop pages row, on an installation and on an upgrade alike, even when nothing is to be set. The site
+owner can confirm the shop's pages only once they know what the pages are for, so your plan says it in this order:
+
+1. **Likely intent**, which the shop's pages are for. Introduce it in a part of its own, just before the Shop pages row.
+   Give that row a short table of its own, after your plan's other topics. On an upgrade from a version before 0.6.5,
+   this part starts by saying that Likely intent and Your shop, the card in Settings that names the shop's pages, are
+   new in 0.6.5. Otherwise, such as on a first installation, don't call them new. Say what Likely intent is: what a
+   session most likely came to do, which AgentCake works out from the pages the session opened and the actions it took,
+   with the reasons on the session's page. Say that it doesn't change how the session is classified. Give its six
+   intents, one bullet each, with all that the answer to "What does Likely intent mean?" in [README's
+   FAQ](README.md#faq) says of each. A session gets the first of these that fits it:
+
+   - **Shopping:** Opened the cart, checkout or order page (the page a shopper sees after placing an order, such as
+     `/checkout/success`).
+   - **Quick visit:** An agent or Script bot opened one page at most, took one action at most and left in less than 3
+     seconds.
+   - **Collecting content:** An agent or Script bot opened 20 or more different pages without typing, with a median of
+     less than 10 seconds per page. Or, without clicking, scrolling, pressing a key or typing, it opened more than one
+     page or stayed 3 seconds or more on one page, and it isn't Comparing products.
+   - **Comparing products:** Opened a page with a search in its address, such as `?q=`, or opened 3 or more different
+     product pages.
+   - **Login:** Typed on a sign-in page.
+   - **Browsing:** Any other session.
+
+   Then say which of them the shop's pages decide: Shopping, from the cart, the checkout and the order page, and
+   Comparing products, from 3 or more different product pages. A search in a page's address, such as `?q=`, also fits
+   Comparing products, on any website. Keep the names that AgentCake's pages show in English, as they show them: the
+   intents' names, such as Shopping, and other names, such as Script bot, Settings and Your shop. Tell the rest in the
+   site owner's language. For a site owner who writes in another language, don't paste the English.
+
+2. **Your recommendation**, in the Shop pages row: what item 11 of step 1 found, with its evidence.
+
+   - For a shop: its pages. Name each kind as Settings names it, under Your shop: Product pages, Cart, Checkout and
+     Order page. Give its parts and the file they came from. A kind that the code doesn't show stays empty, and
+     AgentCake uses the common addresses for it.
+   - For a website that isn't a shop: the pages that you listed in its code, such as `index.html`, `privacy.html` and
+     `terms.html`, that none of them is a shop's page, that AgentCake still counts a page whose path contains a common
+     address of shops' pages, such as `/cart` or `/thank-you`, as that kind of page, and that you set nothing.
+   - With no code of the website in this folder or under it: where you looked, that AgentCake uses the common
+     addresses of shops' pages, such as `/cart`, and that you set nothing.
+   - For shop pages that AgentCake has already, as `config get` showed them: their values, which stay as they are, all
+     four, whatever the code shows. Put the pages that the code shows next to them: the site owner can change them in
+     Settings, under Your shop.
+
+3. **The question**, which ends the row: the site owner confirms the pages or corrects them when they review your plan,
+   as with your plan's other decisions. Your plan says that you set the pages that they confirm after the installation
+   or the upgrade, as [Set the shop's pages](#set-the-shops-pages) says, and that shop pages AgentCake already has stay
+   as they are, with none set.
+
 If the server doesn't have Docker, include its installation in your plan. For the steps, see
 [Docker's installation guide](https://docs.docker.com/engine/install/).
 
 #### Costs
+
+For this computer, leave the Costs row out of your plan: nothing is created and nothing is paid.
 
 List the monthly costs in a table like this one:
 
@@ -298,6 +389,9 @@ the full month for both the server and its disk.
 
 For server and site builder prices, see [Server costs](docs/hosting.md#server-costs) and
 [Platform plans](docs/hosting.md#platform-plans).
+
+The dashboard at a web address adds one DNS record and costs nothing more. For its row, cite
+[What AgentCake costs](docs/hosting.md#what-agentcake-costs).
 
 Prices can differ a lot between regions. Plan the default region, and if another region costs much less, add its price
 to your cost table. The site owner can change the region when they review your plan. Don't ask a separate question
@@ -352,8 +446,6 @@ lists each remaining step and who does it, as step 7 says, without pointing back
 
 Write your updates in the site owner's language.
 
-If AgentCake is already installed on this computer, skip its installation.
-
 For each setup option, this table shows what to do on this computer.
 
 | Setup option | Install on this computer | Start on this computer |
@@ -364,12 +456,30 @@ For each setup option, this table shows what to do on this computer.
 
 By default, the tunnel to the server uses port 7878 on this computer.
 
+If your setup option installs AgentCake on this computer, first look there for an earlier install. If AgentCake is
+already installed, run `agentcake --version`, with `agentcake` written as its full command: the full path of the
+`agentcake` command, or `python3` followed by the full path of `agentcake.pyz`. On Windows, it is `agentcake.exe`, or
+`python.exe` followed by `agentcake.pyz`, each by its full path in single quotes, with `&` in front. From here on,
+`agentcake` in a command
+stands for that full command. If it prints `agentcake 0.6.5`, the version of this guide, skip its installation. If it
+prints an older version, upgrade it instead, as [Upgrade AgentCake](docs/manual-install.md#upgrade-agentcake) says.
+An upgrade follows this guide too: item 11 of step 1 and your plan's Shop pages row come before it. If your approved
+plan doesn't say that it upgrades AgentCake, send the site owner a new plan that does, with the Likely intent part
+that step 4 gives an upgrade, and wait for their approval.
+Once the upgrade is done, on this computer or on the server, come back here and go on with your plan,
+[Set the shop's pages](#set-the-shops-pages) included, and then with steps 6 and 7. If it prints a newer version,
+follow the guide of that version instead. If AgentCake isn't installed but its data folder is, `~/.cake` or the
+folder that `CAKE_HOME` names, an earlier install kept it: **ASK** the user, and then copy it before AgentCake starts,
+as step 4 of [Upgrade AgentCake](docs/manual-install.md#upgrade-agentcake) says.
+
 ### Choose how to install on this computer
 
 Use the site owner's language in your updates.
 
-AgentCake's release folder, `agentcake-0.6.4/`, and its source both include `bin/agentcake`. Run `bin/agentcake` by its
-full path. This command needs `python3` 3.11 or newer.
+AgentCake's release folder, `agentcake-0.6.5/`, and its source both include `bin/agentcake`. Run `bin/agentcake` by its
+full path. This command needs `python3` 3.11 or newer. On Windows, `bin/agentcake` doesn't run, because it is a shell
+script. There, the command is the full path of a `python.exe` 3.11 or newer, then `-I` and the full path of
+`agentcake\__main__.py` in that folder.
 
 Otherwise, look for uv:
 
@@ -390,36 +500,55 @@ again:
 - uv, which brings its own Python (with Homebrew: `brew install uv`): https://docs.astral.sh/uv/getting-started/installation/
 - a newer Python: https://www.python.org/downloads/
 
+On Windows, look for Python first:
+
+```powershell
+py -0p
+```
+
+If it lists Python 3.11 or newer, use route B with the `python.exe` path shown next to that version. Otherwise, look
+for uv with `uv --version`, for route A. Without either, ask the site owner whether to install the Python install
+manager. Install it only with their approval. Then run `py install 3.14`, and `py -0p` again:
+
+- the Python install manager: https://www.python.org/downloads/windows/
+
+Route B suits Windows best: Smart App Control, when it is on, blocks the Python that uv downloads. If uv's Python, or
+the `agentcake.exe` that uv installs, fails with `os error 4551` ("An Application Control policy has blocked this
+file" on an English Windows), ask the site owner whether to install the Python install manager, as above, and then
+use route B.
+
 ### Download the release and check it
 
 Use the site owner's language in your updates.
 
 Run the download and check commands in the download folder.
 
-To download the release, use its page on GitHub: https://github.com/tartini-ai/agent-traffic-analytics/releases/tag/v0.6.4
+To download the release, use its page on GitHub: https://github.com/tartini-ai/agent-traffic-analytics/releases/tag/v0.6.5
+
+On Windows, write `curl.exe` in place of `curl` in these commands.
 
 First the checksums:
 
 ```sh
-curl -fsSLO https://github.com/tartini-ai/agent-traffic-analytics/releases/download/v0.6.4/SHA256SUMS
+curl -fsSLO https://github.com/tartini-ai/agent-traffic-analytics/releases/download/v0.6.5/SHA256SUMS
 ```
 
 Route A, the wheel:
 
 ```sh
-curl -fsSLO https://github.com/tartini-ai/agent-traffic-analytics/releases/download/v0.6.4/agentcake-0.6.4-py3-none-any.whl
+curl -fsSLO https://github.com/tartini-ai/agent-traffic-analytics/releases/download/v0.6.5/agentcake-0.6.5-py3-none-any.whl
 ```
 
 Route B, the one-file version:
 
 ```sh
-curl -fsSLO https://github.com/tartini-ai/agent-traffic-analytics/releases/download/v0.6.4/agentcake.pyz
+curl -fsSLO https://github.com/tartini-ai/agent-traffic-analytics/releases/download/v0.6.5/agentcake.pyz
 ```
 
 For a server, also download the release archive:
 
 ```sh
-curl -fsSLO https://github.com/tartini-ai/agent-traffic-analytics/releases/download/v0.6.4/agentcake-0.6.4.tar.gz
+curl -fsSLO https://github.com/tartini-ai/agent-traffic-analytics/releases/download/v0.6.5/agentcake-0.6.5.tar.gz
 ```
 
 Then check what you downloaded:
@@ -434,6 +563,26 @@ On Linux without `shasum`:
 sha256sum -c SHA256SUMS --ignore-missing
 ```
 
+On Windows, which has neither, check each file that you downloaded with its own command. The commands use `certutil`,
+not `Get-FileHash`. If you were started from PowerShell 7, Windows PowerShell 5.1 can't find `Get-FileHash`. Route A,
+the wheel:
+
+```powershell
+if ((certutil.exe -hashfile agentcake-0.6.5-py3-none-any.whl SHA256)[1] -eq (-split (Select-String -Path SHA256SUMS -SimpleMatch -Pattern '  agentcake-0.6.5-py3-none-any.whl').Line)[0]) { 'agentcake-0.6.5-py3-none-any.whl: OK' } else { 'agentcake-0.6.5-py3-none-any.whl: FAILED' }
+```
+
+Route B, the one-file version:
+
+```powershell
+if ((certutil.exe -hashfile agentcake.pyz SHA256)[1] -eq (-split (Select-String -Path SHA256SUMS -SimpleMatch -Pattern '  agentcake.pyz').Line)[0]) { 'agentcake.pyz: OK' } else { 'agentcake.pyz: FAILED' }
+```
+
+The release archive:
+
+```powershell
+if ((certutil.exe -hashfile agentcake-0.6.5.tar.gz SHA256)[1] -eq (-split (Select-String -Path SHA256SUMS -SimpleMatch -Pattern '  agentcake-0.6.5.tar.gz').Line)[0]) { 'agentcake-0.6.5.tar.gz: OK' } else { 'agentcake-0.6.5.tar.gz: FAILED' }
+```
+
 **Check:** this command alone decides: the file you downloaded is listed with `OK`. Do not print hashes and compare
 them yourself; without that `OK` line the download is not checked. If it says `FAILED`, or that no file was verified,
 do not install or run it: tell the user the download does not match the release.
@@ -445,28 +594,33 @@ Use the site owner's language in your updates.
 Route A:
 
 ```sh
-uv tool install --python 3.14 ./agentcake-0.6.4-py3-none-any.whl
+uv tool install --python 3.14 ./agentcake-0.6.5-py3-none-any.whl
 ```
 
-uv installs the `agentcake` command in its own folder for tools, and downloads Python 3.14 if this computer has none
-(3.14 keeps replays smaller). Then ask uv where the command is:
+uv installs the `agentcake` command in its own folder for tools, and downloads Python 3.14 if this computer has none.
+Then ask uv where the command is:
 
 ```sh
 uv tool dir --bin
 ```
 
-The command is `agentcake` in the folder it prints, for example `/Users/<name>/.local/bin/agentcake`. Run it by that
+The command is `agentcake` in the folder it prints, for example `/Users/<name>/.local/bin/agentcake`, or on Windows
+`C:\Users\<name>\.local\bin\agentcake.exe`. Run it by that
 full path every time, whether or not the folder is on PATH; if you mention PATH to the user, say what doctor's
 "agentcake on PATH" line says (step 5). If uv suggests adding the folder to PATH (`uv tool update-shell`), do not: that
 edits shell profiles.
 
 Route B: nothing to install. The command is `python3` followed by the full path of `agentcake.pyz` in this folder, for
-example `python3 /Users/<name>/agentcake/agentcake.pyz`. Leave the file where it is: it is AgentCake.
+example `python3 /Users/<name>/agentcake/agentcake.pyz`. Leave the file where it is: it is AgentCake. On Windows, the
+command is the `python.exe` that `py -0p` showed, followed by the full path of `agentcake.pyz`, for example
+`& 'C:\Users\<name>\AppData\Local\Python\pythoncore-3.14-64\python.exe' 'C:\Users\<name>\agentcake\agentcake.pyz'`.
 
 **From here on, `agentcake` in a command stands for that full command.** Write it out in full every time, also where
-AgentCake's own messages say just `agentcake`.
+AgentCake's own messages say just `agentcake`. On Windows, the full command starts with `&`, PowerShell's call
+operator, and each path is in single quotes: without the `&`, PowerShell takes a path in quotes for text. Inside
+single quotes, write each `'` of a path twice, as AgentCake's own messages do.
 
-To check the installation, run `agentcake --version`, which prints `agentcake 0.6.4`.
+To check the installation, run `agentcake --version`, which prints `agentcake 0.6.5`.
 
 ### Start AgentCake on this computer
 
@@ -479,9 +633,13 @@ agentcake start
 ```
 
 It runs AgentCake in the background on 127.0.0.1 (port 7878) and prints the local page's address. If it says that
-AgentCake is already running, run `agentcake status`. Make sure that its `"version"` is `0.6.4`. An older version is an
-earlier install using the same data folder: **ASK** the user before you stop it with `agentcake stop`, then start
-again. Its visits stay, and this version reads them.
+AgentCake is already running, run `agentcake status`. AgentCake's data folder is `~/.cake`, or the folder that
+`CAKE_HOME` names if it is set. If `agentcake status` shows another folder as its `"home"`, another AgentCake answers
+on port 7878, such as a server's through an SSH tunnel: **ASK** the user to close it, and then start AgentCake again.
+If its `"home"` is this data folder, make sure that its `"version"` is `0.6.5`. An older version is an earlier install
+using this data folder: **ASK** the user, and then stop it, copy its data folder, and start AgentCake again, as steps 3, 4
+and 6 of [Upgrade AgentCake](docs/manual-install.md#upgrade-agentcake) say. Its visits stay, and this version reads
+them. If the version is newer, follow the guide of that version instead.
 
 ### Check AgentCake on this computer
 
@@ -511,6 +669,13 @@ It prints the local page's address and what to tell the user.
 make any changes.**
 
 Use the site owner's language in your updates.
+
+If the server already runs an AgentCake from before this guide's version, as the name of the release folder that
+`docker compose ls` shows can tell, upgrade it, with either option, only with a plan that says so: if your approved
+plan doesn't, send the site owner a new plan that does, with the Likely intent part that step 4 gives an upgrade,
+and wait for their approval. Then upgrade it as
+[Upgrading](SERVER.md#upgrading) says, come back here, and go on with your plan,
+[Set the shop's pages](#set-the-shops-pages) included, and then with steps 6 and 7.
 
 For the path option, follow the server steps in
 [A path of your own site (advanced)](SERVER.md#a-path-of-your-own-site-advanced) instead.
@@ -657,6 +822,17 @@ to change that firewall rule if the address changes, with the provider's command
 
 To find the site owner's public key, run `ls ~/.ssh`. If there's no public key, list a new key in your plan:
 `ssh-keygen -t ed25519 -f ~/.ssh/agentcake_ed25519 -C agentcake -N ""`. With `-N ""`, the new key has no passphrase.
+On Windows, list the keys with `Get-ChildItem "$env:USERPROFILE\.ssh"`. To make the new key there, first make the
+folder, if it's missing, with `New-Item -ItemType Directory -Force "$env:USERPROFILE\.ssh"`. Then run this command
+with the user folder in place of `C:\Users\NAME`: the folder that holds `.ssh`, as the output of `New-Item` shows it.
+The command prints ssh-keygen's exit code, 0 when it worked. Windows PowerShell 5.1 and PowerShell 7 pass an empty
+argument to a program in different ways, but in both, `Start-Process` passes its argument string to the program as
+written.
+
+```powershell
+(Start-Process -FilePath ssh-keygen -ArgumentList '-t ed25519 -f "C:\Users\NAME\.ssh\agentcake_ed25519" -C agentcake -N ""' -NoNewWindow -Wait -PassThru).ExitCode
+```
+
 The site owner's approval of your plan covers the new key. Don't ask about it separately.
 
 #### Connect to the server
@@ -697,8 +873,10 @@ On an existing server, check these first:
 
 #### Add the DNS record
 
-Add only the record for the new subdomain. For the record's values, see [SERVER.md, step 2](SERVER.md#2-add-a-dns-record).
-On Cloudflare, set the record's proxy status to **DNS only** (gray cloud).
+Add only the records for the new subdomains: the subdomain that receives visits and, if the site owner chose the
+dashboard at a web address, the dashboard's name, such as `agentcake.example.com`. Both records have the same type and
+value. For the values, see [SERVER.md, step 2](SERVER.md#2-add-a-dns-record). On Cloudflare, set each record's proxy
+status to **DNS only** (gray cloud). A proxy in front of the dashboard's name would see its password and its pages.
 
 List all record types in the provider's zone and check for the exact name before adding a record. If you cannot read
 the zone, stop and ask the site owner.
@@ -709,7 +887,10 @@ the zone, stop and ask the site owner.
 - On Netlify, use the `getDnsRecords` operation to check every matching name in the approved zone.
 
 To check whether the name already resolves, run `dig @RESOLVER HOSTNAME A +noall +comments +answer` and
-`dig @RESOLVER HOSTNAME AAAA +noall +comments +answer`.
+`dig @RESOLVER HOSTNAME AAAA +noall +comments +answer`. On Windows, run
+`Resolve-DnsName -Name HOSTNAME -Type A -Server RESOLVER -DnsOnly`, and the same with `-Type AAAA`. There, an error
+saying that the DNS name does not exist is `NXDOMAIN`, and output that lists no record but an SOA record is
+`NOERROR` with zero answers.
 
 Use the exact approved hostname for `HOSTNAME` and a public DNS resolver for `RESOLVER`. Count a lookup as empty only if
 its status is `NOERROR` or `NXDOMAIN` and it has zero answers.
@@ -750,6 +931,8 @@ To add the record:
 gcloud dns record-sets create cake.example.com. --account=ACCOUNT --project=DNS_PROJECT_ID --zone=ZONE_NAME --type=A --ttl=300 --rrdatas=203.0.113.10
 ```
 
+For the dashboard's name, run the same two commands with that name, such as `agentcake.example.com.`.
+
 For other DNS providers, see [Provider guides](#provider-guides).
 
 A new record can take from a few minutes to a few hours to take effect. Tell the site owner, and continue with the next
@@ -760,50 +943,76 @@ steps.
 Next, copy the release to the server. For details, see
 [SERVER.md, step 3](SERVER.md#3-copy-the-release-to-the-server).
 
-Before each copy, including a retry, run `ssh <server> ls -A`. If `agentcake-0.6.4.tar.gz` or `SHA256SUMS` is already
+Before each copy, including a retry, run `ssh <server> ls -A`. If `agentcake-0.6.5.tar.gz` or `SHA256SUMS` is already
 there, ask the site owner before copying. If the listing fails, report the error and wait.
 
 To copy the release files to a Google Cloud server that you created:
 
 ```sh
-gcloud compute scp agentcake-0.6.4.tar.gz SHA256SUMS agentcake: --account=ACCOUNT --project=PROJECT_ID --zone=ZONE --tunnel-through-iap
+gcloud compute scp agentcake-0.6.5.tar.gz SHA256SUMS agentcake: --account=ACCOUNT --project=PROJECT_ID --zone=ZONE --tunnel-through-iap
 ```
 
-- On other servers, use `scp agentcake-0.6.4.tar.gz SHA256SUMS <server>:` in the download folder.
+- On other servers, use `scp agentcake-0.6.5.tar.gz SHA256SUMS <server>:` in the download folder.
 - To check them on the server, run `ssh <server> sha256sum -c SHA256SUMS --ignore-missing`. Make sure that the
   archive's line shows `OK`.
-- To unpack the archive, run `ssh <server> tar -xzf agentcake-0.6.4.tar.gz`.
+- To unpack the archive, run `ssh <server> tar -xzf agentcake-0.6.5.tar.gz`.
 - To add the subdomain, run
-  `ssh <server> "sed -i 's/cake\.example\.com/HOSTNAME/' agentcake-0.6.4/deploy/Caddyfile"` with the approved hostname.
+  `ssh <server> "sed -i 's/cake\.example\.com/HOSTNAME/' agentcake-0.6.5/deploy/Caddyfile"` with the approved hostname.
+- For the dashboard at a web address, also add its name and turn on its block. Run
+  `ssh <server> "sed -i -e 's/^#dashboard [^ ]* {/#dashboard DASHBOARD_HOSTNAME {/' -e 's/^#dashboard //' agentcake-0.6.5/deploy/Caddyfile"`
+  with the approved name of the dashboard.
 
 An SSH command starts in the user's home folder on the server. Instead of `cd`, use `-f` with the release folder's
 `docker-compose.yml`.
 
-- To build the image, run `ssh <server> docker compose -f agentcake-0.6.4/docker-compose.yml build`.
-- To start the services, run `ssh <server> docker compose -f agentcake-0.6.4/docker-compose.yml up -d`.
-- To check them, run `ssh <server> docker compose -f agentcake-0.6.4/docker-compose.yml ps`.
+- To build the image, run `ssh <server> docker compose -f agentcake-0.6.5/docker-compose.yml build`.
+- To start the services, run `ssh <server> docker compose -f agentcake-0.6.5/docker-compose.yml up -d`.
+- To check them, run `ssh <server> docker compose -f agentcake-0.6.5/docker-compose.yml ps`.
 
 The `agentcake` service can show `starting` for a few seconds. If it does, wait a few seconds and run `ps` again. When
 the service shows `healthy`, continue with the settings.
 
 On the server, run AgentCake's commands with
-`docker compose -f agentcake-0.6.4/docker-compose.yml exec agentcake python3 -I -m agentcake`. For the settings
+`docker compose -f agentcake-0.6.5/docker-compose.yml exec agentcake python3 -I -m agentcake`. For the settings
 commands, see [SERVER.md, step 5](SERVER.md#5-configure-agentcake). Run each of these commands through `ssh <server>`.
 
 - If the website's pages already use a site key, set the same key on the server. For the command, see SERVER.md,
   step 5.
+- For the dashboard at a web address, also run `agentcake config set dashboard_listen 127.0.0.1:7879` and
+  `agentcake config set dashboard_url https://DASHBOARD_HOSTNAME`. Run both before the restart at the end of
+  [SERVER.md, step 5](SERVER.md#5-configure-agentcake).
+- **The site owner creates the dashboard's account in their browser.** Right after that restart, tell the site owner
+  to open `https://DASHBOARD_HOSTNAME` at once and create the account there, with their email address and a password.
+  Until an account is set up, whoever opens that address first creates it, and the name is public once Caddy has its
+  certificate. Never open the address yourself, never type the email address or the password, and never ask for them.
+- Tell the site owner the password's rules. The password needs at least 15 characters. It can't contain `agentcake`,
+  the site's domain or the dashboard's name, and it can't be one character repeated. Use a password that isn't used
+  anywhere else.
+- If the page asks the site owner to log in instead, someone created an account first. The site owner then sets a new
+  password on the server. The same command sets a forgotten password again, and it can change the email address. Give
+  the site owner this command, to run in a terminal app, such as Terminal on a Mac or PowerShell on Windows:
+  `ssh -t <server> docker compose -f agentcake-0.6.5/docker-compose.yml exec agentcake python3 -I -m agentcake dashboard password`.
+  On a new server, add `sudo` before `docker`. On a Google Cloud server that you created, the command is
+  `gcloud compute ssh agentcake --account=ACCOUNT --project=PROJECT_ID --zone=ZONE --tunnel-through-iap --command="sudo docker compose -f agentcake-0.6.5/docker-compose.yml exec agentcake python3 -I -m agentcake dashboard password" --ssh-flag="-t"`.
+  The command reads the password only from a terminal. It doesn't work in a coding tool's prompt, such as a line that
+  starts with `!` in Claude Code. It shows the account's email address, which Enter keeps, and then asks for the
+  password twice and shows nothing.
 - On an existing server, ask the site owner before using `sudo` if the SSH user can't run `docker`.
 
-To check the DNS record, run `dig +short A HOSTNAME` with the approved hostname. Wait until the command
-prints the server's IPv4 address.
+To check the DNS records, run `dig +short A HOSTNAME` with the approved hostname. Wait until the command
+prints the server's IPv4 address. With the dashboard at a web address, also run `dig +short A DASHBOARD_HOSTNAME`.
+Wait until it prints the same address.
 
 To send a test visit, run `agentcake ping` on the server. AgentCake never counts a test visit as a real visit.
 
 Run `agentcake doctor` on the server. For details, see [SERVER.md, step 6](SERVER.md#6-run-doctor).
 
+With the dashboard at a web address, run doctor after the site owner creates the account. Until then, doctor's Account
+line says WARN, and it names the address to open.
+
 **Check:** no line says FAIL.
 
-The DNS and certificate checks pass only after the record points to the server.
+The DNS and certificate checks pass only after the records point to the server.
 
 ### Connect the website
 
@@ -811,6 +1020,10 @@ The DNS and certificate checks pass only after the record points to the server.
 make any changes.**
 
 Use the site owner's language in your updates.
+
+On WordPress, the plugin adds a script tag of its own, without `data-consent`. This applies to both ways below. If
+the website asks visitors for consent, turn off the plugin's **cake.js line** before its settings are first saved,
+and add the tag that `agentcake snippet` prints, with `data-consent="required"`, to the theme's header.
 
 #### On a site builder
 
@@ -827,7 +1040,8 @@ On sites with a consent banner, add `data-consent="required"` to the script tag.
 nothing. For details, see [Consent](PRIVACY.md#consent). If the builder can't run code when the visitor agrees, ask the
 site owner how to continue.
 
-If the code field already has code, add the script tag on a new line at the end. The existing code stays as it is.
+If the code field already has an AgentCake script tag, change that tag instead of adding another. Otherwise, if it
+has other code, add the script tag on a new line at the end. The existing code stays as it is.
 
 Before saving or publishing, ask whether other unpublished changes would go live too. If any would go live, stop and
 ask the site owner.
@@ -839,24 +1053,24 @@ If you have no browser tool, send the script tag to the site owner, with the ste
 
 #### With the website's code
 
-For the subdomain option, copy these settings from the server to this computer. To see the server's values, run
-`agentcake config get` on the server. For example:
-
-- Run `agentcake config set site_key` with the server's key.
-
-```sh
-agentcake config set public_url https://cake.example.com
-```
+If AgentCake runs on a server, first copy the server's settings to AgentCake on this computer. This way, the steps
+below connect your website to the server. The visits that AgentCake recorded on this computer before stay on it. To
+see the server's settings, run `agentcake config get` on the server. Then, on this computer, run
+`agentcake config set site_key` followed by the server's site key. Set the server's `path_prefix` the same way, and
+for the subdomain option its `public_url` too. With the path option, leave `public_url` empty. If this computer has
+one from before, run `agentcake config set public_url ""`, on Windows `agentcake config set public_url ' '`. Copy
+only these settings: the server's other settings, such as `public_listen`, are for the server. If this computer has a
+`public_listen` from before, run `agentcake stop`, and then `agentcake config set public_listen ""`, on Windows
+`agentcake config set public_listen ' '`. These commands show example values.
+The second one is for the subdomain option only:
 
 ```sh
 agentcake config set path_prefix /cake
 ```
 
 ```sh
-agentcake config set site_domain example.com
+agentcake config set public_url https://cake.example.com
 ```
-
-For the path option, copy `site_key`, `public_listen`, and `path_prefix` from the server. Leave `public_url` empty.
 
 In the website's code folder, run this command:
 
@@ -870,18 +1084,25 @@ If a file already has changes, ask the site owner before editing it. Other code,
 unchanged. The only packages to install are the ones that setup prints. To commit and push, see
 [Deploy the website](#deploy-the-website).
 
-- **site_domain**: Use the website's domain from step 1 or step 3.
+- **site_domain**: Use the website's domain from step 1 or step 3. If setup printed another domain or a placeholder,
+  save the website's, and run setup again: on WordPress, the plugin's address is made from it.
 - **Secret file**: The site owner adds the secret to a file that `git check-ignore` reports as ignored. Keep this file
   outside all published folders, including `public/`.
 - **Consent**: If the website asks visitors for consent, add `data-consent="required"` to the script tag. Call
   `window.cake.start()` when the visitor agrees and `window.cake.stop()` when they refuse. Until then the script does
   nothing, and `agentcake doctor --url` still finds the script tag. To learn how, see [Consent](PRIVACY.md#consent).
+  On WordPress, first turn off the plugin's **cake.js line**, as the start of this section says.
 - **Signed-in visitors**, only if the user asks: where the site's sign-in succeeds, add
   `window.cake.identify(<the site's own ID for the visitor>)`, and where it signs out, `window.cake.reset()`. Use an ID
   that is hard to guess, never an e-mail address or a number that counts up: the browser sends only a hash of it
   ([`PRIVACY.md`](PRIVACY.md), "Counting a signed-in visitor once").
 
-If AgentCake runs on this computer, check the website with `agentcake doctor`:
+If AgentCake runs on a server, the middleware needs the server's secret: the value that `agentcake secret print`
+prints on the server. On WordPress, put it in the `define` line that setup prints for `wp-config.php`, or in the
+environment variable `CAKE_SERVER_TIMING_SECRET` with no such line left: the plugin reads the `define` first. Other
+frameworks read it from that environment variable. Never commit the secret.
+
+Check the website with `agentcake doctor`, as step 4 of the output says:
 
 - **site_url**: start the site the way it runs on this computer (its dev server, for example) and save the address of
   one of its pages, with the dev server's own port, so that doctor opens it as a browser does and checks the page
@@ -891,15 +1112,29 @@ If AgentCake runs on this computer, check the website with `agentcake doctor`:
   agentcake config set site_url http://localhost:3000/
   ```
 
-  If the site cannot run here, skip this and say so: doctor then checks the site's files only. If you start the site
+  If the site cannot run here, skip this, say so, and empty any `site_url` saved before with
+  `agentcake config set site_url ""`, on Windows `agentcake config set site_url ' '`: doctor then checks the site's
+  files only. If you start the site
   yourself, note its process ID; when you are done, stop only that process (`kill <PID>`), never by port or name:
   other programs on this computer may be the user's. Start it with `&` and print its process ID in the same command,
   such as `npm run dev & echo $!`. If you didn't save the process ID, leave the program running and tell the site
-  owner. Don't look for it by port or name, such as with `pgrep` or `lsof`.
+  owner. Don't look for it by port or name, such as with `pgrep` or `lsof`. On Windows, start it with `Start-Process`
+  and `-PassThru`, which print its process ID, as in this command for `npm run dev`. Stop it with
+  `taskkill /PID <PID> /T /F`, which also stops the programs that it started. Don't look for it with `Get-Process`
+  or `Get-NetTCPConnection` either.
+
+  ```powershell
+  (Start-Process -FilePath npm.cmd -ArgumentList 'run','dev' -WindowStyle Hidden -PassThru).Id
+  ```
+
 - Run `agentcake doctor` again. A FAIL line names what is missing (the page script, the middleware); fix only that.
 
-If AgentCake runs on a server, skip step 4 of the output. Review your changes to the website's files. Each page must
-load the script tag that `agentcake snippet` prints on the server.
+If AgentCake runs on a server, the first five lines of step 4's `agentcake doctor`, down to "Replay storage", and its
+"Free disk space" line say SKIP: the server runs those checks. The lines under "Your own website" check the website.
+If the page's response has a token made with the server's secret, the token line there says SKIP too, because only
+the server can check that token. After the change is published, check a page of the website with
+`agentcake doctor --url https://www.example.com/` on this computer and on the server. On this computer, the token
+line says FAIL when the middleware's token is missing. The server checks the token itself.
 
 #### Set the variables
 
@@ -920,7 +1155,13 @@ The server middleware reads the secret from `CAKE_SERVER_TIMING_SECRET`. To set 
 server, run this command:
 
 ```sh
-secret="$(ssh SERVER docker compose -f agentcake-0.6.4/docker-compose.yml exec -T agentcake python3 -I -m agentcake secret print)" && printf %s "$secret" | vercel env add CAKE_SERVER_TIMING_SECRET --environment production --sensitive --project PROJECT --scope TEAM
+secret="$(ssh SERVER docker compose -f agentcake-0.6.5/docker-compose.yml exec -T agentcake python3 -I -m agentcake secret print)" && printf %s "$secret" | vercel env add CAKE_SERVER_TIMING_SECRET --environment production --sensitive --project PROJECT --scope TEAM
+```
+
+On Windows (PowerShell):
+
+```powershell
+$secret = ssh SERVER docker compose -f agentcake-0.6.5/docker-compose.yml exec -T agentcake python3 -I -m agentcake secret print; if ($LASTEXITCODE -ne 0 -or -not $secret -or $secret -isnot [string]) { throw 'No secret was read, so nothing was sent to Vercel' }; if ([Console]::InputEncoding.GetPreamble().Length) { [Console]::InputEncoding = [Text.UTF8Encoding]::new($false) }; if ([Console]::InputEncoding.GetPreamble().Length) { throw 'Windows PowerShell would put a byte order mark before the secret, so nothing was sent to Vercel' }; $vercel = $null; $vercel = [Diagnostics.Process]::Start([Diagnostics.ProcessStartInfo]@{ FileName = (Get-Command vercel.cmd -CommandType Application -TotalCount 1 -ErrorAction Stop).Path; Arguments = 'env add CAKE_SERVER_TIMING_SECRET --environment production --sensitive --project PROJECT --scope TEAM'; WorkingDirectory = $PWD.ProviderPath; UseShellExecute = $false; RedirectStandardInput = $true }); if (-not $vercel) { throw 'vercel did not start, so nothing was sent to Vercel' }; $vercel.StandardInput.Write($secret); $vercel.StandardInput.Close(); $vercel.WaitForExit(); if ($vercel.ExitCode) { throw "vercel exited with $($vercel.ExitCode)" }
 ```
 
 | Value | Replace with |
@@ -932,8 +1173,15 @@ secret="$(ssh SERVER docker compose -f agentcake-0.6.4/docker-compose.yml exec -
 For a personal project, omit `--scope TEAM` from both commands.
 
 - Because Vercel waits only half a second for its input, the command stores the secret in a variable first.
-- On a new server, add `sudo` before `docker`. On a Google Cloud server that you created, use the `gcloud compute ssh`
-  form inside `$(...)`.
+- On Windows, the command writes the secret into Vercel's input itself: a pipe in PowerShell would add a line break,
+  and Vercel would store it as part of the secret. The command runs the `vercel.cmd` that PowerShell finds on PATH, in
+  the current folder, and keeps Windows PowerShell 5.1 from putting a byte order mark before the secret. It stops
+  with an error, and sends nothing, if ssh fails or doesn't print exactly one line, if it can't keep the mark out, or
+  if `vercel.cmd` doesn't start. If it can't keep the mark out, run the command in PowerShell 7. It also stops with
+  an error if Vercel fails.
+- On a new server, add `sudo` before `docker`. On a Google Cloud server that you created, write the server command in
+  the `gcloud compute ssh` form, with what follows `ssh SERVER` as its `COMMAND`: inside `$(...)`, and on Windows
+  between `$secret = ` and the first `;`.
 - The command leaves out `--value`, which shows the secret on the command line, and `--force`, which replaces a variable.
 - If Vercel reports that the variable already exists, ask the site owner how to continue.
 - On other platforms, use a command that reads the secret from its input. Store it as a secret, such as with
@@ -947,6 +1195,27 @@ This table shows how each platform takes the secret:
 | GitHub Actions | `gh secret set CAKE_SERVER_TIMING_SECRET --repo OWNER/REPO`, with the secret on its input |
 | Fly.io | `fly secrets import --app APP`, with a line such as `CAKE_SERVER_TIMING_SECRET=...` on its input |
 | Netlify, Heroku, Render, AWS Amplify | The site owner pastes it in the platform's settings |
+
+On Windows, set the secret for GitHub Actions or Fly.io with one of these commands. They work like the Vercel command:
+each one writes the program's input itself, with no byte order mark and no line break, and stops with an error in the
+same cases.
+
+For GitHub Actions:
+
+```powershell
+$secret = ssh SERVER docker compose -f agentcake-0.6.5/docker-compose.yml exec -T agentcake python3 -I -m agentcake secret print; if ($LASTEXITCODE -ne 0 -or -not $secret -or $secret -isnot [string]) { throw 'No secret was read, so nothing was sent to GitHub' }; if ([Console]::InputEncoding.GetPreamble().Length) { [Console]::InputEncoding = [Text.UTF8Encoding]::new($false) }; if ([Console]::InputEncoding.GetPreamble().Length) { throw 'Windows PowerShell would put a byte order mark before the secret, so nothing was sent to GitHub' }; $gh = $null; $gh = [Diagnostics.Process]::Start([Diagnostics.ProcessStartInfo]@{ FileName = (Get-Command gh.exe -CommandType Application -TotalCount 1 -ErrorAction Stop).Path; Arguments = 'secret set CAKE_SERVER_TIMING_SECRET --repo OWNER/REPO'; WorkingDirectory = $PWD.ProviderPath; UseShellExecute = $false; RedirectStandardInput = $true }); if (-not $gh) { throw 'gh did not start, so nothing was sent to GitHub' }; $gh.StandardInput.Write($secret); $gh.StandardInput.Close(); $gh.WaitForExit(); if ($gh.ExitCode) { throw "gh exited with $($gh.ExitCode)" }
+```
+
+For Fly.io:
+
+```powershell
+$secret = ssh SERVER docker compose -f agentcake-0.6.5/docker-compose.yml exec -T agentcake python3 -I -m agentcake secret print; if ($LASTEXITCODE -ne 0 -or -not $secret -or $secret -isnot [string]) { throw 'No secret was read, so nothing was sent to Fly.io' }; if ([Console]::InputEncoding.GetPreamble().Length) { [Console]::InputEncoding = [Text.UTF8Encoding]::new($false) }; if ([Console]::InputEncoding.GetPreamble().Length) { throw 'Windows PowerShell would put a byte order mark before the secret, so nothing was sent to Fly.io' }; $flyctl = $null; $flyctl = [Diagnostics.Process]::Start([Diagnostics.ProcessStartInfo]@{ FileName = (Get-Command flyctl.exe -CommandType Application -TotalCount 1 -ErrorAction Stop).Path; Arguments = 'secrets import --app APP'; WorkingDirectory = $PWD.ProviderPath; UseShellExecute = $false; RedirectStandardInput = $true }); if (-not $flyctl) { throw 'flyctl did not start, so nothing was sent to Fly.io' }; $flyctl.StandardInput.Write("CAKE_SERVER_TIMING_SECRET=$secret"); $flyctl.StandardInput.Close(); $flyctl.WaitForExit(); if ($flyctl.ExitCode) { throw "flyctl exited with $($flyctl.ExitCode)" }
+```
+
+| Value | Replace with |
+|---|---|
+| `OWNER/REPO` | The GitHub repository whose Actions deploy the website |
+| `APP` | The name of the Fly.io app |
 
 If a platform's command takes the secret only as an argument, ask the site owner to set it.
 
@@ -974,7 +1243,7 @@ or run the platform's deploy command.
   you push.
 - If any outgoing commit is outside this installation, ask the site owner before pushing.
 - To push, run `git push origin HEAD:<branch>`.
-- For a trial on this computer, deploy the website's changes only after AgentCake runs on a server.
+- If AgentCake runs only on this computer, deploy the website's changes only after it runs on a server.
 
 Open the live website after the deployment. If the live site breaks, use the rollback in your approved plan. Check the
 restored site and report the result to the site owner.
@@ -984,6 +1253,48 @@ restored site and report the result to the site owner.
 Draft a paragraph about session recording from the template in
 [`docs/privacy-notice-template.md`](docs/privacy-notice-template.md). Send the draft to the site owner. Change the
 notice only after they approve the wording.
+
+### Set the shop's pages
+
+Use the site owner's language in your updates.
+
+Do this part on every run, an upgrade too. If the site owner confirmed in your approved plan that nothing is to be set,
+such as for a website that isn't a shop, set nothing, and say so in step 7.
+
+Otherwise, set the shop's pages that the site owner confirmed on the AgentCake that records the website's visits: on
+the server, or on this computer for the this-computer option. AgentCake needs no restart: it reads the new pages and
+works out the likely intent of every session again with them, older sessions included.
+
+Run each command of this part on that AgentCake: on this computer as written, or on the server through
+`ssh <server>` in the `docker compose exec` form above, such as
+`ssh <server> docker compose -f agentcake-0.6.5/docker-compose.yml exec agentcake python3 -I -m agentcake config set shop_product_paths '/p/, /item/'`.
+
+First, run `agentcake config get`. If it shows a value other than `""` for `shop_product_paths`, `shop_cart_paths`,
+`shop_checkout_paths` or `shop_order_paths`, the site owner already set the shop's pages: leave all four as they are.
+
+Otherwise, set each kind that the site owner confirmed, with its own command. Put the value in single quotes, with a
+comma and a space between two parts. Leave out a kind that your plan leaves empty. These commands show example values:
+
+```sh
+agentcake config set shop_product_paths '/p/, /item/'
+```
+
+```sh
+agentcake config set shop_cart_paths '/bag'
+```
+
+```sh
+agentcake config set shop_checkout_paths '/pay'
+```
+
+```sh
+agentcake config set shop_order_paths '/thanks'
+```
+
+On Windows, run the same commands, with the single quotes: without them, Windows PowerShell 5.1 takes the commas as a
+list and leaves them out.
+
+**Check:** `agentcake config get` shows each value that you set.
 
 ## Step 6. Check
 
@@ -1078,37 +1389,46 @@ Tell the user, in their language:
    - The variables and the SSH keys
    - The commits and their branch
    - Compute Engine and the `default` network and firewall rules that it created
-5. How to open the local page
+5. **Shop pages**: the shop's pages that you set, each kind with its parts, or that you set none and why, as the site
+   owner confirmed in your plan. Include this point even when nothing changed. The site owner can change them in
+   Settings, under Your shop.
+6. How to open the local page
 
    On this computer, `agentcake setup --print` shows the local page's address. For a server, the local page opens
    through an SSH tunnel. For details, see [SERVER.md, step 8](SERVER.md#8-open-the-dashboard).
-6. To open the tunnel, run a command such as `ssh -N -L 127.0.0.1:7878:127.0.0.1:7878 <server>`. On an existing server,
+
+   With the dashboard at a web address, give its address, such as `https://agentcake.example.com`. If the site owner
+   hasn't created the account yet, tell them to open it now and create it: whoever opens it first creates it. After
+   that, they log in there with their email address and password. The tunnel still opens the dashboard too.
+7. To open the tunnel, run a command such as `ssh -N -L 127.0.0.1:7878:127.0.0.1:7878 <server>`. On an existing server,
    `<server>` is the SSH name that the site owner gave you. With the tunnel open, the local page is at
    `http://127.0.0.1:7878/`. For a Google Cloud server that you created, the command is:
 
    ```sh
-   gcloud compute ssh agentcake --account=ACCOUNT --project=PROJECT_ID --zone=ZONE --tunnel-through-iap -- -N -L 127.0.0.1:7878:127.0.0.1:7878
+   gcloud compute ssh agentcake --account=ACCOUNT --project=PROJECT_ID --zone=ZONE --tunnel-through-iap --ssh-flag="-N -L 127.0.0.1:7878:127.0.0.1:7878"
    ```
 
-   If another program uses port 7878 on this computer, the tunnel needs another local port. For the steps, see
-   [The dashboard](SERVER.md#the-dashboard-127001-only-through-a-tunnel).
-7. **Registering is theirs to do.** The first time they open the local page, AgentCake asks them to register: e-mail
-   address required, company optional, sent to Tartini AI only when they press "Register and continue"
-   ([`PRIVACY.md`](PRIVACY.md)). Give them the page's address and nothing more: never fill in their e-mail address,
-   never press "Register and continue" for them, and do not open the page in a browser yourself to do it. The page
-   script, collecting visits and the command line work without registering. After they register, the local page shows
-   how to connect their website until the website sends its first visit.
-8. A list of the files that you changed
-9. The folder with the release files
-10. Remaining steps
+   On Windows, gcloud runs PuTTY for this: the tunnel opens in a PuTTY window and stays open while that window does.
 
-    For a trial on this computer, deploy the website's changes only after AgentCake runs on a server.
-11. Session recording in the privacy notice
+   If another program uses port 7878 on this computer, the tunnel needs another local port. For the steps, see
+   [On the server only](SERVER.md#on-the-server-only-default).
+8. **Registering is theirs to do.** The first time they open the dashboard, on the local page or at its web address,
+   AgentCake asks them to register: e-mail address required, company optional, sent to Tartini AI only when they press
+   "Register and continue" ([`PRIVACY.md`](PRIVACY.md)). Give them the page's address and nothing more: never fill in
+   their e-mail address, never press "Register and continue" for them, and do not open the page in a browser yourself to
+   do it. The page script, collecting visits and the command line work without registering. After they register, the
+   local page shows how to connect their website until the website sends its first visit.
+9. A list of the files that you changed
+10. The folder with the release files
+11. Remaining steps
+
+    If AgentCake runs only on this computer, deploy the website's changes only after it runs on a server.
+12. Session recording in the privacy notice
 
     For a template, see [`docs/privacy-notice-template.md`](docs/privacy-notice-template.md).
-12. **Sign-in**: If the website has sign-in, AgentCake can count each signed-in visitor once across browsers and
+13. **Sign-in**: If the website has sign-in, AgentCake can count each signed-in visitor once across browsers and
     devices.
-13. **Monthly updates**: AgentCake downloads the latest lists once a month. On a server, it also downloads the city
+14. **Monthly updates**: AgentCake downloads the latest lists once a month. On a server, it also downloads the city
     database. To turn this off, use **Automatic updates** in Settings.
 
     To back up the server's data, see [Backups](SERVER.md#backups).
@@ -1175,7 +1495,7 @@ record, and its command-line tool.
 
 | Never | Instead |
 |---|---|
-| Use sudo on this computer | Ask the site owner |
+| Use sudo on this computer, or a PowerShell run as administrator on Windows | Ask the site owner |
 | Install anything but AgentCake without asking | Ask the site owner first |
 | Edit shell profiles or other projects | Leave them as they are |
 | Sign in for the site owner | Ask the site owner |

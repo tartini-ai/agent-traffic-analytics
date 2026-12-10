@@ -34,7 +34,8 @@ The features, by group:
   (pointerdowns with pressure 0), screen_offset_jump (screen-minus-client offset changed between pointer events on a
   page, which a real mouse does not do while the window stays put).
 - scroll and keys: wheel_n, scroll_no_wheel (scrolls with no wheel or key just before, no finger on the screen or
-  button held down, and no release just before), keys_n, input_no_keydown
+  button held down, no release just before, and not the page's own smooth scroll that goes on after one of those),
+  keys_n, input_no_keydown
   (typed text with no keydown just before; only typed text, not a paste, an autofill, a drop or an input method's
   composition, and not in a session where a finger or a pen gave input), key_iv_cv (spread of
   the gaps between keydowns), key_burst (share of gaps too short for a hand); keys_n and both read the presses only,
@@ -65,6 +66,7 @@ import statistics
 from agentcake import datafiles
 from agentcake.detect import cadence, pointer_features, segment
 from agentcake.detect.clicks import TOUCH_OR_PEN, mouse_click, repeats_in_place
+from agentcake.detect.pointer_features import share
 from agentcake.units import MS_PER_S
 
 FEATURES =("n_move", "move_rate", "moves_before_click", "click_center_norm", "click_center_px", "straightness",
@@ -181,6 +183,7 @@ class SessionIndex:
         self.held_starts, self.held_ends = _held_presses(events)
         self.release_times = _times(events, RELEASES)
         self.release_ends = [t + params["wheel_after_ms"] for t in self.release_times]
+        self.smooth_scrolls = self._smooth(_times(events, {"scroll"}))
         self.hover_times = {}  # target selector -> times of mouseovers on it
         for e in events:
             if e.get("ty") == "mouseover":
@@ -216,7 +219,10 @@ class SessionIndex:
 
     def scroll_input_before(self, t):
         """Whether something other than a script moved the page at t: a wheel or a key just before, a finger or a
-        button held down, or a release just before (all "just before" is wheel_after_ms)."""
+        button held down, a release just before (all "just before" is wheel_after_ms), or its smooth scroll after."""
+        return self._input_behind(t) or t in self.smooth_scrolls
+
+    def _input_behind(self, t):
         if self.wheel_or_key_before(t):
             return True
         i = bisect.bisect_right(self.held_starts, t)
@@ -224,6 +230,22 @@ class SessionIndex:
             return True
         first_covering = bisect.bisect_left(self.release_ends, t)
         return first_covering < bisect.bisect_right(self.release_times, t)
+
+    def _smooth(self, times):
+        """The scrolls a page made by itself after the input behind one (a link to a place on it, a key or a fling
+        scrolls it smoothly, a scroll a frame): each at most smooth_scroll_gap_ms after the scroll before it, and at
+        most smooth_scroll_ms after the last scroll that had input behind it (_input_behind). Their times."""
+        found, origin, prev = set(), None, None
+        for t in times:
+            if self._input_behind(t):
+                origin = t
+            elif (origin is not None and t - prev <= self.params["smooth_scroll_gap_ms"]
+                  and t - origin <= self.params["smooth_scroll_ms"]):
+                found.add(t)
+            else:
+                origin = None
+            prev = t
+        return found
 
     def keydown_before(self, t):
         """Whether a keydown came at most keydown_before_ms before t (or at t)."""
@@ -277,7 +299,7 @@ def _click_features(ev, index, p):
             held.append(c["t"] - down)
     return {"moves_before_click": _mean(moves_before), "click_center_norm": _mean(centre_norm),
             "click_center_px": _mean(centre_px), "hover_before_click": _mean(hovered), "down_up_ms": _mean(held),
-            "click_lt1px": _share(centre_px, lambda px: px < p["click_lt_px"])}
+            "click_lt1px": share(centre_px, lambda px: px < p["click_lt_px"])}
 
 
 def _offset_from_centre(click):
@@ -314,12 +336,12 @@ def _scroll_and_key_features(ev, index, p):
     if len(keydowns) >= p["metronome_min_keys"] and gaps and statistics.mean(gaps) > 0:
         key_iv_cv = statistics.pstdev(gaps) / statistics.mean(gaps)
     if len(keydowns) >= p["burst_min_keys"] and gaps:
-        key_burst = _share(gaps, lambda gap: gap < p["key_burst_ms"])
+        key_burst = share(gaps, lambda gap: gap < p["key_burst_ms"])
     return {"wheel_n": len(wheels) if (wheels or scrolls) else None,
-            "scroll_no_wheel": _share(scrolls, lambda s: not index.scroll_input_before(s["t"])),
+            "scroll_no_wheel": share(scrolls, lambda s: not index.scroll_input_before(s["t"])),
             "keys_n": len(keydowns) if (keydowns or typed) else None,
             "input_no_keydown": None if index.touch_input
-            else _share(typed, lambda e: not index.keydown_before(e["t"])),
+            else share(typed, lambda e: not index.keydown_before(e["t"])),
             "key_iv_cv": key_iv_cv, "key_burst": key_burst}
 
 
@@ -328,8 +350,8 @@ def _page_state_features(ev, own, p):
     acted = [e for e in own if e["ty"] in p["no_focus_events"] and (e["ty"] != "input" or _typed(e, p))]
     device = p["untrusted_events"]
     return {"untrusted": sum(1 for e in ev if e.get("tr") == SCRIPTED and e["ty"] in device),
-            "no_focus": _share(acted, lambda e: e.get("hf") == 0),
-            "hidden": _share(ev, lambda e: e.get("vs") == 0)}
+            "no_focus": share(acted, lambda e: e.get("hf") == 0),
+            "hidden": share(ev, lambda e: e.get("vs") == 0)}
 
 
 def _typed(e, p):
@@ -372,8 +394,3 @@ def _distance(a, b):
 
 def _mean(values):
     return statistics.mean(values) if values else None
-
-
-def _share(items, test):
-    """Share of items passing test, or None when there are none."""
-    return sum(1 for x in items if test(x)) / len(items) if items else None

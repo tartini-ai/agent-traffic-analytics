@@ -22,6 +22,7 @@ from unittest import mock
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
+import cake_home  # noqa: E402
 from agentcake import collect, config, datafiles, eval as eval_command, store  # noqa: E402
 from agentcake.evaluation import datasets, measures, report, sources, tables  # noqa: E402
 from agentcake.evaluation import store as labelled_store  # noqa: E402
@@ -64,12 +65,7 @@ def short(sid):
 class SiteData(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        before = os.environ.get("CAKE_HOME")
-        cls.home = tempfile.mkdtemp(prefix="cake-site-")
-        cls.addClassCleanup(shutil.rmtree, cls.home, ignore_errors=True)
-        cls.addClassCleanup(lambda: os.environ.pop("CAKE_HOME", None) if before is None
-                            else os.environ.__setitem__("CAKE_HOME", before))
-        os.environ["CAKE_HOME"] = cls.home
+        cls.home = cake_home.scratch(cls.addClassCleanup, prefix="cake-site-")
         config.save_user(site_key=KEY, disk_min_free_mb=0)
         store.db().close()
         post(visit(LISTED, T0), T0)

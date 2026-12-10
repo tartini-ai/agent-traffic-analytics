@@ -13,16 +13,18 @@
 Each builder runs the behaviour layer once (behavior.run, as verdict.judge does) and stores its result, so keep() can
 take evidence away without judging the events again. keep() leaves out what a half did not read: the page half is
 cake.js (its environment signals, its User-Agent, the behaviour of its events); the collector half is the collect
-endpoint (its requests' headers and signatures, the network facts and the earlier visits of that network); the
-server half is the site's server (the page request's headers, signature and Sec-Purpose). An environment rule holds
-only where every half it reads is kept (rule_halves: a rule may read the page's own facts beside its half's, as the
-referrer rule does). Nothing here judges: verdict.decide() does, on what these return.
+endpoint (its requests' headers and signatures, a log line's kept apart too, the network facts and the earlier visits
+of that network); the server half is the site's server (the page request's headers, signature and Sec-Purpose). An
+environment rule holds only where every half it reads is kept (rule_halves: a rule may read the page's own facts
+beside its half's, as the referrer rule does). Nothing here judges: verdict.decide() does, on what these return.
 """
 import dataclasses
 import functools
 
-from agentcake.detect import (behavior, env_rules, markers, model, predicate, touch_device, verdict, verdict_identity,
-                               weak)
+from agentcake import evidence as stored_evidence
+from agentcake.detect import (behavior, env_rules, interception, markers, model, predicate, touch_device, verdict,
+                               verdict_identity, verdict_readings, weak)
+from agentcake.detect.shapes import object_of
 
 PAGE, COLLECTOR, SERVER = "page", "collector", "server"
 # where in env_signals' dict each half's own facts are: the page request's under a page's nav, the upload requests'
@@ -30,6 +32,9 @@ PAGE, COLLECTOR, SERVER = "page", "collector", "server"
 SIGNAL_HALVES = {"nav": SERVER, "collect": COLLECTOR}
 # a signal that compares two halves reads both: whether the uploads' User-Agent is the page's (env_signals._collect)
 COMPARED = {"collect.ua_as_page": {COLLECTOR, PAGE}}
+REPORTED = "in_advance"  # a page entry's own report that it was requested in advance (_page): the page half's
+# what the server half keeps as it reads alone, without the page reports that leave it out (from_signals, keep)
+SERVER_ALONE = "server_alone"
 
 
 def from_signals(signals, raw=None, rrweb=None, mode="local", network=None, visits=(), signatures=None,
@@ -40,18 +45,35 @@ def from_signals(signals, raw=None, rrweb=None, mode="local", network=None, visi
     times = list(page_times if page_times is not None else page_starts(raw or []))
     pages = [dict(_page(page), **({"t": times[i]} if i < len(times) else {}))
              for i, page in enumerate(signals.get("pages") or [])]
-    left_out, no_server, _ = verdict.exclusion(pages, verdict.load_settings())  # rule 0, as the server reads names
+    settings = verdict.load_settings()
+    left_out, no_server, _ = verdict.exclusion(pages, settings)  # rule 0, as the server reads names
     claims = verdict_identity.claims_from_signals(signals, left_out, no_server)
     evidence = {"mode": mode, "pages": pages,
                 "user_agents": claims["user_agents"], "platform": claims["platform"],
-                "signatures": signatures or {}, "network": network, "rdns": None,
+                "signatures": _signatures_kept(signatures, no_server), "network": network, "rdns": None,
                 "env": env_rules.evaluate(signals), "marks": markers.turn_spans(signals),
                 "touch": touch or touch_device.claimed(signals.get("pages")),
                 "touch_fits": touch_device.fits(signals.get("pages")),
                 "touch_failed": touch_device.failed_checks(signals.get("pages")),
                 "visits": list(visits),
                 "weak": weak.facts(signals, (), raw or [])}  # no collect-request facts: a lab or recorder session
+    unreported = [_unreported(page) for page in pages]
+    if unreported != pages:  # for keep() without the page half, which holds those reports
+        _, alone, _ = verdict.exclusion(unreported, settings)
+        evidence[SERVER_ALONE] = {
+            "user_agents": verdict_identity.claims_from_signals(signals, left_out, alone)["user_agents"].get(SERVER),
+            "signatures": _signatures_kept(signatures, alone).get(SERVER)}
     return with_behaviour(evidence, raw, rrweb)
+
+
+def _signatures_kept(signatures, no_server):
+    """The signatures by half, without the server half's when rule 0 leaves a page's server half out: which page's
+    request carried it is not kept (a recording's own server signature), so it goes with any."""
+    return {half: value for half, value in (signatures or {}).items() if not (half == SERVER and no_server)}
+
+
+def _unreported(page):
+    return {key: value for key, value in page.items() if key != REPORTED}
 
 
 def behaviour_only(events, raw_input, touch=False, session_start=None):
@@ -79,14 +101,21 @@ def keep(evidence, halves=None, layers=None):
     out = dict(evidence)
     if halves is not None:
         halves = set(halves)
-        out["user_agents"] = {h: v for h, v in (evidence.get("user_agents") or {}).items() if h in halves}
-        out["signatures"] = {h: v for h, v in (evidence.get("signatures") or {}).items() if h in halves}
+        user_agents, signatures = dict(evidence.get("user_agents") or {}), dict(evidence.get("signatures") or {})
+        alone = evidence.get(SERVER_ALONE) if PAGE not in halves else None
+        if alone is not None:  # without the page half its reports are not known: the server half reads as alone
+            user_agents[SERVER] = alone["user_agents"] or []
+            signatures.update({SERVER: alone["signatures"]} if alone["signatures"] is not None else {})
+        out["user_agents"] = {h: v for h, v in user_agents.items() if h in halves}
+        out["signatures"] = {h: v for h, v in signatures.items()  # a line kept apart: the collector half's
+                             if h in halves or (h == verdict_readings.ELSEWHERE and COLLECTOR in halves)}
         if PAGE not in halves:
             out.update(platform=None, behavior=None, assistive=None)
+            out["pages"] = [_unreported(page) for page in evidence.get("pages") or []]
         if COLLECTOR not in halves:
             out.update(network=None, rdns=None, visits=[])
         if SERVER not in halves:
-            out["pages"] = [{k: v for k, v in page.items() if k != "sp"} for page in evidence.get("pages") or []]
+            out["pages"] = [{k: v for k, v in page.items() if k != "sp"} for page in out.get("pages") or []]
         out["env"] = _env_from(evidence.get("env"), lambda hit: rule_halves(hit.rule) <= halves)
     if layers is not None:
         layers = set(layers)
@@ -140,7 +169,17 @@ def page_starts(raw):
 
 
 def _page(page):
-    """verdict's page entry: the server half's Sec-Purpose of the page request, when the signals have it."""
+    """verdict's page entry: the server half's Sec-Purpose of the page request, when the signals have it; and, for a
+    page with a server half, its own report that a prefetch delivered it, or that its reports disagree on that (their
+    merged report's mark, interception.settled), which rule 0 reads after the request's Sec-Purpose, as for a stored
+    session (agentcake/evidence.py's in_advance; a recording keeps no prerender)."""
     headers = (page.get("nav") or {}).get("headers") or {}
     purpose = headers.get("sec-purpose")
-    return {"sp": purpose} if purpose else {}
+    entry = {"sp": purpose} if purpose else {}
+    auto = object_of(page.get("auto"))
+    if page.get("nav") is not None:
+        if object_of(auto.get(interception.FIELD)).get("deliveryType") == interception.PREFETCH_DELIVERY:
+            entry[REPORTED] = stored_evidence.PREFETCH_PURPOSE
+        elif auto.get(interception.DISPUTED) is True:
+            entry[REPORTED] = interception.UNSURE
+    return entry

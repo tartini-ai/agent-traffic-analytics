@@ -15,6 +15,7 @@ import tempfile
 import unittest
 import zipfile
 
+import release_platforms  # noqa: F401  (on Windows it skips this module: no release is built there)
 from release_trees import ROOT, VERSION, make_tree, scratch, settings
 
 import agentcake  # noqa: E402  (release_trees puts the repository on sys.path)
@@ -103,14 +104,14 @@ class Installs(unittest.TestCase):
         subprocess.run([sys.executable, "-m", "venv", "--without-pip", venv], check=True)
         installed = subprocess.run([sys.executable, "-m", "pip", "--python", os.path.join(venv, "bin", "python"),
                                     "install", "--no-index", "--no-deps", "--disable-pip-version-check", path],
-                                   capture_output=True, text=True)
+                                   capture_output=True, text=True, encoding="utf-8")
         if installed.returncode != 0:
             raise AssertionError(installed.stderr)
         cls.command = os.path.join(venv, "bin", "agentcake")
 
     def agentcake(self, *args):
         home = scratch(self)
-        return subprocess.run([self.command, *args], capture_output=True, text=True,
+        return subprocess.run([self.command, *args], capture_output=True, text=True, encoding="utf-8",
                               env=dict(os.environ, CAKE_HOME=home), cwd=home)
 
     def test_the_command_runs(self):

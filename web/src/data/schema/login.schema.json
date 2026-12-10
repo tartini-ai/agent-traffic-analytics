@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "login.schema.json",
+  "title": "LoginState",
+  "description": "Whether this browser has a login to the dashboard at a web address, and whether its one account (an email address and a password) is set up (agentcake/api/login.py): the answer of GET /api/login, POST /api/login, POST /api/signup and POST /api/password ({\"logged_in\": true}), and POST /api/logout ({\"logged_in\": false}). GET /api/login: {\"logged_in\": true, \"password_set\": true, \"email\": \"…\", \"reset\": \"…\"} with a login, even while logging in is closed, email the account's (the settings page shows it); {\"logged_in\": false, \"password_set\": true, \"reset\": \"…\"} without one, reset saying how to set the password again on the server (the login page shows it under its card once its \"Forgot password?\" is pressed, as PostHog's); {\"logged_in\": false, \"password_set\": false, \"registered\": …, \"email_pattern\": …, \"email_max_chars\": …, \"company_max_chars\": …} while no account is set up, when the page asks for one (POST /api/signup): registered says whether this data folder has registered (until it has, the same form registers it, and the page posts the registration to /api/register once the account is set up), and the rules are the registration's (Registration); 403 while logging in is closed and this browser has no login; 404 on the local page (127.0.0.1), which has no login. POST /api/signup (signup-payload.schema.json): {\"logged_in\": true} and the login's cookie, once: the account is set up and this browser logged in; 400 an email address the registration's check refuses, a password the rules refuse, or a body without both; 409 an account is set up already (log in instead); 429 this address waits (Retry-After, in seconds). POST /api/login (login-payload.schema.json): {\"logged_in\": true} and the login's cookie; 400 no email address or no password sent; 401 incorrect email address or password (one sentence for both); 429 this address waits (Retry-After, in seconds); 403 logging in is closed; 503 no account is set up. POST /api/password (password-payload.schema.json), with a login: {\"logged_in\": true}: the new password is set, every other browser is logged out and this one stays logged in; 400 an incorrect current password (a failed login attempt, with the same limits), a new password the rules refuse, or a body without both; 429 and 403 as for POST /api/login; 401 the login has ended. POST /api/logout (body {}): {\"logged_in\": false}, and this browser's login ends and its cookie is emptied, whether it had a live login, an ended one or none. Any other /api request: 503 while no account is set up, else 401 without a login. Every request: 421 for another host name; 403 for a POST that the dashboard's own page did not send, or an /api GET that another site or the website's pages sent; 415 for a POST that is not JSON. Each non-2xx answer is an ApiErrorBody: show its sentence.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["logged_in"],
+  "properties": {
+    "logged_in": { "type": "boolean" },
+    "password_set": { "type": "boolean" },
+    "email": { "type": "string" },
+    "reset": { "type": "string" },
+    "registered": { "type": "boolean" },
+    "email_pattern": { "type": "string" },
+    "email_max_chars": { "type": "integer" },
+    "company_max_chars": { "type": "integer" }
+  }
+}

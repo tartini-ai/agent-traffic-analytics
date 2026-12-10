@@ -3,15 +3,19 @@
 
 Certificates: a test certificate authority and two server certificates, made with the openssl command in a scratch
 folder for each run (no private key is kept in the repository): one signed by the test authority for cake.example.com,
-example.com and www.example.com, and a self-signed one for cake.example.com. FakeNet is what doctor_public.Network is
-for doctor: its resolver gives the addresses a test names, its connections go to the local server standing at that
-address, and its certificate check is Python's default one, trusting only the test authority. Front is an HTTPS server
+example.com, www.example.com and agentcake.example.com (the dashboard's name, tests/test_doctor_dashboard.py), and a
+self-signed one for cake.example.com. FakeNet is what doctor_public.Network is for doctor: its resolver gives the
+addresses a test names, its connections go to the local server standing at that address (or at that address and port:
+http and https can lead to different ones), and its certificate check is Python's default one, trusting only the test
+authority. Front is an HTTPS server
 on a free port of 127.0.0.1 that forwards every request to AgentCake's public listener the way a platform does
 (Platform: which request headers it removes, replaces or adds, whether it keeps Host, which address it writes into
-X-Cake-Client-IP, which headers it adds to its answers, which paths it does not pass on, which methods it refuses). Elsewhere is a server that
+X-Cake-Client-IP, which headers it adds to its answers, which paths it does not pass on, which methods it refuses, and
+whether it sends an upload on as a relay does that answers first or fails to answer). Elsewhere is a server that
 answers 404 to everything, where a wrong DNS record leads; Former is another AgentCake with the same site key (a server
 the site moved from), which takes every upload and keeps none here. cdn_addresses() takes addresses from the bundled list's CDN ranges, so no address is written
-here. Python's standard library only.
+here. checked_here() runs doctor's checks with this computer's AgentCake, which must answer them. Python's standard
+library only.
 """
 import errno
 import http.client
@@ -25,16 +29,25 @@ import tempfile
 import threading
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from unittest import mock
 
+from agentcake import doctor, doctor_public, doctor_selfcheck
+from agentcake.datafiles import load
 from agentcake.detect import lists
 
 LOOPBACK = "127.0.0.1"
-SITE_NAMES = ("cake.example.com", "example.com", "www.example.com")
+SITE_NAMES = ("cake.example.com", "example.com", "www.example.com", "agentcake.example.com")
 OPENSSL_TIMEOUT_S = 30
 UPSTREAM_TIMEOUT_S = 10
 CERTIFICATE_DAYS = 2  # made for this run only
 HOP_BY_HOP = {"connection", "keep-alive", "proxy-connection", "te", "trailer", "transfer-encoding", "upgrade"}
 COLLECT_SUFFIX = "/collect"
+# How the front sends collect's POST on (Platform's deliver): waiting for AgentCake's answer, as a proxy does; after
+# answering 204 itself, as a relay that sends each upload on after its response; or waiting for AgentCake's answer and
+# then closing the connection without one, as a relay that fails after sending the upload on; or waiting for it and
+# answering 200 with a body cut short (ten bytes said, two sent), as a relay that breaks off its answer.
+IN_TURN, AFTER_ANSWER, NO_ANSWER, CUT_BODY = "in turn", "after its answer", "without an answer", "with a cut body"
+AFTER_ANSWER_S = 0.2  # how long after its own answer the relay sends the upload on (doctor's first read comes before)
 # What AgentCake 0.6 answers on its public listener's collect (the request's own Origin; OPTIONS 204).
 CORS_0_6 = {"Access-Control-Allow-Methods": "POST", "Access-Control-Allow-Headers": "Content-Type"}
 # How the front treats CORS: as AgentCake answers it; as 0.6 answers it (CORS_0_6), for an AgentCake that does not
@@ -105,7 +118,8 @@ class Certificates:
 
 class FakeNet:
     """doctor_public.Network with made-up DNS: names maps a host name to its addresses (a missing name has no
-    record), servers maps an address to the port of the local server standing there (anything else refuses)."""
+    record), servers maps an address, or an (address, port) pair, to the port of the local server standing there (the
+    pair first; anything else refuses)."""
 
     def __init__(self, ca, names, servers):
         self.ca, self.names, self.servers = ca, names, servers
@@ -116,9 +130,10 @@ class FakeNet:
         return list(self.names[host])
 
     def connect(self, address, port, timeout):
-        if address not in self.servers:
+        local = self.servers.get((address, port), self.servers.get(address))
+        if local is None:
             raise ConnectionRefusedError(errno.ECONNREFUSED, os.strerror(errno.ECONNREFUSED))
-        return socket.create_connection((LOOPBACK, self.servers[address]), timeout)
+        return socket.create_connection((LOOPBACK, local), timeout)
 
     def tls(self):
         return ssl.create_default_context(cafile=self.ca)
@@ -131,14 +146,16 @@ class Platform:
     and passes on what came); clear_ja4: it removes a visitor's X-Cake-JA4 (deploy/Caddyfile does); ja4: the value it
     writes there instead; answer: headers it adds to its answers; cors: CORS_PASS, CORS_AS_0_6 or CORS_NONE; blocked:
     the ends of paths it answers 404 to itself, as a reverse proxy without a rule for them; refused: the methods it
-    answers 403 to itself, as a CloudFront behavior whose Allowed HTTP methods leave them out ("Invalid method")."""
+    answers 403 to itself, as a CloudFront behavior whose Allowed HTTP methods leave them out ("Invalid method");
+    deliver: IN_TURN, AFTER_ANSWER, NO_ANSWER or CUT_BODY, how it sends collect's POST on and answers it; release: for
+    AFTER_ANSWER, a threading.Event the relay waits for (a test sets it) in place of AFTER_ANSWER_S."""
 
     def __init__(self, drop=(), replace=None, add=None, keep_host=True, client_ip=None, clear_ja4=True, ja4=None,
-                 answer=None, cors=CORS_PASS, blocked=(), refused=()):
+                 answer=None, cors=CORS_PASS, blocked=(), refused=(), deliver=IN_TURN, release=None):
         self.drop = {name.lower() for name in drop}
         self.replace, self.add, self.answer = dict(replace or {}), dict(add or {}), dict(answer or {})
         self.keep_host, self.client_ip, self.clear_ja4, self.ja4, self.cors = keep_host, client_ip, clear_ja4, ja4, cors
-        self.blocked, self.refused = tuple(blocked), tuple(refused)
+        self.blocked, self.refused, self.deliver, self.release = tuple(blocked), tuple(refused), deliver, release
 
 
 class TLSServer(ThreadingHTTPServer):
@@ -203,7 +220,28 @@ class FrontHandler(Quiet):
             if platform.cors == CORS_NONE:
                 return self.answer(HTTPStatus.NOT_FOUND, [("Content-Type", "text/plain")] + own, b"not found")
             return self.answer(HTTPStatus.NO_CONTENT, cors_0_6(origin) + list(CORS_0_6.items()) + own)
+        relayed = collect and self.command == "POST" and platform.deliver
+        if relayed == AFTER_ANSWER:
+            if platform.release is None:
+                later = threading.Timer(AFTER_ANSWER_S, self.forward, (platform, body))
+            else:
+                later = threading.Thread(target=lambda: platform.release.wait(UPSTREAM_TIMEOUT_S)
+                                         and self.forward(platform, body))
+            later.daemon = True
+            later.start()
+            return self.answer(HTTPStatus.NO_CONTENT, [("Access-Control-Allow-Origin", origin)] + own)
         status, headers, answer = self.forward(platform, body)
+        if relayed == NO_ANSWER:
+            self.close_connection = True
+            return None
+        if relayed == CUT_BODY:
+            self.send_response(HTTPStatus.OK)
+            for name, value in [("Access-Control-Allow-Origin", origin), ("Content-Length", "10")] + own:
+                self.send_header(name, value)
+            self.end_headers()
+            self.wfile.write(b"ok")
+            self.close_connection = True
+            return None
         headers = [(n, v) for n, v in headers if n.lower() not in HOP_BY_HOP | {"content-length"}]
         if platform.cors == CORS_NONE:
             headers = [(n, v) for n, v in headers if not n.lower().startswith("access-control-")]
@@ -280,6 +318,35 @@ class Former(TLSServer):
     def __init__(self, certificate, site_key):
         self.site_key = site_key
         super().__init__(certificate, FormerHandler)
+
+
+REGISTER = doctor_selfcheck.register  # the real one, which checked_here() looks at
+
+
+def checked_here(cake, c, net, health):
+    """doctor_public.public_checks(c, ...) with this computer's AgentCake (cake, a CakeServer) and what its /api/health
+    answers, health's fields added. That AgentCake is there to answer: a request it does not (GET /api/health, doctor's
+    registration of its self-check) fails the test with where serve's threads were (CakeServer.threads(): on GitHub's
+    Windows machines serve now and then did not answer, 12/7). The registration waits http_timeout_s for its answer,
+    not register_wait_s: that AgentCake judges no large session, and one that stalls fails the test in seconds."""
+    reached = doctor.reach(c).health
+    if reached is None:
+        raise AssertionError(f"AgentCake on this computer did not answer GET /api/health. Its threads {cake.threads()}")
+    refused = []
+
+    def register(c, body):
+        numbers = dict(load("data/doctor.json"), register_wait_s=c["http_timeout_s"])
+        with mock.patch.object(doctor_selfcheck, "load", lambda name: numbers if "doctor" in name else load(name)):
+            taken = REGISTER(c, body)
+        if not taken:
+            refused.append(cake.threads())
+        return taken
+
+    with mock.patch.object(doctor_selfcheck, "register", register):
+        lines = doctor_public.public_checks(c, dict(reached, **health), net)
+    if refused:
+        raise AssertionError(f"AgentCake on this computer did not take doctor's registration. Its threads {refused[0]}")
+    return lines
 
 
 def cdn_addresses(count):

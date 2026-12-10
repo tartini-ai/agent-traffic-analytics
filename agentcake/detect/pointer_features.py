@@ -102,9 +102,9 @@ def measure(ev, index, p):
     pointer = [e for e in ev if e.get("cx") is not None and _pointer_positioned(e)]
     leaks = index.screen_equal_places >= p["screen_eq_min_positions"]
     pointer_downs = [e for e in ev if e["ty"] == "pointerdown"]
-    return {"zero_movement_frac": _share(reporting_movement, lambda e: e["mx"] == 0 and e["my"] == 0),
-            "screen_eq_client": _share(pointer, lambda e: leaks and _screen_equals_client(e)),
-            "pressure_zero_click": _share(pointer_downs, lambda e: (e.get("pr") or 0) == 0),
+    return {"zero_movement_frac": share(reporting_movement, lambda e: e["mx"] == 0 and e["my"] == 0),
+            "screen_eq_client": share(pointer, lambda e: leaks and _screen_equals_client(e)),
+            "pressure_zero_click": share(pointer_downs, lambda e: (e.get("pr") or 0) == 0),
             "screen_offset_jump": _screen_offset_jump(ev, index, p)}
 
 
@@ -179,6 +179,6 @@ def hover_updates(events, within_ms):
     return out
 
 
-def _share(items, test):
+def share(items, test):
     """Share of items passing test, or None when there are none."""
     return sum(1 for x in items if test(x)) / len(items) if items else None

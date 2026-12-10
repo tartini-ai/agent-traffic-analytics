@@ -10,13 +10,13 @@ test of the private suite checks the whole answer on the fixed library.
 """
 import os
 import sys
-import tempfile
 import unittest
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import visit_rows  # noqa: E402
+import cake_home  # noqa: E402
 from agentcake import config  # noqa: E402
 from agentcake.api import overview, visits  # noqa: E402
 
@@ -26,7 +26,7 @@ SHOP = "https://shop.example"
 
 class SessionsByPage(unittest.TestCase):
     def setUp(self):
-        os.environ["CAKE_HOME"] = tempfile.mkdtemp(prefix="cake-test-")
+        cake_home.scratch(self.addCleanup)
         os.environ.pop("CAKE_PORT", None)
         config.save_user(site_key="ck_overview", disk_min_free_mb=0)
         self.con = visits.connect()

@@ -19,6 +19,7 @@ import unittest
 TESTS = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [os.path.dirname(TESTS), TESTS]
 
+import cake_home  # noqa: E402
 from agentcake.detect import markers, timeline, verdict  # noqa: E402
 from agentcake.evaluation import evidence as evidence_builder  # noqa: E402
 from test_timeline import ev, hand_click, jump_click  # noqa: E402
@@ -33,6 +34,10 @@ def turn(start, end, marker=WORKING):
 
 def clicks(maker, *times):
     return [e for t in times for e in maker(t)]
+
+
+def setUpModule():
+    cake_home.scratch(unittest.addModuleCleanup)  # the lists in use are read from the data folder
 
 
 class Turns(unittest.TestCase):

@@ -33,6 +33,7 @@
     "payload_version": 1,
     "entry_name": "cake",
     "min_secret_bytes": 32,
+    "secret_trim_chars": " \t\r\n",
     "token_id_bytes": 12,
     "page_method": "GET",
     "page_dest": "document",

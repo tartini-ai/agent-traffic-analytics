@@ -12,6 +12,7 @@ import os
 import re
 import unittest
 
+import release_platforms  # noqa: F401  (on Windows it skips this module: no release is built there)
 from release_trees import ROOT, VERSION, edit_pyproject, make_tree, settings
 
 from tools.releasing import readme

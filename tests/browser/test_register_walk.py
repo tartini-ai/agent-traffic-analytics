@@ -12,18 +12,18 @@ from its output and not written down).
 import json
 import os
 import subprocess
-import tempfile
 import threading
 import unittest
 
 from . import harness
 from api_client import Client  # noqa: E402  (tests/ is on the path when the suite runs)
 from receiver import Receiver, closed_url, free_port  # noqa: E402
+import cake_home  # noqa: E402
 from agentcake import config, server  # noqa: E402
 
 WALK = os.path.join(harness.HERE, "register_walk.mjs")
 PAGES = os.path.join(harness.ROOT, "web", "dist")
-SETTINGS = ("CAKE_HOME", "CAKE_PORT", "CAKE_WEB_DIR")
+SETTINGS = ("CAKE_PORT", "CAKE_WEB_DIR")  # and CAKE_HOME, which cake_home.scratch() puts back
 
 
 def restore(saved):
@@ -45,7 +45,8 @@ class RegisterWalk(unittest.TestCase):
 
     def setUp(self):
         self.addCleanup(restore, {name: os.environ.get(name) for name in SETTINGS})
-        os.environ.update(CAKE_HOME=tempfile.mkdtemp(prefix="cake-test-"), CAKE_PORT=str(free_port()), CAKE_WEB_DIR=PAGES)
+        cake_home.scratch(self.addCleanup)
+        os.environ.update(CAKE_PORT=str(free_port()), CAKE_WEB_DIR=PAGES)
         config.save_user(site_key="ck_register_walk", disk_min_free_mb=0)
 
     def walk(self, scenario, register_url):
@@ -55,7 +56,8 @@ class RegisterWalk(unittest.TestCase):
         out = harness.out_dir("register-walk")
         try:
             walked = subprocess.run(["node", WALK, "--base", config.base_url(), "--out", out, "--scenario", scenario],
-                                    check=True, capture_output=True, text=True, timeout=harness.DRIVE_TIMEOUT_S,
+                                    check=True, capture_output=True, text=True, encoding="utf-8",
+                                    timeout=harness.DRIVE_TIMEOUT_S,
                                     env=dict(os.environ, CAKE_PLAYWRIGHT=harness.playwright_dir()))
         finally:
             local.shutdown()

@@ -1,0 +1,4 @@
+{
+  "about": "How `agentcake start` waits for the server it started (start_command.py). Once slow_s seconds have passed with no answer, or at the end of a shorter wait, it checks once that it may connect to the local page at all (doctor.connect). Where it may not, it ends that server, which nothing here can see answer, and says so; where it may, it says once that the server is taking longer than usual to start. 6 seconds was all start waited before 0.6.5, and a server that starts as usual answers well within it. How long start waits in all is the setting start_wait_s: 60 seconds by default, as long as pg_ctl waits for PostgreSQL.",
+  "slow_s": 6
+}

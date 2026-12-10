@@ -9,42 +9,45 @@ The subdomain route (public_url set), seven lines in the order a visit takes:
                        the proxy (deploy/Caddyfile does for Cloudflare), and DNS only is still the better choice;
   2 HTTPS certificate  cake.js from public_url opens under Python's default certificate check (chain and name);
   3 this AgentCake     that cake.js holds this installation's site key, else the address leads to another server;
-  4 CORS               OPTIONS of collect with the website's Origin answers 204 and allows that Origin, and so does
-                       the upload's answer: else browsers cannot read the answers and send every batch again;
+  4 CORS               the upload's answer allows the website's Origin, with one Access-Control-Allow-Origin: else
+                       browsers cannot read it and send every batch again (an upload that arrived without its Origin
+                       says so); without an answer to the upload, not checked; a preflight (OPTIONS) that does not
+                       allow it, or does not succeed (2xx), is a WARN, as cake.js sends a simple request, no preflight;
   5 self-check upload  one upload sent with the website's Origin arrives with Accept-Language, User-Agent and Host as
                        sent, the made-up X-Cake-JA4 sent with it is not read as the visitor's, and its answer is not
-                       one cake.js would send the upload again on; a changed header is named, with the platform in
-                       front (doctor_platforms.py) and what to change there; an upload answered by what is in front
-                       (it never arrived) says what to change too: the path rule, or the platform's own setting for that
-                       status (CloudFront's 403: the behavior's Allowed HTTP methods);
+                       one cake.js would send the upload again on; a changed header is named, with what came instead
+                       (a User-Agent cut at data/doctor.json's shown_chars), the platform in front
+                       (doctor_platforms.py) and what to change there, or the code that forwards the uploads when the
+                       User-Agent came changed other than as a platform changes it; an upload answered by what is in
+                       front (it never arrived) says what to change too: the path rule, or the platform's own setting
+                       for that status (CloudFront's 403: the behavior's Allowed HTTP methods);
   6 visitor address    the address AgentCake saw for that upload is not a CDN's (only its network class is kept);
   7 recent visitors    the protection net's state in /api/health, "address_check" (AgentCake's own check that most
                        recent sessions do not come from a CDN's address): failed there, failed here.
+A check that finds several problems (CORS: either answer; the self-check: changed headers, an answer cake.js sends the
+upload again on, a made-up X-Cake-JA4 taken) says each on a line of its own, under the check's name: each line is at
+most 5 sentences and 54 words as doctor prints it (tests/test_doctor_line_length.py).
 An 8th check, the website's pages loading cake.js from public_url, is in the website lines (doctor_site.py's
 script_addresses() includes public_url). The same-site path (public_url empty) has lines 5 to 7, the upload going
 through https://<site_domain><path_prefix>/collect. A line that needs an earlier one that failed is a SKIP saying
-which (no DNS record, no connection, AgentCake not answering on 127.0.0.1, another server at the address).
-The self-check never counts as a visit: it goes to collect on 127.0.0.1 first, where a visit may mark itself a test,
-and its session keeps that mark (collect_store keeps is_test from a session's first upload); on the public listener
-no visit can. What arrived is read from cake.db's requests table, read-only.
+which (no DNS record, a resolver that could not answer, no connection, AgentCake not answering on 127.0.0.1, another
+server at the address).
+Lines 5 and 6 are doctor_selfcheck.py's, moved from here as they were: how the self-check upload is sent, waited for
+and read is said there.
 """
-import http.client
-import json
-import os
-import sqlite3
+import ipaddress
+import socket
 import ssl
-import urllib.request
-from collections import namedtuple
 from http import HTTPStatus
 from urllib.parse import urlsplit
 
 from agentcake import doctor_platforms, netfacts, paths
 from agentcake.address_check import CDN
-from agentcake.config import base_url
-from agentcake.datafiles import load, sizes
-from agentcake.doctor_lines import SKIP, WARN
-from agentcake.doctor_net import DEFAULT_PORTS, HTTPS, Network, exchange, header, user_agent, valid_until
-from agentcake.ping import selfcheck_upload
+from agentcake.datafiles import load
+from agentcake.doctor_lines import SKIP, WARN, bounded, said, skipped
+from agentcake.doctor_net import DEFAULT_PORTS, HTTPS, Network, exchange, user_agent, valid_until
+from agentcake.doctor_platforms import fix_values
+from agentcake.doctor_selfcheck import UPLOAD_LINES, send_self_check, upload_lines
 from agentcake.site_setup import COLLECT_PATH, SCRIPT_PATH, cake_root
 from agentcake.wording import text
 
@@ -52,18 +55,18 @@ SITE_ORIGIN = HTTPS + "://{domain}"  # the website, as its pages' Origin
 ALLOW_ORIGIN = "Access-Control-Allow-Origin"  # protocol: CORS (the Fetch standard)
 PREFLIGHT = {"Access-Control-Request-Method": "POST", "Access-Control-Request-Headers": "content-type"}  # protocol: CORS
 ANY_ORIGIN = "*"  # protocol: CORS's wildcard
+# protocol: the resolver's answers that a name has no address (getaddrinfo's EAI_NONAME, and EAI_NODATA where it has one)
+NO_ADDRESS = {socket.EAI_NONAME, getattr(socket, "EAI_NODATA", socket.EAI_NONAME)}
+ORIGIN = "origin"  # protocol: the request header CORS answers to, as collect keeps a header's name
+HTTP_SPACE = " \t"  # protocol: HTTP's optional whitespace (RFC 9110 5.6.3), the only spaces Fetch trims
 # What a reverse proxy answers when the server behind it does not (RFC 9110 15.6): Caddy's 502 for one.
 UPSTREAM_DOWN = (HTTPStatus.BAD_GATEWAY, HTTPStatus.SERVICE_UNAVAILABLE, HTTPStatus.GATEWAY_TIMEOUT)
-COMPARED = ("Accept-Language", "User-Agent", "Host")  # what platforms remove or replace, and the judging reads
+OWN_IPV4, OWN_IPV6 = "127.0.0.1", "[::1]"  # protocol: this computer's own address in IPv4 and IPv6 (loopback)
 ADDRESS_CHECK = "address_check"  # /api/health's field of the protection net: {"sessions", "cdn", "misconfigured"}
-# A line with several problems (or header changes) says each in a sentence of its own: each ends with its full stop.
-BETWEEN_SENTENCES = " "
 # The lines after each one that the next ones need: the self-check's two, CORS's, this AgentCake's, the certificate's.
-UPLOAD_LINES = ("doctor_public_upload", "doctor_public_address")
 AFTER_THIS = ("doctor_public_cors",) + UPLOAD_LINES
 AFTER_CERTIFICATE = ("doctor_public_this",) + AFTER_THIS
 AFTER_DNS = ("doctor_public_cert",) + AFTER_CERTIFICATE
-Upload = namedtuple("Upload", "url sent exchange arrival")  # sent: lower-case names; arrival: collect's facts, or None
 
 
 def public_header(c):
@@ -79,18 +82,13 @@ def public_checks(c, health, net=None):
     return lines + [visitors_check(c, health)]
 
 
-def fix_values(c, url):
-    """What the sentences that say what to change are filled with: the host of url, and path_prefix."""
-    return {"host": urlsplit(url).hostname, "prefix": c.get("path_prefix") or ""}
-
-
 def subdomain_checks(c, health, net):
     """Lines 1 to 6 of the subdomain route, each after the ones it needs."""
     root, timeout = cake_root(c), load("data/doctor.json")["public_timeout_s"]
     parts, values = urlsplit(root), fix_values(c, root)
-    dns_line, addresses = dns_check(net, parts.hostname, parts.port or DEFAULT_PORTS[parts.scheme], values)
+    dns_line, addresses, why = dns_check(net, parts.hostname, parts.port or DEFAULT_PORTS[parts.scheme], values)
     if not addresses:
-        return [dns_line] + skipped(AFTER_DNS, text("doctor_public_why_dns"))
+        return [dns_line] + skipped(AFTER_DNS, why)
     script = exchange(net, root + SCRIPT_PATH, "GET", {"User-Agent": user_agent()}, timeout=timeout)
     lines = [dns_line, certificate_check(root, script, values)]
     if script.answer is None:
@@ -106,7 +104,7 @@ def subdomain_checks(c, health, net):
     origin = SITE_ORIGIN.format(domain=c["site_domain"])
     preflight = exchange(net, root + COLLECT_PATH, "OPTIONS", dict(PREFLIGHT, Origin=origin), timeout=timeout)
     upload = send_self_check(c, health, net, root + COLLECT_PATH, origin)
-    return lines + [cors_check(origin, preflight, upload)] + upload_lines(c, upload, path=False)
+    return lines + cors_checks(origin, preflight, upload) + upload_lines(c, upload, path=False)
 
 
 def path_checks(c, health, net):
@@ -118,48 +116,70 @@ def path_checks(c, health, net):
     return upload_lines(c, upload, path=True)
 
 
-def skipped(keys, why):
-    return [(text(key), SKIP, text("doctor_public_not_checked", why=why)) for key in keys]
-
-
 def no_site_domain():
     return text("doctor_public_no_site_domain", launcher=paths.launcher())
 
 
-def said(error):
-    """An error's own words: its strerror, else what it says."""
-    return getattr(error, "strerror", None) or str(error)
-
-
 # 1 to 4 ---------------------------------------------------------------------------------------------------------------
 
-def dns_check(net, host, port, values):
-    """(the line, the addresses host resolves to: [] when none)."""
-    name = text("doctor_public_dns")
+def dns_check(net, host, port, values=None):
+    """(the line, the addresses host resolves to: [] when none, why the lines after it are not checked then): a name
+    without an address says to add the record; a resolver that cannot answer (for now, or at all) says only that.
+    values: what the fix for a CDN names (fix_values); with them, a name that leads to an address of a CDN's ranges is
+    a WARN, which the self-check's lines below follow up. The dashboard's name (doctor_dashboard.py) has no such lines,
+    and passes none."""
+    name, shown = text("doctor_public_dns"), host.rstrip(".")  # an absolute name's dot would end a sentence
     try:
         addresses = net.resolve(host, port)
-    except OSError as error:  # socket.gaierror: no record
-        return (name, False, text("doctor_public_dns_none", host=host, error=said(error))), []
-    for address in addresses:
+    except OSError as error:  # socket.gaierror
+        missing = getattr(error, "errno", None) in NO_ADDRESS
+        line = text("doctor_public_dns_none" if missing else "doctor_public_dns_again", host=shown, error=said(error))
+        return (name, False, line), [], text("doctor_public_why_dns" if missing else "doctor_public_why_dns_again")
+    for address in addresses if values is not None else ():
         cdn = (netfacts.look_up(address) or {}).get(CDN)
         if cdn:
             fix = doctor_platforms.dns_fix(doctor_platforms.by_range(cdn), **values)
-            return (name, WARN, text("doctor_public_dns_cdn", host=host, address=address, cdn=cdn, fix=fix)), addresses
-    return (name, True, text("doctor_public_dns_info", host=host, addresses=", ".join(addresses))), addresses
+            line = text("doctor_public_dns_cdn", host=shown, address=address, cdn=cdn, fix=fix)
+            return (name, WARN, line), addresses, None
+    return (name, True, text("doctor_public_dns_info", host=shown, addresses=listed(addresses))), addresses, None
+
+
+def listed(addresses):
+    """The addresses a line names: data/doctor.json's shown_addresses of them, then how many more."""
+    shown = load("data/doctor.json")["shown_addresses"]
+    if len(addresses) <= shown:
+        return ", ".join(addresses)
+    return text("doctor_public_dns_more", addresses=", ".join(addresses[:shown]), count=len(addresses) - shown)
 
 
 def certificate_check(root, script, values):
     name, host = text("doctor_public_cert"), values["host"]
     hint, error = text("doctor_public_cert_hint", host=host), script.error
     if isinstance(error, ssl.SSLCertVerificationError):  # before SSLError, of which it is one
-        return name, False, text("doctor_public_cert_bad", reason=error.verify_message or error.reason, hint=hint)
+        reason = bounded(unstopped(error.verify_message or error.reason), load("data/doctor.json")["error_words"])
+        hint = text("doctor_public_cert_dates_hint", host=host) if outside_dates(error) else hint
+        return name, False, text("doctor_public_cert_bad", reason=reason, hint=hint)
     if isinstance(error, ssl.SSLError):  # no certificate for the name at all, for one
-        return name, False, text("doctor_public_cert_bad", reason=error.reason or said(error), hint=hint)
+        return name, False, text("doctor_public_cert_bad", reason=unstopped(error.reason or said(error)), hint=hint)
     if error is not None:
         return name, False, text("doctor_public_cert_no_connection", host=host, error=said(error), hint=hint)
     if urlsplit(root).scheme != HTTPS:
         return name, WARN, text("doctor_public_cert_http", url=root, host=host)
     return name, True, text("doctor_public_cert_info", host=host, until=valid_until(script.certificate))
+
+
+def outside_dates(error):
+    """Whether a certificate was refused for its dates, not valid yet or expired (data/doctor.json certificate_errors:
+    the codes of doctor_live_cert_dates): the clock and the renewal, not the DNS record and the ports, say why."""
+    codes = next(entry["codes"] for entry in load("data/doctor.json")["certificate_errors"]
+                 if entry["entry"] == "doctor_live_cert_dates")
+    return getattr(error, "verify_code", None) in codes
+
+
+def unstopped(words):
+    """An error's words without the full stop some end with (Python's "Hostname mismatch, ... for 'x'."): the line
+    gives them one."""
+    return str(words).removesuffix(".")
 
 
 def this_check(c, url, answer, values):
@@ -168,163 +188,81 @@ def this_check(c, url, answer, values):
         return name, True, text("doctor_public_this_info", url=url)
     if answer.status in UPSTREAM_DOWN:
         return name, False, text("doctor_public_this_upstream", url=url, status=answer.status,
-                                 listen=c.get("public_listen"), **values)
+                                 listen=upstream(c.get("public_listen") or ""), **values)
     return name, False, text("doctor_public_this_other", url=url, status=answer.status, **values)
 
 
-def cors_check(origin, preflight, upload):
-    """Both answers allow origin: the preflight's (with 204) and, when it was sent, the upload's."""
-    name, allowed, none = text("doctor_public_cors"), (origin, ANY_ORIGIN), text("doctor_public_cors_none")
-    options, problems = preflight.answer, []
-    if options is None or options.status != HTTPStatus.NO_CONTENT or header(options, ALLOW_ORIGIN) not in allowed:
-        problems.append(text("doctor_public_cors_options", status=options.status if options else none,
-                             allow=header(options, ALLOW_ORIGIN) or none))
+def upstream(listen):
+    """Where a reverse proxy on this server sends requests for public_listen listen (host:port): listen itself, or,
+    where it takes all of this computer's addresses (0.0.0.0, [::]), which no request can be sent to, this computer's
+    own address on the same port. That is 127.0.0.1, also for [::] where this server's sockets take IPv4 on an IPv6
+    address (server.Listener turns IPV6_V6ONLY off there), as a server can be without IPv6's ::1; [::1] where they
+    cannot."""
+    host, _, port = listen.rpartition(":")
+    try:
+        address = ipaddress.ip_address(host.removeprefix("[").removesuffix("]"))
+    except ValueError:  # a host name, or no address at all
+        return listen
+    if not address.is_unspecified:
+        return listen
+    ipv6_only = isinstance(address, ipaddress.IPv6Address) and not socket.has_dualstack_ipv6()
+    return f"{OWN_IPV6 if ipv6_only else OWN_IPV4}:{port}"
+
+
+def cors_checks(origin, preflight, upload):
+    """Whether browsers on the website read the upload's answer: it allows origin (_allows); not checked without an
+    answer to the upload, or without the upload, for the reason the self-check's lines give then. cake.js sends a simple
+    request (text/plain), with no preflight, so a preflight that does not allow origin, or does not succeed (2xx), is a
+    WARN of its own; a line for each. An upload that reached AgentCake without its Origin header got no
+    Access-Control-Allow-Origin for it: the line names that."""
+    name = text("doctor_public_cors")
     answered = upload.exchange.answer if upload else None
-    if answered is not None and header(answered, ALLOW_ORIGIN) not in allowed:
-        problems.append(text("doctor_public_cors_upload", allow=header(answered, ALLOW_ORIGIN) or none))
-    if problems:
-        return name, False, text("doctor_public_cors_bad", problems=BETWEEN_SENTENCES.join(problems), origin=origin)
-    return name, True, text("doctor_public_cors_info", origin=origin)
+    if answered is None:
+        why = text("doctor_public_why_cors" if upload else "doctor_public_why_local")  # None: never sent (upload_lines)
+        return [(name, SKIP, text("doctor_public_not_checked", why=why))]
+    lines, options = [], preflight.answer
+    if options is None or not _succeeded(options.status) or not _allows(options, origin):
+        status = options.status if options else text("doctor_public_cors_none")
+        problem = text("doctor_public_cors_options", status=status, allow=_allowed(options))
+        lines.append((name, WARN, text("doctor_public_cors_preflight", problem=problem)))
+    if not _allows(answered, origin):
+        if upload.arrival is not None and ORIGIN not in [str(n).lower() for n in upload.arrival.get("names", ())]:
+            lines.append((name, False, text("doctor_public_cors_origin_removed", origin=origin)))
+        else:
+            problem = text("doctor_public_cors_upload", allow=_allowed(answered))
+            lines.append((name, False, text("doctor_public_cors_bad", problem=problem, origin=origin)))
+    return lines or [(name, True, text("doctor_public_cors_info", status=options.status, origin=origin))]
 
 
-# 5 and 6: the self-check upload -----------------------------------------------------------------------------------
+def _succeeded(status):
+    return HTTPStatus.OK <= status < HTTPStatus.MULTIPLE_CHOICES  # protocol: HTTP's 2xx
 
-def send_self_check(c, health, net, url, origin):
-    """The Upload of one self-check through url; None when AgentCake did not answer on 127.0.0.1 or did not take it
-    there, where it is registered first (the module docstring)."""
-    if not health:
-        return None
-    session_id, body = selfcheck_upload(c, origin)
-    if not register(c, body):
-        return None
+
+def _fields(answer):
+    """An answer's Access-Control-Allow-Origin fields, trimmed of HTTP's own spaces only, as Fetch reads them."""
+    return [value.strip(HTTP_SPACE) for key, value in (answer.headers if answer else ())
+            if key.lower() == ALLOW_ORIGIN.lower()]
+
+
+def _allows(answer, origin):
+    """One Access-Control-Allow-Origin field, the website's origin or "*" (the Fetch standard: several fields or values
+    are none a browser accepts)."""
+    fields = _fields(answer)
+    return len(fields) == 1 and fields[0] in (origin, ANY_ORIGIN)
+
+
+def _allowed(answer):
+    """What an answer's Access-Control-Allow-Origin says, as a line says it: none, its one field as it came (bounded,
+    also in characters: origins a comma joins are one word), or how many origins its fields hold (Codex review, B7
+    round 6, item 5)."""
+    fields = _fields(answer)
+    if not fields:
+        return text("doctor_public_cors_none")
+    if len(fields) > 1:
+        origins = [part for field in fields for part in field.split(",") if part.strip(HTTP_SPACE)]
+        return text("doctor_public_cors_several", count=max(len(origins), len(fields)))
     doctor = load("data/doctor.json")
-    sent = dict(doctor["upload_request"], origin=origin, **{"user-agent": user_agent(),
-                                                            made_up_header().lower(): made_up_value()})
-    answer = exchange(net, url, "POST", sent, body, doctor["public_timeout_s"])
-    arrived = arrivals(session_id)[1:]  # the first is the registration
-    return Upload(url, dict(sent, host=urlsplit(url).netloc), answer, arrived[-1] if arrived else None)
-
-
-def register(c, body):
-    request = urllib.request.Request(base_url(c) + COLLECT_PATH, data=body, method="POST")
-    try:
-        with urllib.request.urlopen(request, timeout=c["http_timeout_s"]) as answer:
-            return answer.status == HTTPStatus.NO_CONTENT
-    except (OSError, ValueError, http.client.HTTPException):  # urllib.error.HTTPError is an OSError
-        return False
-
-
-def arrivals(session_id):
-    """The facts collect kept of each upload request of the session, oldest first (cake.db, read-only)."""
-    database = paths.db_file()
-    if not os.path.exists(database):
-        return []
-    con = sqlite3.connect("file:" + urllib.request.pathname2url(database) + "?mode=ro", uri=True)
-    try:
-        rows = con.execute("SELECT facts FROM requests WHERE session_id=? ORDER BY rowid", (session_id,)).fetchall()
-    finally:
-        con.close()
-    return [json.loads(facts) for (facts,) in rows]
-
-
-def made_up_header():
-    return netfacts.lb_headers()["ja4"]
-
-
-def made_up_value():
-    return load("data/doctor.json")["made_up_ja4"]
-
-
-def upload_lines(c, upload, path):
-    """The self-check's line and the visitor address's line."""
-    name = text("doctor_public_upload")
-    if upload is None:
-        return skipped(UPLOAD_LINES, text("doctor_public_why_local"))
-    values = fix_values(c, upload.url)
-    answer, not_arrived = upload.exchange.answer, skipped(("doctor_public_address",), text("doctor_public_why_upload"))
-    if answer is None:
-        return [(name, False, text("doctor_public_upload_failed", url=upload.url,
-                                   error=said(upload.exchange.error)))] + not_arrived
-    found = doctor_platforms.identify(answer.headers, (upload.arrival or {}).get("names", ()))
-    through = text("doctor_public_through", platforms=doctor_platforms.names(found)) if found else ""
-    if upload.arrival is None and answer.status == HTTPStatus.NO_CONTENT:
-        return [(name, False, text("doctor_public_upload_lost", url=upload.url, status=answer.status, through=through,
-                                   **values))] + not_arrived
-    if upload.arrival is None:  # something in front answered for AgentCake: its path rule, or a platform's own refusal
-        fix = doctor_platforms.status_fix(found, answer.status, **values)
-        return [(name, False, text("doctor_public_upload_status", url=upload.url, status=answer.status,
-                                   through=through, fix=fix))] + not_arrived
-    return [arrival_check(c, upload, found, through, path, values),
-            address_check(c, upload.arrival, found, path, values)]
-
-
-def arrival_check(c, upload, found, through, path, values):
-    changes = header_changes(upload.sent, upload.arrival, urlsplit(upload.url).scheme)
-    problems = [text("doctor_public_upload_changed", changes=BETWEEN_SENTENCES.join(changes), through=through,
-                     fix=doctor_platforms.headers_fix(found, **values))] if changes else []
-    status = upload.exchange.answer.status
-    if sent_again(status):  # AgentCake kept it, but something in front answered for it (a proxy that gave up waiting)
-        problems.append(text("doctor_public_upload_retried", url=upload.url, status=status, through=through))
-    if c.get("trust_lb") and upload.arrival.get("ja4") == made_up_value()[:sizes()["max_chars"]["ja4"]]:
-        fix = text("doctor_public_made_up_fix_path" if path else "doctor_public_made_up_fix", header=made_up_header())
-        problems.append(text("doctor_public_made_up", header=made_up_header(), fix=fix))
-    if problems:
-        return text("doctor_public_upload"), False, BETWEEN_SENTENCES.join(problems)
-    return text("doctor_public_upload"), True, text("doctor_public_upload_info", url=upload.url,
-                                                     origin=upload.sent["origin"], through=through)
-
-
-def sent_again(status):
-    """Whether cake.js sends an upload again after an answer with this status (data/cakejs.json retry_statuses)."""
-    return status in load("data/cakejs.json")["script"]["batch"]["retry_statuses"]
-
-
-def header_changes(sent, arrival, scheme):
-    """How each of COMPARED reached AgentCake: removed, or replaced (with what came instead); [] when as sent."""
-    came = {name.lower(): value for name, value in arrival.get("headers", ())}
-    changes = []
-    for name in COMPARED:
-        value = came.get(name.lower())
-        if value is None:
-            changes.append(text("doctor_public_removed", header=name))
-        elif not same_value(name.lower(), sent[name.lower()], value, scheme):
-            changes.append(text("doctor_public_replaced", header=name, value=value))
-    return changes
-
-
-def same_value(name, sent, came, scheme):
-    """Whether a header came as it was sent: as collect keeps it (cut, data/netfacts.json); Host by name and port."""
-    if name == "host":
-        return host_and_port(sent, scheme) == host_and_port(came, scheme)
-    limit = load("data/netfacts.json")["keep_values"].get(name)
-    return came == (sent[:sizes()["max_chars"][limit]] if limit else sent)
-
-
-def host_and_port(value, scheme):
-    try:
-        parts = urlsplit("//" + value)
-        return (parts.hostname or "").rstrip("."), parts.port or DEFAULT_PORTS[scheme]
-    except ValueError:  # a port that is no number
-        return value, None
-
-
-def address_check(c, arrival, found, path, values):
-    name = text("doctor_public_address")
-    if not c.get("trust_lb"):
-        if path:
-            return name, SKIP, text("doctor_public_address_off_path")
-        return name, WARN, text("doctor_public_address_off", launcher=paths.launcher())
-    if "ip_hash" not in arrival:  # collect hashes an address only when one came (collect_store.py)
-        fix = text("doctor_public_address_none_fix_path" if path else "doctor_public_address_none_fix")
-        return name, WARN, text("doctor_public_address_none", fix=fix)
-    kind = arrival.get("ip_class")
-    if kind == CDN:
-        platform = doctor_platforms.by_range(arrival.get(CDN))
-        fix = doctor_platforms.address_fix([platform] if platform else found, path, **values)
-        return name, False, text("doctor_public_address_cdn", cdn=arrival.get(CDN), fix=fix)
-    label = arrival.get(kind) if kind else None
-    kind_words = text("doctor_public_address_cloud", label=label) if label else text("doctor_public_address_unlisted")
-    return name, True, text("doctor_public_address_info", kind=kind_words)
+    return bounded(fields[0], doctor["shown_words"], doctor["shown_chars"].get(ALLOW_ORIGIN))
 
 
 # 7 ----------------------------------------------------------------------------------------------------------------

@@ -21,6 +21,7 @@ KINDS = ("static", "express", "next-app", "flask", "hono", "fastapi", "django", 
 T7_KINDS = ("static", "express", "next-app", "flask")  # the four folders doctor has to pass on
 NODE_KINDS = ("express", "next-app", "hono")  # the sites that install the Node middleware
 NODE_COPY = "agentcake-edge"  # the folder setup --print --site has a Node site copy edge/node into
+NPM = "npm.cmd" if os.name == "nt" else "npm"  # the npm the copy names here (PowerShell would find npm.ps1 first)
 NODE_PACKAGE = "@agentcake/edge"  # edge/node/package.json's name
 
 

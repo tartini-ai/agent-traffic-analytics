@@ -20,6 +20,7 @@ class Request:
     query: dict                    # urllib.parse.parse_qs of the query string
     headers: object                # the request's headers (http.client.HTTPMessage: get() ignores case)
     body: bytes = b""
+    query_string: str = ""         # the query as the request line sent it, byte for byte: a signature covers it
 
 
 @dataclass

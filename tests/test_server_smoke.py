@@ -14,7 +14,7 @@ import base64, hashlib, hmac, json, os, shutil, sqlite3, subprocess, sys, tempfi
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 import agentcake  # noqa: E402
-from cake_server import POLL_S, free_port, pages_stub  # noqa: E402
+from cake_server import POLL_S, free_port, not_answering, pages_stub, serve_exited, start_serving  # noqa: E402
 
 AGENTCAKE = [sys.executable, "-I", os.path.join(ROOT, "agentcake", "__main__.py")]  # what bin/agentcake runs
 RANGES = os.path.join(ROOT, "agentcake", "data", "lists", "ip_ranges.json")
@@ -52,8 +52,20 @@ class ServerMode(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.home = tempfile.mkdtemp(prefix="agentcake-smoke-")
-        cls.env = dict(os.environ, CAKE_HOME=cls.home, CAKE_WEB_DIR=pages_stub())
+        cls.addClassCleanup(shutil.rmtree, cls.home, True)
+        pages = pages_stub()
+        cls.addClassCleanup(shutil.rmtree, pages, True)
+        cls.env = dict(os.environ, CAKE_HOME=cls.home, CAKE_WEB_DIR=pages)
         cls.env.pop("CAKE_PORT", None)
+        cls.server = None
+        cls.addClassCleanup(cls.stop_server)  # before its folders go, even when it never answers
+        start_serving(cls.start_server)  # on other ports while another socket took one first
+        cls.send_visits()
+
+    @classmethod
+    def start_server(cls):
+        """serve on two ports free_port() finds, with the settings SERVER.md makes, each set with `agentcake config set`
+        (the first time also the refused path_prefix, and the secret), until the public listener answers."""
         local, public = free_port(), free_port()
         cls.P, cls.L = f"http://127.0.0.1:{public}", f"http://127.0.0.1:{local}"
         # lists_auto_update off: a test never goes online (a server without a city database downloads one minutes
@@ -61,35 +73,39 @@ class ServerMode(unittest.TestCase):
         for key, value in (("port", local), ("public_listen", f"127.0.0.1:{public}"), ("path_prefix", PREFIX),
                            ("trust_lb", "true"), ("site_key", SITE_KEY), ("lists_auto_update", "false")):
             cls.cli("config", "set", key, str(value))
-        cls.bad_prefix = cls.cli("config", "set", "path_prefix", "/ca ke")
-        cls.cli("secret", "init")
-        cls.secret_print = cls.cli("secret", "print")
-        cls.secret = cls.secret_print.stdout.strip().encode()
-        cls.server = subprocess.Popen(AGENTCAKE + ["serve"], env=cls.env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        if cls.server is None:  # the first start
+            cls.bad_prefix = cls.cli("config", "set", "path_prefix", "/ca ke")
+            cls.cli("secret", "init")
+            cls.secret_print = cls.cli("secret", "print")
+            cls.secret = cls.secret_print.stdout.strip().encode()
+        cls.server = subprocess.Popen(AGENTCAKE + ["serve"], env=cls.env, stdout=subprocess.PIPE,
+                                      stderr=subprocess.STDOUT, text=True, encoding="utf-8")
         cls.wait_until_public_health_answers()
-        cls.send_visits()
 
     @classmethod
-    def tearDownClass(cls):
+    def stop_server(cls):
+        if cls.server is None:
+            return
         cls.server.terminate()
         cls.server.wait(5)
         cls.server.stdout.close()
-        shutil.rmtree(cls.home, ignore_errors=True)
 
     @classmethod
     def cli(cls, *args):
-        return subprocess.run(AGENTCAKE + list(args), env=cls.env, capture_output=True, text=True)
+        return subprocess.run(AGENTCAKE + list(args), env=cls.env, capture_output=True, text=True, encoding="utf-8")
 
     @classmethod
     def wait_until_public_health_answers(cls):
         deadline = time.monotonic() + START_TIMEOUT_S
         while time.monotonic() < deadline:
             if cls.server.poll() is not None:
-                raise RuntimeError("agentcake serve exited: " + cls.server.stdout.read())
+                output = cls.server.stdout.read()
+                cls.server.stdout.close()
+                raise serve_exited(output)
             if req(cls.P + PREFIX + "/healthz")[0] == 200:
                 return
             time.sleep(POLL_S)
-        raise RuntimeError(f"agentcake serve did not answer within {START_TIMEOUT_S} s")
+        raise not_answering(cls.server)
 
     @classmethod
     def send_visits(cls):
@@ -145,6 +161,10 @@ class ServerMode(unittest.TestCase):
     def test_secret_init_and_print(self):
         self.assertEqual(self.secret_print.returncode, 0)
         self.assertGreaterEqual(len(self.secret), 32)
+
+    @unittest.skipIf(os.name == "nt", "Windows keeps no owner-only mode: os.chmod sets only the read-only flag "
+                                      "(Python's documentation), so 0o600 reads back as 0o666")
+    def test_the_secret_file_is_readable_by_its_owner_only(self):
         self.assertEqual(os.stat(os.path.join(self.home, "srv_secret")).st_mode & 0o777, 0o600)
 
     # ---------------------------------------------------------------- what the public listener serves

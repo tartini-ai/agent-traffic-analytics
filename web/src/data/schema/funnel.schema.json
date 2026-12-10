@@ -5,7 +5,7 @@
   "description": "GET /api/funnel?range=&step=&step=. Each count is for visits that reached this path after the preceding steps in the same visit.",
   "type": "object",
   "additionalProperties": false,
-  "required": ["steps"],
+  "required": ["steps", "unreadable"],
   "properties": {
     "steps": {
       "type": "array",
@@ -20,6 +20,7 @@
           "human": { "$ref": "common.schema.json#/$defs/Count" }
         }
       }
-    }
+    },
+    "unreadable": { "description": "How many of the first step's visits can't be followed to the next steps: a tab of theirs has page records in a codec this Python can't read (zstd an AgentCake before 0.6.5 wrote, before Python 3.14; lzma, on a Python built without it).", "$ref": "common.schema.json#/$defs/Count" }
   }
 }

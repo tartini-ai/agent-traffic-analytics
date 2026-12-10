@@ -18,7 +18,7 @@ EPOCH_VARIABLE = "SOURCE_DATE_EPOCH"  # protocol: the reproducible-builds name
 
 def git(repository, *args):
     """git's output, exactly as it wrote it."""
-    out = subprocess.run(["git", "-C", repository, *args], capture_output=True, text=True)
+    out = subprocess.run(["git", "-C", repository, *args], capture_output=True, text=True, encoding="utf-8")
     if out.returncode != 0:
         raise ReleaseError(f"git {' '.join(args)} failed: {out.stderr.strip()}")
     return out.stdout

@@ -25,11 +25,12 @@ from agentcake.edge_secret import create_secret, srv_secret  # noqa: E402
 from agentcake.edge_signature import HEADER, sign  # noqa: E402
 from agentcake.responses import Request  # noqa: E402
 from agentcake.units import MS_PER_S  # noqa: E402
-from cake_server import CakeServer, http, run_cli  # noqa: E402
+from cake_server import CakeServer, http, run_cli, stored_files  # noqa: E402
 from log_samples import SITE_HOST, USER_AGENTS  # noqa: E402
 from test_log_match import PageView, Visitor, upload_once  # noqa: E402
 
 NOW = 1794500000000
+UA, FETCH_SITE, PURPOSE = "user-agent", "sec-fetch-site", "sec-purpose"  # header names, as send_headers has them
 
 
 def envelope(records=(), run="edgetest", format_name="nginx-agentcake"):
@@ -75,9 +76,10 @@ class View(unittest.TestCase):
 
     def test_a_signed_request_whose_body_is_no_envelope_is_400(self):
         create_secret()
+        deep = 1_000_000  # levels: deeper than json reads in any thread (json raises RecursionError, not ValueError)
         for body in (b"not json", b"[]", json.dumps({"v": 99, "records": []}).encode(),
                      json.dumps({"v": logs.ENVELOPE_VERSION, "records": "x"}).encode(),
-                     envelope([record()] * (edge_api.MAX_RECORDS + 1))):
+                     envelope([record()] * (edge_api.MAX_RECORDS + 1)), b"[" * deep + b"]" * deep):
             answer = self.post(body, sign(srv_secret(), body, int(time.time() * MS_PER_S)))
             self.assertEqual(answer.status, 400, body[:60])
 
@@ -166,6 +168,33 @@ class LogLinesAreJudged(unittest.TestCase):
         body = json.dumps(payload).encode()
         header = sign(srv_secret(), body, int(time.time() * MS_PER_S))
         return edge_api.receive(Request(edge_api.ROUTE, {}, headers_of({HEADER: header}), body))
+
+    def test_read_envelope_keeps_the_headers_an_import_says_it_logs(self):
+        """fields.logged, since 0.6.5: the request headers its format logs, as send_headers names them; None from an
+        earlier import, which sent no list."""
+        def read(**extra):
+            return edge_api.read_envelope(json.dumps({"v": logs.ENVELOPE_VERSION, "run": "r", "format": "caddy-json",
+                                                      "records": [], **extra}).encode())
+
+        sent = {"missing": [], "empty": [], "logged": [UA.title(), PURPOSE, "cookie", 7, FETCH_SITE.title()]}
+        self.assertEqual(read(fields=sent)["fields"]["logged"], [UA, FETCH_SITE, PURPOSE])
+        for extra in ({}, {"fields": {}}, {"fields": {"missing": [], "empty": []}},
+                      {"fields": {"logged": "sec-purpose"}}):
+            self.assertIsNone(read(**extra)["fields"]["logged"], extra)
+
+    def test_read_envelope_believes_a_logged_header_only_where_the_format_and_its_missing_list_agree(self):
+        """An envelope's logged list is what makes an absent header read as not sent: a header its sender also
+        reported missing, or one its named format does not log, is left out of it (and so stays unknown)."""
+        def logged(format_name, **fields):
+            return edge_api.read_envelope(json.dumps({"v": logs.ENVELOPE_VERSION, "run": "r", "format": format_name,
+                                                      "records": [], "fields": fields}).encode())["fields"]["logged"]
+
+        everything = [UA, FETCH_SITE, PURPOSE]
+        self.assertEqual(logged("nginx-agentcake", missing=[PURPOSE], logged=everything), [UA, FETCH_SITE])
+        self.assertEqual(logged("nginx-agentcake", missing=[], logged=everything), [UA, FETCH_SITE])
+        self.assertEqual(logged("nginx-agentcake-2", missing=[], logged=everything), everything)
+        self.assertEqual(logged("nginx-custom", missing=[FETCH_SITE], logged=everything), [UA, PURPOSE])
+        self.assertEqual(logged("combined", missing=[], logged=everything), [UA])
 
     def session_verdict(self):
         con = store.db()
@@ -256,10 +285,8 @@ class BothListeners(unittest.TestCase):
         address = "198.51.100.231"
         body = envelope([record(int(time.time() * MS_PER_S), ip=address)])
         self.assertEqual(self.post(self.server.public, body, self.secret)[0], 200)
-        for folder, _, files in os.walk(self.server.home):
-            for name in files:
-                with open(os.path.join(folder, name), "rb") as f:
-                    self.assertNotIn(address, f.read().decode("latin-1"), name)
+        for name, content in stored_files(self.server.home):
+            self.assertNotIn(address, content.decode("latin-1"), name)
 
 
 if __name__ == "__main__":

@@ -20,7 +20,9 @@ sys.path[:0] = [os.path.dirname(TESTS), TESTS]
 from test_evidence import CHROME, GPTBOT, KEY, LB, OTHER, PV1, PV2, S, SID, T0, EvidenceCase, page_batch  # noqa: E402
 from verdict_cases import NOWHERE, first_address  # noqa: E402
 from agentcake import config, evidence, visit_batches  # noqa: E402
+from agentcake.detect import verdict  # noqa: E402
 
+CURL = "curl/8.10.1"  # what a site's own forwarding code may send in place of the browser's
 INDICATOR = [{"t": T0 + 9 * S + 50, "ty": "markers", "why": "start", "list": "1", "every_ms": 250},
              {"t": T0 + 9 * S + 60, "ty": "marker", "m": "claude-chrome.working", "on": 1},
              {"t": T0 + 9 * S + 90, "ty": "marker", "m": "claude-chrome.working", "on": 0}]
@@ -86,6 +88,26 @@ class RoundThree(EvidenceCase):
         self.post(page_batch(PV2, 2, T0 + 9 * S, prerendering=True, shown=False, ua=GPTBOT), T0 + 9 * S)
         case, _, _ = self.evidence()
         self.assertEqual(case["user_agents"]["page"], [CHROME])
+
+    def test_a_tool_only_the_uploads_name_names_no_one_when_a_left_out_page_withholds_the_batch_user_agent(self):
+        """Codex review, round 5, item 5: the shown page's batches say Chrome and it left no environment record of
+        its User-Agent; its uploads came through code that sends curl's; a prerender never shown shares the session, so
+        the session's batch User-Agent is not read as a name (it may be the left-out page's). It still says the page
+        reported a User-Agent other than the uploads', so curl names no one there, as without the prerender: never an
+        Agent from it."""
+        no_user_agent = {"platform": "MacIntel", "anyPointer": ["fine"], "maxTouchPoints": 0}
+        for i, prerender in enumerate((False, True)):
+            sid = f"{i}c" * 16
+            self.post(page_batch(PV1, 1, T0, sid=sid, env=no_user_agent), T0, **{"User-Agent": CURL})
+            if prerender:
+                self.post(page_batch(PV2, 2, T0 + 9 * S, sid=sid, prerendering=True, shown=False, env=no_user_agent),
+                          T0 + 9 * S, **{"User-Agent": CURL})
+            case, _, _ = self.evidence(sid)
+            decided = verdict.decide(case)
+            with self.subTest(prerender=prerender):
+                self.assertNotEqual(decided["class"], "agent", decided["reasons"])
+                self.assertNotIn("name.ua-generic", [reason["id"] for reason in decided["reasons"]])
+                self.assertEqual(CHROME in case["user_agents"]["page"], not prerender)  # withheld: no name
 
     def test_a_tokens_fields_of_another_shape_or_cut_short_stop_nothing(self):
         for n, fields in enumerate(({"sp": ["prefetch"]}, {"ua": {"a": 1}}, {"extra": "x" * 20000}), start=1):

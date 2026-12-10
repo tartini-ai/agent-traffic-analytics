@@ -11,8 +11,13 @@ import unittest
 TESTS = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [os.path.dirname(TESTS), TESTS]
 
+import cake_home  # noqa: E402
 from agentcake.detect import features, model, segment, timeline  # noqa: E402
 from test_model import ev  # noqa: E402
+
+
+def setUpModule():
+    cake_home.scratch(unittest.addModuleCleanup)  # the lists in use are read from the data folder
 
 
 class FifthRound(unittest.TestCase):

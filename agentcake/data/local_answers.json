@@ -1,0 +1,5 @@
+{
+  "about": "How much of an answer of the local page a command reads (agentcake/local_answers.py): its health, the stop route's answer, delete's, an error's. Not settings. Whatever listens on the port gives the answer, and could send a body without end: past answer_max_bytes the answer is a bad one, as one that is no JSON is, and the command says so instead of reading on. AgentCake's largest answer is delete's, a line for each id a command line can hold (Linux's 2 MiB of arguments, a few hundred bytes each). An error answer's words (said) are printed as one line of printable text, cut at said_max_chars characters: AgentCake's longest, Windows' 96 characters for a file in use, fit with a path of 300.",
+  "answer_max_bytes": 16777216,
+  "said_max_chars": 400
+}

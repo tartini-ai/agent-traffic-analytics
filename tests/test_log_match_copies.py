@@ -10,11 +10,11 @@ the 200 characters the fact keeps is matched whole, so its line finds its own pa
 """
 import os
 import sys
-import tempfile
 import unittest
 
 TESTS = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [os.path.dirname(TESTS), TESTS]
+import cake_home  # noqa: E402
 from agentcake import collect_store, config, log_formats, log_match, netfacts, store, upload  # noqa: E402
 from agentcake.datafiles import sizes  # noqa: E402
 
@@ -28,7 +28,7 @@ LB = netfacts.lb_headers()
 
 class Copies(unittest.TestCase):
     def setUp(self):
-        os.environ["CAKE_HOME"] = tempfile.mkdtemp(prefix="cake-test-")
+        cake_home.scratch(self.addCleanup)
         os.environ.pop("CAKE_PORT", None)
         config.save_user(site_key=KEY, disk_min_free_mb=0)
         self.c = config.load_cfg()

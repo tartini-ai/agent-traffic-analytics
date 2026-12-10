@@ -1,18 +1,19 @@
-// Dashboard (DESIGN.md §1.1), in three parts with one heading level. Key metrics: the Agent block first, then the counts
-// by importance, each card named by what it counts: sessions, visitors, page views, active time spent and pages per
-// session, in total and by verdict. Deep dive, its cards straight under its heading and named by their content as
-// PostHog's and Clarity's dashboards: Top agents, Trends, Paths, Path funnel, Sources, Devices and Geography, each
-// as wide as the cards above. Reference last (the session list is Session replay's). What a number or a chart means is
-// behind its information icon (Clarity's own words where Clarity defines it). The disk shows only as a warning, from the
-// budget's warning share on or while new replays stop. One AgentCake is one project, its website: no source filter.
+// Dashboard (DESIGN.md §1.1), in three parts with one heading level. Key metrics: the Agent block first, then the
+// counts by importance, each card named by what it counts: sessions, visitors, page views, active time spent and pages
+// per session, in total and by verdict. Deep dive, its cards straight under its heading and named by their content as
+// PostHog's and Clarity's dashboards: Top agents, Trends, Paths, Path funnel, Sources, Devices and Geography, each as
+// wide as the cards above. Reference last (the session list is Session replay's). What a number or a chart means is
+// behind its information icon (Clarity's own words where Clarity defines it). The disk shows only as a warning, from
+// the budget's warning share on or while new replays stop. One AgentCake is one project, its website: no source filter.
 // Until the first session it shows how to connect the website, the home page's onboarding (as PostHog 1.0's dashboard
-// showed its setup over the page until the first event); while the only sessions are an earlier AgentCake's demo shop's,
-// it says the website isn't connected and links to the four steps. On a server whose latest sessions came from a CDN's
-// IP addresses (address_check), a warning says the address read is the CDN's. After an upgrade from a version before
-// 0.6.2, a note above them says how far the tabs that version recorded are joined into sessions (visit_upgrade). Data:
-// /api/setup (is anything recorded, by the website, and was there ever an Agent session), then /api/overview and
-// /api/web (visitors, active time spent, the Paths, Sources, Devices and Geography tables) filtered by date range
-// (kept in the URL, like PostHog 1.0's filters).
+// showed its setup over the page until the first event); while the only sessions are an earlier AgentCake's demo
+// shop's, it says the website isn't connected and links to the four steps. On a server whose latest sessions came from
+// a CDN's IP addresses (address_check), a warning says the address read is the CDN's. After an upgrade from a version
+// before 0.6.2, a note above them says how far the tabs that version recorded are joined into sessions (visit_upgrade).
+// Data: /api/setup (is anything recorded, by the website, and was there ever an Agent session), then /api/overview and
+// /api/web (visitors, active time spent, the Paths, Sources, Devices and Geography tables) filtered by date range (kept
+// in the URL, like PostHog 1.0's filters); Top agents asks /api/web again for one likely intent's agents when the card
+// picks one (TopAgents).
 import { useState } from "react"
 import { Activity, FileText, Files, Network, Plug, Timer, UsersRound } from "lucide-react"
 import { Link, useSearchParams } from "react-router"
@@ -21,8 +22,9 @@ import { Button } from "@/components/ui/button"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { BudgetWarning, DiskStoppedWarning, DocumentLink, InfoTip, PageHeader, StatCard } from "@/components/cake/bits"
 import { Spotlight, SpotlightEmpty } from "@/components/cake/spotlight"
-import { TopAgentsChart } from "@/components/cake/top-agents"
-import { METRICS, activeMinutes } from "@/components/cake/metric-picker"
+import type { IntentChoice } from "@/components/cake/intent"
+import { AgentBars, TopAgentsChart } from "@/components/cake/top-agents"
+import { METRICS, activeMinutes, type Metric } from "@/components/cake/metric-picker"
 import { TrendsChart } from "@/components/cake/trends-chart"
 import { PathsTable, TABLE_ICONS, WebStatsTable } from "@/components/cake/web-stats"
 import { VisitUpgradeNote } from "@/components/cake/visit-upgrade"
@@ -30,8 +32,8 @@ import { VERDICTS } from "@/components/cake/verdict"
 import { BotHelp, Taxonomy } from "@/components/cake/coverage"
 import { Loaded } from "@/components/cake/page-state"
 import { api, useApi } from "@/data/api"
-import type { ActiveTime, DateRange, Overview, Verdict, WebAnalytics } from "@/data/types"
-import { RANGE_KEYS, readRange } from "@/lib/filters"
+import type { ActiveTime, AgentNumbers, DateRange, IntentKey, Overview, Verdict, WebAnalytics } from "@/data/types"
+import { ALL, RANGE_KEYS, readRange } from "@/lib/filters"
 import { NO_VALUE, integer, mbToBytes, minutes, percent } from "@/lib/format"
 import { PRODUCT_NAME } from "@/lib/product"
 import { TAXONOMY } from "@/lib/taxonomy"
@@ -85,6 +87,27 @@ function Dashboard({ agentEver, demoOnly }: { agentEver: boolean; demoOnly: bool
   )
 }
 
+/** Top agents with the likely intent its card picks (DESIGN.md §6.1), the card's own as its metric is: All intents draws
+ *  the dashboard's answer; one intent asks /api/web for that intent's agents in the same range (IntentAgents). The card
+ *  stays, so the metric picked does too, and the menu keeps the focus. */
+export function TopAgents({ agents, range }: { agents: AgentNumbers[]; range: DateRange }) {
+  const [intent, setIntent] = useState<IntentChoice>(ALL)
+  return (
+    <TopAgentsChart intent={intent} onIntent={setIntent}>
+      {(metric) => (intent === ALL ? <AgentBars agents={agents} metric={metric} intent={intent} />
+        : <IntentAgents key={JSON.stringify([range, intent])} range={range} intent={intent} metric={metric} />)}
+    </TopAgentsChart>
+  )
+}
+
+/** One likely intent's agents in a range. The pick keys this component, so each pick starts with the loading state and
+ *  an answer for an earlier one is dropped, as the Path funnel's report does; when they can't load, the card says why
+ *  with Try again (Loaded inCard). */
+function IntentAgents({ range, intent, metric }: { range: DateRange; intent: IntentKey; metric: Metric }) {
+  const picked = useApi((signal) => api.web({ range, intent }, signal), [])
+  return <Loaded state={picked} what={WORDS.agentsChart} inCard>{(web) => <AgentBars agents={web.agents} metric={metric} intent={intent} />}</Loaded>
+}
+
 /** Only the demo shop's sessions so far: the website isn't connected, and the four steps are a click away. */
 function NotConnected() {
   return (
@@ -117,7 +140,7 @@ function DashboardBody({ o, web, range, agentEver, demoOnly }: {
       <Totals o={o} web={web} demoOnly={demoOnly} />
       <div className="mt-8 flex flex-col gap-5">
         <PageHeader as="h2" title={WORDS.deepDive} />
-        <TopAgentsChart agents={web.agents} />
+        <TopAgents agents={web.agents} range={range} />
         <TrendsChart trends={web.trends} timeZone={web.time_zone} />
         <PathsTable paths={web.paths} shown={web.shown} range={range} />
         <DashboardFunnel range={range} />
@@ -148,6 +171,10 @@ function Totals({ o, web, demoOnly }: { o: Overview; web: WebAnalytics; demoOnly
   const visitors = (n: number | null) => ({ value: n === null ? NO_VALUE : integer(n), sub: n === null ? WORDS.noVisitorIds : undefined })
   const time = (t: ActiveTime) => (t ? { value: METRICS.active_time.shown(activeMinutes(t.active_ms)), sub: WORDS.outOfTotalTime(minutes(t.total_ms)) }
     : { value: NO_VALUE, sub: WORDS.noSessionsInRange })
+  const pagesPer = (n: number | null) => ({ value: perSession(n), sub: n === null ? WORDS.noSessionsInRange : undefined })
+  /** A metric's card for each verdict, its value and the line under it from cell. */
+  const byVerdict = (unit: string, cell: (v: Verdict) => { value: string; sub?: string }) =>
+    kinds.map((v) => <StatCard key={`${v}-${unit}`} label={countOf(v, unit)} {...cell(v)} mark={<VerdictIcon verdict={v} />} muted={v === "bot"} />)
   return (
     <section aria-label={WORDS.totals} className="grid auto-rows-fr grid-cols-2 gap-4 lg:grid-cols-4">
       <StatCard label={all(WORDS.sessions)} value={integer(counts.all)} sub={demoOnly ? WORDS.allFromDemoShop : undefined} mark={<Activity className="size-4" aria-hidden />}
@@ -157,17 +184,16 @@ function Totals({ o, web, demoOnly }: { o: Overview; web: WebAnalytics; demoOnly
       <StatCard label={countOf("bot", WORDS.sessions)} value={integer(counts.bot)} mark={<VerdictIcon verdict="bot" />} muted help={<BotHelp bot={coverage.bot} />} />
       <StatCard label={all(WORDS.visitors)} {...visitors(web.visitors.all)} mark={<UsersRound className="size-4" aria-hidden />}
         help={<InfoTip label={all(WORDS.visitors)} lines={[WORDS.about.visitors, WORDS.visitorsAre]} />} />
-      {kinds.map((v) => <StatCard key={`${v}-visitors`} label={countOf(v, WORDS.visitors)} {...visitors(web.visitors[v])} mark={<VerdictIcon verdict={v} />} muted={v === "bot"} />)}
+      {byVerdict(WORDS.visitors, (v) => visitors(web.visitors[v]))}
       <StatCard label={all(WORDS.pageViews)} value={integer(views.all)} mark={<FileText className="size-4" aria-hidden />}
         help={<InfoTip label={all(WORDS.pageViews)} lines={WORDS.about.pageViews} />} />
-      {kinds.map((v) => <StatCard key={`${v}-views`} label={countOf(v, WORDS.pageViews)} value={integer(views[v])} mark={<VerdictIcon verdict={v} />} muted={v === "bot"} />)}
+      {byVerdict(WORDS.pageViews, (v) => ({ value: integer(views[v]) }))}
       <StatCard label={all(WORDS.activeTime)} {...time(web.active_time.all)} mark={<Timer className="size-4" aria-hidden />}
         help={<InfoTip label={all(WORDS.activeTime)} lines={CLARITY.activeTime} />} />
-      {kinds.map((v) => <StatCard key={`${v}-time`} label={countOf(v, WORDS.activeTime)} {...time(web.active_time[v])} mark={<VerdictIcon verdict={v} />} muted={v === "bot"} />)}
-      <StatCard label={all(WORDS.pagesPerSession)} value={perSession(pages.all)} sub={pages.all === null ? WORDS.noSessionsInRange : undefined} mark={<Files className="size-4" aria-hidden />}
+      {byVerdict(WORDS.activeTime, (v) => time(web.active_time[v]))}
+      <StatCard label={all(WORDS.pagesPerSession)} {...pagesPer(pages.all)} mark={<Files className="size-4" aria-hidden />}
         help={<InfoTip label={all(WORDS.pagesPerSession)} lines={WORDS.about.pagesPerSession} />} />
-      {kinds.map((v) => <StatCard key={`${v}-pages`} label={countOf(v, WORDS.pagesPerSession)} value={perSession(pages[v])} sub={pages[v] === null ? WORDS.noSessionsInRange : undefined}
-        mark={<VerdictIcon verdict={v} />} muted={v === "bot"} />)}
+      {byVerdict(WORDS.pagesPerSession, (v) => pagesPer(pages[v]))}
     </section>
   )
 }

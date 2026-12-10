@@ -11,11 +11,16 @@ import unittest
 TESTS = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [os.path.dirname(TESTS), TESTS]
 
+import cake_home  # noqa: E402
 from agentcake import datafiles  # noqa: E402
 from agentcake.evaluation import datasets, sessions, sources  # noqa: E402
 
 SETTINGS = datafiles.load("data/eval.json")
 FIXTURE = os.path.join(TESTS, "fixtures", "motion_attestation", "humans.json")
+
+
+def setUpModule():
+    cake_home.scratch(unittest.addModuleCleanup)  # the lists in use are read from the data folder
 
 
 class MotionAttestationTest(unittest.TestCase):
