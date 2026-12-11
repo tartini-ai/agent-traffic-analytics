@@ -117,7 +117,7 @@ On the server, check the archive, unpack it, and add your subdomain to the Caddy
 sha256sum -c SHA256SUMS --ignore-missing
 tar -xzf agentcake-<version>.tar.gz
 cd agentcake-<version>
-sed -i 's/cake\.example\.com/cake.<your-domain>/' deploy/Caddyfile
+sed -i 's/^cake\.example\.com {/cake.<your-domain> {/' deploy/Caddyfile
 ```
 
 Make sure that the check prints `OK`. The release folder contains `docker-compose.yml`, `Dockerfile`, `deploy/Caddyfile`,
@@ -203,6 +203,7 @@ Run doctor on the server to test the full setup. Doctor shows one line for each 
 - Doctor sends a test upload in the same way as your site's pages, and the headers arrive unchanged.
 - AgentCake receives each visitor's real IP address.
 - The subdomain doesn't open the dashboard.
+- AgentCake's memory is well under its limit, and AgentCake hasn't restarted itself lately. See [Memory](#memory).
 
 Each line shows PASS, WARN, FAIL, or SKIP. A FAIL line also explains how to fix the problem.
 
@@ -335,8 +336,8 @@ Then follow steps 6 to 8.
 - Logs: Run `journalctl -u cake` for AgentCake and `journalctl -u caddy` for Caddy. AgentCake logs its listening
   addresses at startup and doesn't log requests.
 - Memory: `deploy/cake.service` caps AgentCake and the process it starts for the monthly update together at 600 MB
-  (`MemoryMax`), for a server with 1 GB. If the update's process reaches the limit, that process stops and AgentCake
-  keeps running. Change it without editing the file: `sudo systemctl set-property cake MemoryMax=800M`.
+  (`MemoryMax`), for a server with 1 GB. For what AgentCake does near the limit and how to change it, see
+  [Memory](#memory).
 
 To install the wheel in a virtual environment instead of unpacking it, run `sudo python3 -m venv /opt/cake/venv`. On
 Debian, run `sudo apt install python3-venv` first. Then run
@@ -390,7 +391,7 @@ Replace `203-0-113-10` with your server's IP address in the steps below. In step
 last command:
 
 ```sh
-sed -i 's/cake\.example\.com/cake.203-0-113-10.sslip.io/' deploy/Caddyfile
+sed -i 's/^cake\.example\.com {/cake.203-0-113-10.sslip.io {/' deploy/Caddyfile
 ```
 
 In step 5, set `site_domain` to your site's address, and set `public_url` to the sslip.io name:
@@ -1160,6 +1161,7 @@ computer. It is the only place AgentCake writes: the service may write nowhere e
 | `lists/` | This folder holds the name and address lists that AgentCake downloads once a month or when you run `agentcake lists update`. AgentCake uses the newest lists here that it can read and that one update wrote whole, built the way this version builds them, if they were built on the day the release's lists were built or later. Otherwise it uses the release's lists. So after an upgrade, lists that the version before built differently aren't used. |
 | `geo/` | On a server, this folder contains the city database (DB-IP's IP to City Lite) and its notice. The monthly update and `agentcake lists update` download these files. |
 | `updates.json`, `updates.lock` | When the lists and the city database were last updated, and whether the update succeeded. The lock file keeps two updates from running at the same time. |
+| `restarts.json` | On a server, the last 20 times AgentCake restarted itself, and why. See [Memory](#memory). |
 
 ## Disk budget
 
@@ -1192,6 +1194,49 @@ Docker images, and the city database. Back up to a snapshot or another disk, not
   recorded, `/api/health`, the settings page and the dashboard say why (`"replays_stopped"` is `"disk"`), and
   `agentcake doctor` fails its disk line, with the floor and the free space. The floor counts everything on the disk,
   not only AgentCake, so with the sizes above it comes about 3 GB (Debian's share) before the budget is full.
+
+## Memory
+
+On a server, AgentCake runs as one process under a memory limit: 600 MB in `deploy/cake.service` (`MemoryMax`) and in
+`docker-compose.yml` (`mem_limit`), for a server with 1 GB. The limit also covers the process that AgentCake starts for
+the monthly update.
+
+At the limit, Linux first takes back the pages of the files that AgentCake reads, such as its own code and the
+database, and moves other memory to swap if the server has any. It reads them back when they're needed, over and
+over. Only when it can take back nothing more does it end
+the largest process: the update's, which AgentCake records as a failed update, or AgentCake, which systemd or Docker
+then starts again. Until then, AgentCake still runs, but it can wait so long for the disk that it answers nothing.
+Neither systemd nor Docker restarts a process that runs. So AgentCake watches itself:
+
+- Every 10 seconds, it sends each of its listeners a request that needs no database. When a listener hasn't answered
+  three times in a row, for about a minute, AgentCake stops with exit status 75.
+- When its own memory, swap included, reaches 80% of the limit, it stops the same way. The update's process isn't
+  counted, so the limit can still be reached while an update runs. Then the rule above applies.
+- Before it stops, it writes the reason in its log and in `restarts.json` in the data folder.
+- systemd (`Restart=on-failure`) and Docker Compose (`restart: unless-stopped`) then start it again within seconds.
+  Started any other way, AgentCake stays stopped.
+- Meanwhile, a page that loaded AgentCake's script keeps a limited amount of what it couldn't send. It sends that once
+  AgentCake runs again, if the visitor still has a page of your website open in the same tab.
+
+With `deploy/cake.service`, systemd watches too (`Type=notify`, `WatchdogSec=120`). AgentCake tells systemd when it's
+ready, and then every 10 seconds while its listeners answer. If it stops telling systemd for 2 minutes, systemd ends it
+and starts it again. Each of its threads' stacks then goes to the journal. Releases before 0.6.6 don't tell systemd,
+so they need the unit file of their own release. Docker has no such watchdog: if AgentCake hangs so that its own watch
+stops too, Docker doesn't start it again.
+
+On Linux, AgentCake also turns off transparent huge pages for its own process, and glibc's malloc keeps at most 2
+arenas for it, as `MALLOC_ARENA_MAX=2` does. Huge pages back memory in 2 MB blocks, even where the process uses little
+of a block. Each arena keeps the memory freed in it for later.
+
+`agentcake doctor` shows how much memory AgentCake uses and the limit. It warns when AgentCake uses 60% of the limit,
+or restarted itself in the last 7 days. To see the restarts that AgentCake made itself, run
+`journalctl -u cake | grep "started again"`, or `docker compose logs agentcake | grep "started again"`. When systemd's
+watchdog ends AgentCake, the journal says `Watchdog timeout` instead.
+
+On a server with more memory, raise the limit:
+
+- With systemd, run `sudo systemctl set-property cake MemoryMax=800M`. You don't need to edit the file.
+- With Docker Compose, change `mem_limit` in `docker-compose.yml`, and then run `docker compose up -d`.
 
 ## Backups
 

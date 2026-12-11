@@ -8,9 +8,10 @@ the helpers here.
 
 deploy/Caddyfile ships the dashboard's block turned off, each of its lines starting with "#dashboard ": a block for the
 example name would have Caddy ask Let's Encrypt for its certificate, and fail, again and again. One sed command of
-SERVER.md (and of INSTALL.md, through ssh) names it and turns it on, whatever name step 3's sed left there: step 3
-replaces cake.example.com, which agentcake.example.com contains. The block passes the visitor's address in the header
-the listener counts wrong passwords by: without it every guess would share one count, and one guesser would make every
+SERVER.md (and of INSTALL.md, through ssh) names it and turns it on, whatever name it has. Step 3's sed replaces only the
+line that opens the site's block, `cake.example.com {`: agentcake.example.com contains cake.example.com, and before
+0.6.6 step 3 rewrote the dashboard's commented name too. The block passes the visitor's address in the header the
+listener counts wrong passwords by: without it every guess would share one count, and one guesser would make every
 owner wait.
 """
 import json
@@ -121,9 +122,9 @@ def sed_range(text, expression):
     return "\n".join(lines)
 
 
-def newest_release(changelog):
-    """The text of CHANGELOG.md's first `## x.y.z` entry, released or not."""
-    return re.search(r"^## \d+\.\d+\.\d+\b[^\n]*\n(.*?)(?=^## |\Z)", changelog, re.M | re.S).group(1)
+def release_entry(changelog, version):
+    """The text of CHANGELOG.md's entry for version, released or not, wherever newer entries put it."""
+    return re.search(rf"^## {re.escape(version)}(?: \(unreleased\))?\n(.*?)(?=^## |\Z)", changelog, re.M | re.S).group(1)
 
 
 def sites(text):
@@ -168,9 +169,9 @@ class Caddyfile(unittest.TestCase):
         cls.step3 = step3
         cls.settings = config_sets(part(cls.server, OPTION_A))
 
-    def turned_on(self, step3_name):
-        """deploy/Caddyfile after step 3's sed with step3_name, and then SERVER.md's command for the dashboard."""
-        named = sed(self.caddyfile, [self.step3.replace(f"cake.{DOMAIN}", step3_name)])
+    def turned_on(self, step3_name, step3=None):
+        """deploy/Caddyfile after step 3's sed (SERVER.md's, or step3) with step3_name, then the dashboard's command."""
+        named = sed(self.caddyfile, [(step3 or self.step3).replace(f"cake.{DOMAIN}", step3_name)])
         expressions, target = sed_expressions(self.turn_on.replace(DOMAIN, OWN_DOMAIN))
         self.assertEqual(target, "deploy/Caddyfile")
         return named, sed(named, expressions)
@@ -179,6 +180,12 @@ class Caddyfile(unittest.TestCase):
         marked = [line for line in self.caddyfile.splitlines() if line.startswith(MARK)]
         self.assertTrue(marked)
         self.assertEqual(set(sites(self.caddyfile)), {"cake.example.com"}, "only the subdomain for visits is served")
+
+    def test_step3_names_the_subdomains_block_and_nothing_else(self):
+        """Not the comments above it, and not the dashboard's commented block, whose name contains the subdomain's."""
+        named = sed(self.caddyfile, [self.step3.replace(f"cake.{DOMAIN}", f"cake.{OWN_DOMAIN}")])
+        changed = [(old, new) for old, new in zip(self.caddyfile.split("\n"), named.split("\n")) if old != new]
+        self.assertEqual(changed, [("cake.example.com {", f"cake.{OWN_DOMAIN} {{")])
 
     def test_servers_command_names_the_dashboard_and_turns_its_block_on(self):
         for step3_name in ("cake.example.com", f"cake.{OWN_DOMAIN}", f"visits.{OWN_DOMAIN}",
@@ -189,6 +196,10 @@ class Caddyfile(unittest.TestCase):
                 self.assertEqual(set(found), {step3_name, f"agentcake.{OWN_DOMAIN}"})
                 self.assertEqual(found[step3_name], sites(before)[step3_name], "the subdomain's block is unchanged")
                 self.assertFalse([line for line in after.splitlines() if line.startswith(MARK)])
+        # step 3 before 0.6.6 renamed the dashboard's commented block too (agentvisits.…), as on servers set up then
+        before, after = self.turned_on(f"visits.{OWN_DOMAIN}", f"s/cake\\.example\\.com/cake.{DOMAIN}/")
+        self.assertIn(f"{MARK}agentvisits.{OWN_DOMAIN} {{", before.split("\n"))
+        self.assertEqual(set(sites(after)), {f"visits.{OWN_DOMAIN}", f"agentcake.{OWN_DOMAIN}"})
 
     def test_the_block_sends_its_name_to_the_dashboard_listener_with_the_visitors_address(self):
         _, after = self.turned_on(f"cake.{OWN_DOMAIN}")

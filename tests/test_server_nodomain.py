@@ -33,7 +33,7 @@ HEADING = "Sites without their own domain"
 FREE_NAME = re.compile(r"\b((?:[a-z0-9-]+\.)+?)(\d{1,3}(?:-\d{1,3}){3})\.sslip\.io\b")
 # RFC 5737: the IPv4 ranges for examples in documents, so the example is nobody's server.
 EXAMPLE_RANGES = [ipaddress.ip_network(r) for r in ("192.0.2.0/24", "198.51.100.0/24", "203.0.113.0/24")]
-CADDYFILE_SED = re.compile(r"sed -i 's/([^/]+)/([^/]+)/' deploy/Caddyfile")
+CADDYFILE_SED = re.compile(r"sed -i 's/\^([^/ ]+) \{/([^/ ]+) \{/' deploy/Caddyfile")  # s/^<site> {/<name> {/
 OWN_DOMAIN = re.compile(r"\bdomain (?:that )?you (?:control|own)\b")
 INSTALL_MD = os.path.join(ROOT, "INSTALL.md")
 ANCHOR = "SERVER.md#sites-without-their-own-domain"

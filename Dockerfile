@@ -45,7 +45,8 @@ STOPSIGNAL SIGINT
 # `agentcake status` asks the local page's /api/health on the configured port: exit 0 when it answers, 1 when not. It
 # waits health_timeout_s for the answer, so a server that does not answer fails the check within seconds. The timeout
 # here is Docker's default, 30 s: on a server with one slow or shared CPU, starting the check's Python alone can take
-# seconds, and 5 s showed a working server as unhealthy.
+# seconds, and 5 s showed a working server as unhealthy. Docker only marks the container unhealthy then; a serve that
+# stops answering ends itself, so that the restart policy starts it again (agentcake/liveness.py, docker-compose.yml).
 HEALTHCHECK --interval=30s --timeout=30s --start-period=10s --retries=3 \
     CMD ["python3", "-I", "-m", "agentcake", "status"]
 # -I: nothing is imported from the working folder or PYTHON* variables, as in deploy/cake.service.

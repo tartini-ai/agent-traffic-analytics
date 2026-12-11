@@ -128,7 +128,7 @@
 
   "setup_terminal": ["cd <your-site-folder>", "{launcher} setup --print --site", "{launcher} doctor"],
   "setup_server": {
-    "install": ["sed -i 's/cake\\.example\\.com/cake.<your-domain>/' deploy/Caddyfile", "docker compose build",
+    "install": ["sed -i 's/^cake\\.example\\.com {{/cake.<your-domain> {{/' deploy/Caddyfile", "docker compose build",
                 "docker compose up -d"],
     "dns": ["Type: A", "Name: cake", "Value: <your server's public IPv4 address>"],
     "settings": ["alias {command}='docker compose exec agentcake python3 -I -m {command}'",

@@ -24,7 +24,8 @@ from urllib.parse import urlsplit
 
 TESTS = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [os.path.dirname(TESTS), TESTS]
-from agentcake import config, geoip, netfacts, paths, routes, updates, wording  # noqa: E402  (needs the path above)
+from agentcake import config, geoip, liveness, netfacts, paths, routes  # noqa: E402  (needs the path above)
+from agentcake import updates, wording  # noqa: E402
 from agentcake.detect import lists  # noqa: E402
 from cake_server import PREFIX, ROOT, SERVER_MD, documented_public_routes, free_port, read, run_cli  # noqa: E402
 from deploy_files import (CADDYFILE, COMPOSE_FILE, DOCKERIGNORE, caddyfile, compose_file,  # noqa: E402
@@ -178,13 +179,14 @@ class DocumentsMatchCode(unittest.TestCase):
     def test_data_files_in_server_md_are_the_ones_written(self):
         """Everything the data folder can hold is listed, and nothing else: the paths.*_file functions, the replay and
         backup folders of data/storage.json, the folders an update writes (the lists, and on a server the city
-        database), and the record and lock of the updates (updates.py)."""
+        database), the record and lock of the updates (updates.py), and the restarts serve's watch made
+        (liveness.py)."""
         written = {os.path.basename(f()) for name, f in vars(paths).items()
                    if callable(f) and name.endswith(("_file", "_dir"))}
         storage = json.loads(read(STORAGE_FILE))
         written |= {storage["replay_dir"], storage["backup_dir"], os.path.basename(lists.user_root()),
                     os.path.basename(geoip.user_folder()), updates.settings()["state_file"],
-                    updates.settings()["lock_file"]}
+                    updates.settings()["lock_file"], liveness.settings()["restarts_file"]}
         listed = {name.rstrip("/") for name in first_column_names(section(self.server_md, "The data folder"))}
         self.assertEqual(listed, written)
 
@@ -357,7 +359,7 @@ class SubdomainRouteMatchesServerMd(unittest.TestCase):
         public_urls = [c[3] for c in agentcake_commands(steps) if c[:3] == ["config", "set", "public_url"]]
         self.assertTrue(public_urls)
         self.assertEqual({urlsplit(url).hostname for url in public_urls}, {self.caddy["site"]})
-        self.assertIn(f"s/{re.escape(self.caddy['site'])}/", self.server_md)  # step 3's sed writes yours there
+        self.assertIn(f"s/^{re.escape(self.caddy['site'])} {{/", self.server_md)  # step 3's sed writes yours there
 
     def test_the_home_pages_server_commands_are_server_mds_word_for_word(self):
         """The local page's "On a server" tab shows the commands of steps 3 to 5 (api.en.json setup_server)."""

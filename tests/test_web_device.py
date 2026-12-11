@@ -5,7 +5,8 @@ data/devices.json (transcribed from posthog-js's user-agent-utils.ts).
 
 The User-Agents below are common ones; what each should give follows the order of PostHog's checks: Edge before
 Chrome, Chrome on iOS before Safari, an iPad a tablet, a phone mobile, an Android browser whose User-Agent names no
-device (its "desktop site" mode) a tablet or a phone by its screen's short side, an unknown device a desktop.
+device (its "desktop site" mode) a tablet or a phone by its screen's short side, an unknown device a desktop. Only a
+short User-Agent and vendor are kept once worked out.
 """
 import unittest
 
@@ -64,6 +65,27 @@ class Describe(unittest.TestCase):
         in_app = ("Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) "
                   "Mobile/15E148")
         self.assertEqual(web_device.describe(in_app, {"vendor": "Apple Computer, Inc."}).browser, "Mobile Safari")
+
+    def test_only_short_user_agents_are_kept(self):
+        # a page's environment record may hold a vendor as long as an upload: such a pair is worked out each time, so
+        # that the names kept stay small (data/devices.json, kept_chars); the User-Agent itself is cut (the next test)
+        most = web_device.load(web_device.RULES)["kept_chars"]
+        web_device._kept.cache_clear()
+        self.addCleanup(web_device._kept.cache_clear)
+        short = next(iter(CASES))
+        self.assertEqual(web_device.describe(short, {"vendor": "v" * most}), CASES[short])
+        self.assertEqual(web_device._kept.cache_info().currsize, 0)
+        self.assertEqual(web_device.describe(short), CASES[short])
+        self.assertEqual(web_device._kept.cache_info().currsize, 1)
+
+    def test_a_user_agent_is_read_as_far_as_an_upload_keeps_one(self):
+        # some rules take time that grows with the square of the length (Android.*Safari): nothing past the cap is read
+        most = web_device.load(web_device.SIZES)["max_chars"]["user_agent"]
+        desktop = "Mozilla/5.0 (X11; Linux x86_64)"
+        beyond = desktop + " " * most + "iPhone Android Safari"
+        self.assertEqual(web_device.describe(beyond), web_device.describe(desktop))
+        self.assertEqual(web_device.device_type(beyond), "Desktop")
+        self.assertEqual(web_device.device_type(desktop + " iPhone"), "Mobile")  # the same words inside the cap count
 
 
 if __name__ == "__main__":

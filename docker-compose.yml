@@ -24,6 +24,9 @@ services:
   agentcake:
     build: .
     network_mode: host
+    # Docker starts AgentCake again when it ends. A serve that stops answering for about a minute, or whose memory
+    # reaches 80% of mem_limit, ends itself for that (agentcake/liveness.py): at its memory limit a process can stop
+    # answering long before it is killed, and Docker's health check (Dockerfile) only marks the container unhealthy.
     restart: unless-stopped
     mem_limit: 600m
     # As NoNewPrivileges=true in deploy/cake.service: serve and the update process it starts can gain no privileges

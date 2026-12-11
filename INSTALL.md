@@ -957,7 +957,7 @@ gcloud compute scp agentcake-0.6.5.tar.gz SHA256SUMS agentcake: --account=ACCOUN
   archive's line shows `OK`.
 - To unpack the archive, run `ssh <server> tar -xzf agentcake-0.6.5.tar.gz`.
 - To add the subdomain, run
-  `ssh <server> "sed -i 's/cake\.example\.com/HOSTNAME/' agentcake-0.6.5/deploy/Caddyfile"` with the approved hostname.
+  `ssh <server> "sed -i 's/^cake\.example\.com {/HOSTNAME {/' agentcake-0.6.5/deploy/Caddyfile"` with the approved hostname.
 - For the dashboard at a web address, also add its name and turn on its block. Run
   `ssh <server> "sed -i -e 's/^#dashboard [^ ]* {/#dashboard DASHBOARD_HOSTNAME {/' -e 's/^#dashboard //' agentcake-0.6.5/deploy/Caddyfile"`
   with the approved name of the dashboard.

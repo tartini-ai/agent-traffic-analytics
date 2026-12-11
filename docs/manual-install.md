@@ -442,6 +442,9 @@ On a server, use the commands of your setup:
 
 With Docker Compose, AgentCake stays stopped when the server restarts. With systemd, it starts again with the server.
 
+On a server, AgentCake also stops when it hasn't answered for about a minute or its memory nears its limit, and
+systemd or Docker starts it again. For details, see [Memory](../SERVER.md#memory).
+
 While AgentCake is stopped, your pages still load, but AgentCake receives nothing from them. Some of it can still
 arrive later: a page that loaded AgentCake's script keeps a limited amount of what it couldn't send. It sends that
 once AgentCake runs again, if the visitor still has a page of your website open in the same tab.

@@ -313,6 +313,8 @@ agentcake stop
 
 使用 Docker Compose 时，服务器重启后 AgentCake 仍然保持停止。使用 systemd 时，AgentCake 会随服务器一起启动。
 
+在服务器上，AgentCake 约一分钟没有响应，或内存接近上限时，也会自己停下，再由 systemd 或 Docker 重新启动。详情请参阅 [Memory](../../../SERVER.md#memory)。
+
 AgentCake 停止期间，你的页面照常加载，但 AgentCake 收不到它们发来的任何数据。其中一部分以后仍可能送达：已经加载了 AgentCake 脚本的页面，会保留一定数量没能发出的数据。等 AgentCake 再次运行后，如果访问者在同一个标签页中仍开着你网站的页面，这些数据就会发出。
 
 ## 卸载 AgentCake

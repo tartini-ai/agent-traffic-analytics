@@ -3,6 +3,39 @@
 Every release of AgentCake, newest first. Each release's files and their `SHA256SUMS` are on
 [GitHub Releases](https://github.com/tartini-ai/agent-traffic-analytics/releases).
 
+## 0.6.6 (unreleased)
+
+On a server, AgentCake now stops when it hasn't answered for about a minute or its memory nears its limit, so that
+systemd or Docker starts it again. Before, it could hang at its memory limit for hours: Linux kept taking back and
+rereading the pages of its files instead of ending it, so systemd and Docker saw it running. It also holds less memory.
+
+### Upgrading from 0.6.5
+
+- With systemd, install the new `deploy/cake.service` and run `sudo systemctl daemon-reload`, as "Upgrading" in
+  [`SERVER.md`](SERVER.md#upgrading) says. It adds `Type=notify` and `WatchdogSec=120`. Releases before 0.6.6 don't
+  tell systemd that they're ready, so to go back to one, install its own `deploy/cake.service` again.
+- With Docker Compose, nothing changes: `restart: unless-stopped` starts AgentCake again when it stops.
+
+### Memory
+
+- Every 10 seconds, AgentCake sends each of its listeners a request that needs no database. When one hasn't answered
+  three times in a row, for about a minute, or when AgentCake's memory reaches 80% of its limit, AgentCake writes why
+  in its log and in `restarts.json` in the data folder. Then it stops with exit status 75, and systemd or Docker starts
+  it again within seconds.
+- With the new `deploy/cake.service`, systemd watches too. AgentCake tells systemd when it's ready, and every 10 seconds
+  while its listeners answer. If it stops for 2 minutes, systemd ends it and starts it again, and the stack of each of
+  its threads goes to the journal.
+- On Linux, AgentCake turns off transparent huge pages for its own process, and glibc's malloc keeps at most 2 arenas
+  for it, as `MALLOC_ARENA_MAX=2` does. Before, Linux could back its memory with 2 MB pages even where it used little
+  of one, and each of up to 16 arenas on 2 CPUs kept the memory freed in it.
+- AgentCake keeps the browser and system names of at most 4,096 short User-Agents in memory. Before, it kept every
+  User-Agent it had seen.
+- AgentCake reads at most 400 characters of the User-Agent that a page reports, as it already did for the User-Agent
+  of an upload. Before, one crafted page report could keep AgentCake busy for hours.
+- On a server, `agentcake doctor` shows how much memory AgentCake uses and its limit. It warns at 60% of the limit, and
+  when AgentCake restarted itself in the last 7 days. `/api/health` gains `memory`. For details, see "Memory" in
+  [`SERVER.md`](SERVER.md#memory).
+
 ## 0.6.5
 
 Deleting a session no longer damages AgentCake's settings. Anthropic's hosted browser is shown as Claude Duet. When a
