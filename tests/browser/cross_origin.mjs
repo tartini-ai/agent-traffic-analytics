@@ -9,17 +9,21 @@
 // page and stays again; cake.js then sends a batch whose answer the front door holds back (a slow machine), and the
 // visit ends once every upload made has its answer; then the same from shop.elsewhere.localhost, a site that is not
 // the website. Written to
-// <out>/cross-origin.json: per visit, every upload the browser made (answered, failed, never seen to end, copies of a
-// batch already sent; an upload of a page already left that the browser never saw end has AgentCake's answer at the
-// front door, see answerOf), the batches parked in sessionStorage at the end, CORS errors in the console; the requests the
-// front door got, a preflight among them, and the batches it passed on with every answer AgentCake gave to each (the
-// batches unanswered, answered more than once, answered otherwise than 204), counted again there because the browser's
-// own list can miss the keepalive batches a page sends as it is left; and what AgentCake kept: the session's origin, and
-// whether the session list shows it. Nothing leaves 127.0.0.1.
+// <out>/cross-origin.json: per visit, every upload the browser made and the batches they carried (answered, failed,
+// never seen to end, copies of a batch already sent; an upload of a page already left that the browser never saw end
+// has AgentCake's answer at the front door, see answerOf), the batches parked in sessionStorage at the end, CORS errors
+// in the console; the requests the front door got, a preflight among them, and the batches it passed on with every
+// answer AgentCake gave to each (the batches unanswered, answered more than once, answered otherwise than 204), counted
+// again there because the browser's own list can miss the keepalive batches a page sends as it is left; and what
+// AgentCake kept: the session's origin, whether the session list shows it, and the batches that reached it kept other
+// than once. Batches are counted by their key, page view and number (pv:seq): cake.js sends a batch it parked again
+// when it cannot know that the first upload arrived (transport.js), so a batch can arrive twice, each answered, and
+// AgentCake keeps one copy (collect_store.py). Nothing leaves 127.0.0.1.
 // With --mutate (the check of the checks: test_cross_origin.py's CaughtWhenBroken) the front door breaks what those
 // checks guard, in the website's visit only: it swallows the first batch a page sends as it is left, neither passing
-// it on nor answering it, and passes the first other batch on to AgentCake a second time, as a copy of its own; the
-// report names both (mutated).
+// it on nor answering it; passes the first other batch on to AgentCake a second time, as a copy of its own, which must
+// still pass; and answers the next one 204 itself without passing it on, so AgentCake never keeps it. The report names
+// all three (mutated).
 //
 //   node tests/browser/cross_origin.mjs --out <folder> [--mutate]   (playwright-core: CAKE_PLAYWRIGHT; Chromium: chromium.mjs)
 import { execFileSync, spawn } from "node:child_process"
@@ -49,6 +53,7 @@ const SITE_DOMAIN = "example.localhost"
 const VISITS = [["site", `www.${SITE_DOMAIN}`], ["other", "shop.elsewhere.localhost"]] // the website, then another site
 const ANSWERED = 204 // collect's answer to a batch it took
 const EXIT = "exit" // the why of a batch cake.js sends as its page is left (transport.js)
+const CORS_HEADERS = "access-control-" // the answer's CORS headers (the Fetch standard), as Node names them
 const DWELL_MS = 6000 // cake.js sends every 2 s and sends a batch again on its next tick: three ticks on each page
 const FIRST_UPLOAD_TIMEOUT_MS = 30000
 const LATE_ANSWER_MS = 1000 // the answer to the visit's last upload: longer than closing the browser context takes
@@ -115,10 +120,11 @@ async function startCake(frontPort) {
 /** The stand-in for Caddy in front of AgentCake's public listener, on frontPort. It reads each request whole before it
  * passes it on, and keeps for each the batch it carries, cake.js's why, and AgentCake's answer (status; settled once
  * nothing more is to come); lastArrival is when the last request reached it. With mutate, it swallows the first exit
- * batch (neither passed on nor answered) and passes the first other batch on a second time, once AgentCake has
- * answered it, as an entry of its own whose answer goes nowhere (mutated names both). */
+ * batch (neither passed on nor answered), passes the first other batch on a second time, once AgentCake has answered
+ * it, as an entry of its own whose answer goes nowhere, and answers the next other batch it has not seen before 204
+ * itself, never passing it on (mutated names all three). */
 async function startFrontDoor(frontPort, publicPort, forwarded, mutate) {
-  const requests = [], swallowed = [], mutated = { swallowed: null, answered_twice: null }
+  const requests = [], swallowed = [], mutated = { swallowed: null, answered_twice: null, answered_by_the_door: null }
   const server = http.createServer((request, answer) => {
     const where = new URL(request.url, "http://front.door").pathname
     const seen = { method: request.method, path: where, batch: null, why: null, status: null, settled: false }
@@ -139,7 +145,19 @@ async function startFrontDoor(frontPort, publicPort, forwarded, mutate) {
         swallowed.push(answer)
         return
       }
-      const again = mutate && seen.batch !== null && seen.why !== EXIT && mutated.answered_twice === null
+      const other = mutate && seen.batch !== null && seen.why !== EXIT
+      // answered as AgentCake answers, with the CORS headers of an answer it gave already, so the page reads it; not a
+      // batch cake.js sent again (parked, then sent by the next page), whose first upload AgentCake kept already
+      if (other && door.cors && mutated.answered_by_the_door === null && mutated.answered_twice !== null &&
+          !requests.some((r) => r !== seen && r.batch === seen.batch)) {
+        mutated.answered_by_the_door = seen.batch
+        seen.status = ANSWERED
+        seen.settled = true
+        answer.writeHead(ANSWERED, door.cors)
+        answer.end()
+        return
+      }
+      const again = other && mutated.answered_twice === null
       if (again) mutated.answered_twice = seen.batch
       forward(request, body, seen, answer, again)
     })
@@ -153,6 +171,9 @@ async function startFrontDoor(frontPort, publicPort, forwarded, mutate) {
     headers[LB_HEADERS.proto.toLowerCase()] = `HTTP/${request.httpVersion}`
     const upstream = http.request({ host: LOOPBACK, port: publicPort, method: request.method, path: request.url, headers }, (reply) => {
       seen.status = reply.statusCode
+      if (seen.batch && reply.statusCode === ANSWERED) {
+        door.cors = Object.fromEntries(Object.entries(reply.headers).filter(([name]) => name.startsWith(CORS_HEADERS)))
+      }
       reply.on("end", () => {
         seen.settled = true
         if (!again) return
@@ -174,7 +195,8 @@ async function startFrontDoor(frontPort, publicPort, forwarded, mutate) {
   }
   await new Promise((resolve) => server.listen(frontPort, LOOPBACK, resolve))
   const close = () => { for (const answer of swallowed) answer.socket?.destroy(); server.close() }
-  const door = { requests, mutated, lastArrival: 0, late: 0, close } // late: ms each answer is held back
+  // late: ms each answer is held back; cors: the CORS headers of AgentCake's last answer to a batch
+  const door = { requests, mutated, lastArrival: 0, late: 0, cors: null, close }
   return door
 }
 
@@ -190,16 +212,19 @@ async function startSite(line) {
 }
 
 /** The answer to an upload, or null while it has none: the status the browser saw, once it saw the upload end. An
- * upload of a page already left (its page view, pv, is not openPv's) that the browser never saw end has AgentCake's
- * answer to the batch at the front door instead: cake.js sends a page's last batches with keepalive as the page is
- * left and never reads their answer, and Playwright reports such a request unreliably. On this computer it reports
- * none of them; a run on a GitHub macOS machine counted one upload unanswered (10 of 11), taken to be such a batch,
- * though its report could not say which upload it was (open_pv and never_seen_to_end now do). Holding back
- * AgentCake's answer to such a batch until the next page has taken its place did not make that happen here. A batch
- * that a page parked and the next page sent again keeps the first page's pv and counts the same way; an answer it
- * never got leaves it parked (parked_at_the_end). */
-function answerOf(upload, openPv, front) {
-  if (upload.ended_ms !== null) return upload.status
+ * upload of a page already left (its page view, pv, is not openPv's) that the browser never saw answered, never seen
+ * to end or seen to fail once the page was left (leftMs, when the link was followed: cut short with the page), has
+ * AgentCake's answer to the batch at the front door instead (one seen to fail before is a failure): cake.js sends a
+ * page's last batches with keepalive as the page is left and never reads their answer, a batch too big for keepalive
+ * dies with the page (parked first, the next page sends it again), and Playwright reports such a request unreliably.
+ * On this computer it reports none of them; a run on a GitHub macOS machine counted one upload unanswered (10 of
+ * 11), taken to be such a batch, though its report could not say which upload it was (open_pv and never_seen_to_end
+ * now do). Holding back AgentCake's answer to such a batch until the next page has taken its place did not make that
+ * happen here. A batch that a page parked and the next page sent again keeps the first page's pv and counts the same
+ * way; an answer it never got leaves it parked (parked_at_the_end). */
+function answerOf(upload, openPv, front, leftMs) {
+  const cutShort = upload.failed !== null && leftMs !== null && upload.ended_ms >= leftMs
+  if (upload.ended_ms !== null && !cutShort) return upload.status
   if (upload.pv === null || openPv === null || upload.pv === openPv) return null
   return front.requests.find((r) => r.batch === upload.id && r.status !== null)?.status ?? null
 }
@@ -229,12 +254,13 @@ async function visit(browser, cake, front, site, [name, host], collectPath) {
   page.on("console", (message) => { if (/CORS|Access-Control/.test(message.text())) corsErrors.push(message.text()) })
   const before = front.requests.length
   const origin = `http://${host}:${site.port}`
-  let pvsBeforeTheLink = new Set()
+  let pvsBeforeTheLink = new Set(), leftMs = null
   for (const where of ["/", "/next"]) {
     const answeredBefore = uploads.filter((u) => u.status === ANSWERED).length
     if (where === "/") await page.goto(`${origin}/`)
     else {
       pvsBeforeTheLink = new Set(uploads.map((u) => u.pv))
+      leftMs = Date.now() - began
       await page.click("#next")
     }
     await until(() => uploads.filter((u) => u.status === ANSWERED).length > answeredBefore, FIRST_UPLOAD_TIMEOUT_MS,
@@ -252,7 +278,7 @@ async function visit(browser, cake, front, site, [name, host], collectPath) {
   // parked, sent again by the second, keeps the first page's pv)
   const openPv = uploads.filter((u) => u.pv !== null && !pvsBeforeTheLink.has(u.pv)).at(-1)?.pv ?? null
   const deadline = Date.now() + FIRST_UPLOAD_TIMEOUT_MS
-  while (Date.now() < deadline && !uploads.every((u) => answerOf(u, openPv, front) !== null || u.failed)) await pause(POLL_MS)
+  while (Date.now() < deadline && !uploads.every((u) => answerOf(u, openPv, front, leftMs) !== null || u.failed)) await pause(POLL_MS)
   const made = uploads.slice()
   const stored = await page.evaluate((keys) => ({ session: sessionStorage.getItem(keys.session), parked: sessionStorage.getItem(keys.pending) }), STORAGE)
   const scriptSrc = await page.evaluate(() => document.querySelector("script[data-site]").src)
@@ -265,9 +291,20 @@ async function visit(browser, cake, front, site, [name, host], collectPath) {
   while (Date.now() < settleBy && !settled()) await pause(POLL_MS)
   const posts = made.filter((u) => u.method === "POST")
   const ids = posts.map((u) => u.id).filter(Boolean)
+  // the uploads by the batch they carry: one batch, several uploads when cake.js sent it again (an upload whose body
+  // holds no batch is one of its own)
+  const byBatch = new Map()
+  posts.forEach((u, i) => { const key = u.id ?? `upload ${i}`; byBatch.set(key, [...(byBatch.get(key) || []), u]) })
+  const sent = [...byBatch.values()]
+  const answered = (u) => answerOf(u, openPv, front, leftMs) === ANSWERED
   const atTheDoor = front.requests.slice(before)
   const passedOn = atTheDoor.map((r) => r.batch).filter(Boolean)
+  const reached = [...new Set(passedOn)]
   const answersTo = (id) => atTheDoor.filter((r) => r.batch === id && r.status !== null).map((r) => r.status)
+  // AgentCake's rows for the batches that reached the door: its key, (s, pv, seq), keeps one copy of a batch sent twice
+  const pvs = [...new Set(reached.map((id) => id.split(":")[0]))]
+  const rows = new Map(pvs.length ? cake.rows("SELECT pv || ':' || seq, COUNT(*) FROM batches WHERE pv IN " +
+    `(${pvs.map(() => "?").join(", ")}) GROUP BY pv, seq`, pvs) : [])
   const session = stored.session
   const kept = cake.rows("SELECT origin FROM sessions WHERE id = ?", [session])
   // the session the tab session is in (a visit's id; its own id while it is in none) is what the list shows
@@ -277,11 +314,15 @@ async function visit(browser, cake, front, site, [name, host], collectPath) {
     name, page: origin, script_src: scriptSrc,
     browser: {
       uploads: posts.length,
+      batches: sent.length,
       open_pv: openPv,
-      answered: posts.filter((u) => answerOf(u, openPv, front) === ANSWERED && !u.failed).length,
-      answered_at_the_door: posts.filter((u) => u.ended_ms === null && answerOf(u, openPv, front) === ANSWERED).map((u) => u.id),
-      other_statuses: [...new Set(posts.map((u) => answerOf(u, openPv, front)).filter((s) => s !== null && s !== ANSWERED))],
-      failed: posts.filter((u) => u.failed).map((u) => u.failed),
+      // the batches one of whose uploads was answered 204
+      answered: sent.filter((uploads) => uploads.some(answered)).length,
+      // the uploads the browser did not see answered, of a page already left, that AgentCake answered at the door
+      answered_at_the_door: posts.filter((u) => (u.ended_ms === null || u.failed) && answered(u)).map((u) => u.id),
+      other_statuses: [...new Set(posts.map((u) => answerOf(u, openPv, front, leftMs)).filter((s) => s !== null && s !== ANSWERED))],
+      // the uploads that failed, but for those cut short with a page already left that AgentCake answered at the door
+      failed: posts.filter((u) => u.failed && !answered(u)).map((u) => u.failed),
       // what the browser never saw end, with AgentCake's answers to the same batch at the front door
       never_seen_to_end: posts.filter((u) => u.ended_ms === null).map((u) => ({ id: u.id, why: u.why, made_ms: u.made_ms,
         at_the_door: atTheDoor.filter((r) => r.batch === u.id).map((r) => r.status) })),
@@ -294,14 +335,19 @@ async function visit(browser, cake, front, site, [name, host], collectPath) {
       requests: atTheDoor.length,
       by_method: atTheDoor.reduce((count, r) => ({ ...count, [r.method]: (count[r.method] || 0) + 1 }), {}),
       not_forwarded: atTheDoor.filter((r) => r.path !== collectPath && r.path !== new URL(scriptSrc).pathname).length,
-      batches: passedOn.length,
-      copies_of_a_batch_already_sent: passedOn.length - new Set(passedOn).size,
-      // AgentCake's answers to each batch, as the front door saw them: each is answered once, 204
-      unanswered: [...new Set(passedOn)].filter((id) => answersTo(id).length === 0),
-      answered_more_than_once: [...new Set(passedOn)].filter((id) => answersTo(id).length > 1),
+      batches: reached.length,
+      copies_of_a_batch_already_sent: passedOn.length - reached.length,
+      // AgentCake's answers to each batch, as the front door saw them: every upload of it is answered, 204 (a copy too)
+      unanswered: reached.filter((id) => atTheDoor.some((r) => r.batch === id && r.status === null)),
+      answered_more_than_once: reached.filter((id) => answersTo(id).length > 1),
       other_answers: [...new Set(passedOn.flatMap(answersTo).filter((s) => s !== ANSWERED))],
     },
-    agentcake: { session_kept: kept.length === 1, origin: kept.length ? kept[0][0] : null, in_the_session_list: listed.includes(visit) },
+    agentcake: {
+      session_kept: kept.length === 1, origin: kept.length ? kept[0][0] : null, in_the_session_list: listed.includes(visit),
+      // the batches answered 204 at the door that AgentCake does not keep once, with its rows for each
+      not_kept_once: reached.filter((id) => answersTo(id).includes(ANSWERED) && rows.get(id) !== 1)
+        .map((id) => ({ id, rows: rows.get(id) ?? 0 })),
+    },
   }
 }
 
@@ -325,9 +371,10 @@ async function main() {
     const report = { browser: browser.version(), line, site_domain: domain, visits, ...(mutate ? { mutated: front.mutated } : {}) }
     writeFileSync(path.join(out, "cross-origin.json"), JSON.stringify(report, null, 1) + "\n")
     for (const v of visits) {
-      console.log(`${v.name.padEnd(5)} ${v.page}: ${v.browser.answered}/${v.browser.uploads} uploads answered, ` +
-        `${v.front_door.copies_of_a_batch_already_sent} copies of ${v.front_door.batches} batches at the door ` +
-        `(${v.front_door.unanswered.length} unanswered, ${v.front_door.answered_more_than_once.length} answered twice), ` +
+      console.log(`${v.name.padEnd(5)} ${v.page}: ${v.browser.answered}/${v.browser.batches} batches answered ` +
+        `(${v.browser.uploads} uploads), ${v.front_door.copies_of_a_batch_already_sent} copies of ` +
+        `${v.front_door.batches} batches at the door (${v.front_door.unanswered.length} unanswered, ` +
+        `${v.front_door.answered_more_than_once.length} answered twice, ${v.agentcake.not_kept_once.length} not kept once), ` +
         `${v.browser.parked_at_the_end} parked, ` +
         `${v.front_door.by_method.OPTIONS || 0} preflights; kept as ${v.agentcake.origin}, ` +
         `${v.agentcake.in_the_session_list ? "listed" : "not listed"}`)

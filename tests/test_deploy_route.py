@@ -32,13 +32,13 @@ from unittest import mock
 
 TESTS = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [os.path.dirname(TESTS), TESTS]
-from agentcake import netfacts, routes, site_setup  # noqa: E402  (needs the path above)
+from agentcake import netfacts, routes, site_setup, wording  # noqa: E402  (needs the path above)
 from agentcake.detect import lists  # noqa: E402
 from cake_server import ROOT, read  # noqa: E402
 from deploy_files import (CADDYFILE, caddyfile_directives, compose_file, directives, server_settings,  # noqa: E402
                           unit_file)
 
-SED = re.compile(r"s/([^/]+)/([^/]+)/")  # the install command's sed expression: s/<from>/<to>/
+SED = re.compile(r"s/\^([^/ ]+) \{/([^/ ]+) \{/")  # the install command's sed expression: s/^<from> {/<to> {/
 CLOUDFLARE = "cloudflare"  # the bundled lists' entry (agentcake/data/lists/ip_ranges.json)
 CADDY_TIMEOUT_S = 60
 POLL_S = 0.05
@@ -59,8 +59,9 @@ def cloudflare_ranges():
 
 
 def install_commands():
+    """The home page's install commands as it shows them: api.en.json's lines are format strings ({{ is a brace)."""
     with open(os.path.join(ROOT, "agentcake", "data", "api.en.json"), encoding="utf-8") as f:
-        return json.load(f)["setup_server"]["install"]
+        return [line.format(**wording.product()) for line in json.load(f)["setup_server"]["install"]]
 
 
 class Compose(unittest.TestCase):

@@ -11,6 +11,8 @@ another shape than cake.js sends as not recorded, never as an error that stops t
     count(value) -> the value when is_finite(), else 0
     is_measure(value) -> is_finite() and at most MAX_SAFE_INTEGER either way (upload.py): a place, a size or a count as
                          a JavaScript number holds it, whose sums and differences a float holds too
+    distinct(values) -> the values in their first order, each once (==); its callers pass text, and numbers
+                        is_measure() takes
 """
 import math
 
@@ -40,3 +42,17 @@ def count(value):
 
 def is_measure(value):
     return is_finite(value) and abs(value) <= MAX_SAFE_INTEGER
+
+
+def distinct(values):
+    out, seen = [], set()
+    for value in values:
+        try:
+            if value in seen:
+                continue
+            seen.add(value)
+        except TypeError:  # unhashable
+            if value in out:
+                continue
+        out.append(value)
+    return out

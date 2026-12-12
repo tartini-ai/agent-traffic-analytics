@@ -52,7 +52,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from time import monotonic
 from urllib.parse import parse_qs, urlsplit
 
-from agentcake import __version__, addresses, digits, locks, maintenance, paths, routes, store, updates
+from agentcake import __version__, addresses, digits, liveness, locks, maintenance, paths, process_memory, routes
+from agentcake import store, updates
 from agentcake.api import stop as stop_api
 from agentcake.config import LOCAL_HOST, base_url, ensure_cfg, load_cfg
 from agentcake.datafiles import load
@@ -351,7 +352,7 @@ def make_listeners(c):
 
 def serve():
     """The server, in this process until it is asked to end; then 0, or 1 at once when another process owns the
-    data folder."""
+    data folder, or liveness.py's exit status when its watch ended serve so that it is started again."""
     with contextlib.ExitStack() as owning:
         try:
             owning.enter_context(locks.owner())  # held until serve returns
@@ -359,12 +360,13 @@ def serve():
             print(owned, flush=True)
             return 1
         _serve()
-    return 0
+    return liveness.restart_status() or 0  # the watch stopped serve to have it started again (liveness.py)
 
 
 def _serve():
     from agentcake import dashboard_server  # here: it is made of this module's handler and listener
 
+    process_memory.settle()  # no huge pages, fewer malloc arenas: the memory they keep grows with uptime
     c = ensure_cfg()
     local, public = make_listeners(c)
     dashboard = dashboard_server.listener(c)
@@ -379,9 +381,11 @@ def _serve():
                    trust_lb=bool(c.get("trust_lb")), half="on" if srv_secret() else "off", ranges=ranges()["built"]), flush=True)
     for other in listeners[1:]:
         threading.Thread(target=other.serve_forever, daemon=True).start()
+    watch = liveness.start(listeners, c)  # READY=1 to systemd; on a server, a hang becomes a restart
     try:
         local.serve_forever()
     finally:
+        watch.set()
         upkeep.set()  # no new upkeep round starts; one under way ends with the process (each round commits as it goes)
         checks.set()  # no new check starts; an update under way ends by itself in its own process
         for other in listeners[1:]:

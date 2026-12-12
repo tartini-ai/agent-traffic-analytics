@@ -365,10 +365,11 @@ class Workflow(unittest.TestCase):
             self.assertEqual(pin, release[action], use)
 
     def test_no_other_workflow_runs_the_tests(self):
-        """windows.yml, which ran the Windows job on windows-test-<name> branches, is this file's windows job now.
-        GitHub runs the .yml and .yaml files of the folder; another file there (Finder's, an editor's) runs nothing."""
+        """windows.yml, which ran the Windows job on windows-test-<name> branches, is this file's windows job now; the
+        others run for a release. GitHub runs the .yml and .yaml files of the folder; another file there (Finder's, an
+        editor's) runs nothing."""
         workflows = [name for name in os.listdir(os.path.dirname(WORKFLOW)) if name.endswith((".yml", ".yaml"))]
-        self.assertEqual(sorted(workflows), ["pypi.yml", "release.yml", "tests.yml"])
+        self.assertEqual(sorted(workflows), ["image.yml", "pypi.yml", "release.yml", "tests.yml"])
 
 
 class LineEndings(unittest.TestCase):

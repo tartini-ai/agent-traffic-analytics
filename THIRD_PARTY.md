@@ -107,8 +107,8 @@ Each section belongs to one part of AgentCake; add a row to the section you are 
 
 | Name | Version / commit | Licence | Where | How it is used |
 |---|---|---|---|---|
-| PostHog | 1.0.0 (commit ab887730) | MIT | `Dockerfile`, `.dockerignore`, `docker-compose.yml` | The model for the image (a python -slim base, one process, one exposed port), for the allow-listed build context, and for the compose file (the service built from the Dockerfile beside it, started with `docker compose up -d`); no code copied verbatim |
-| python:3.14-slim (Docker Official Image) | the tag when the image is built (Python 3.14 on Debian 13) | Python: PSF-2.0; Debian's packages: their own licences | `Dockerfile` (`FROM`) | The image's base, pulled by `docker build`; not in this repository |
+| PostHog | 1.0.0 (commit ab887730) | MIT | `Dockerfile`, `.dockerignore`, `docker-compose.yml` | The model for the image (a python -slim base, one process, one exposed port), for the allow-listed build context, and for the compose file (started with `docker compose up -d`; PostHog's hobby install today pulls PostHog's published image by its tag, as this one pulls AgentCake's); no code copied verbatim |
+| python:3.14-slim (Docker Official Image) | the digest its tag names when the image is built (Python 3.14 on Debian 13) | Python: PSF-2.0; Debian's packages: their own licences, in the image's `/usr/share/doc/*/copyright` | `Dockerfile` (`FROM`), `.github/workflows/image.yml` | The image's base: its layers are in the image each release publishes (`ghcr.io/tartini-ai/agentcake`), and Docker pulls it when a server builds the image itself; not in this repository |
 | Caddy (Docker Official Image `caddy`) | the release `docker-compose.yml` pins | Apache-2.0 | `docker-compose.yml` (`image`), `deploy/Caddyfile` | The HTTPS front of the subdomain route, pulled by `docker compose`; not in this repository. The Caddyfile is written from Caddy's documentation (`reverse_proxy`, `header_up`, the `servers` options `trusted_proxies`, `client_ip_headers` and `timeouts`, the `{client_ip}` placeholder); no code copied |
 
 ## Build and test tools (not shipped)

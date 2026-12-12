@@ -13,7 +13,16 @@
  * request shapes is botscent's idea (src/server/request.ts, MIT, 7f948003); this file is written for cake.
  */
 const ABSOLUTE_FORM = /^[a-z][a-z0-9+.-]*:\/\/[^/?#]*/i // "https://shop.example" before the path of a full URL
-const EDGE_WHITESPACE = /^[\t\n\r ]+|[\t\n\r ]+$/g
+const EDGE_WHITESPACE = "\t\n\r " // what Fetch's Headers trims from a value (String.trim would take more)
+
+// text without any of characters at either end
+function trimmed(text, characters) {
+  let start = 0
+  let end = text.length
+  while (start < end && characters.includes(text[start])) start++
+  while (end > start && characters.includes(text[end - 1])) end--
+  return text.slice(start, end)
+}
 
 // [name, value, name, value, ...] (Node's rawHeaders) as [[name, value], ...].
 function pairsOf(flat) {
@@ -34,7 +43,7 @@ function linesView(method, path, lines, ordered) {
   const names = []
   for (const [rawName, rawValue] of lines) {
     const name = String(rawName).toLowerCase()
-    const value = (Array.isArray(rawValue) ? rawValue.join(", ") : String(rawValue)).replace(EDGE_WHITESPACE, "")
+    const value = trimmed(Array.isArray(rawValue) ? rawValue.join(", ") : String(rawValue), EDGE_WHITESPACE)
     values.set(name, values.has(name) ? `${values.get(name)}, ${value}` : value)
     names.push(name)
   }
@@ -91,4 +100,4 @@ function addressOf(clientIp, subject) {
   }
 }
 
-module.exports = { viewOf, botscentRequestOf, addressOf }
+module.exports = { viewOf, botscentRequestOf, addressOf, trimmed }

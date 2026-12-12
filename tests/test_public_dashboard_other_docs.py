@@ -15,11 +15,13 @@ from test_hosting_docs import HOSTING_MD, link_problems
 from test_install_docs import INSTALL_MD, README_MD, README_ZH, code_blocks, part, section
 from test_public_dashboard_docs import (CHANGELOG_MD, COMPOSE_FILE, DOMAIN, FAQ_MD, INSTALL_NAME, MARK, OPTION_A,
                                         PRIVACY_MD, SECURITY_MD, TURN_ON, config_sets, inline_code, joined,
-                                        newest_release, sed_expressions, subpart)
+                                        release_entry, sed_expressions, subpart)
 
 from agentcake import config
 from agentcake.datafiles import load
 from agentcake.wording import product
+
+DASHBOARD_RELEASE = "0.6.5"  # the release whose CHANGELOG entry tells how to open the dashboard at a web address
 
 
 class InstallMd(unittest.TestCase):
@@ -180,7 +182,7 @@ class OtherDocs(unittest.TestCase):
         security = joined(read(SECURITY_MD))
         self.assertIn("the dashboard listener that Caddy reaches on 127.0.0.1 or [::1]", security)
         # an older release's entry has its own two options
-        self.assertNotIn("With either option", newest_release(read(CHANGELOG_MD)))
+        self.assertNotIn("With either option", release_entry(read(CHANGELOG_MD), DASHBOARD_RELEASE))
 
     def test_faq_and_readmes_name_the_web_address(self):
         self.assertIn("You can also open it at a web address of your own, such as `agentcake.example.com`, with a "
@@ -195,7 +197,7 @@ class OtherDocs(unittest.TestCase):
         self.assertEqual(row.group(1).strip(), "$0")
 
     def test_the_changelog_says_how_to_turn_it_on(self):
-        text = joined(newest_release(read(CHANGELOG_MD)))
+        text = joined(release_entry(read(CHANGELOG_MD), DASHBOARD_RELEASE))
         for words in ("dashboard_listen", "dashboard_url", "dashboard password"):
             with self.subTest(words=words):
                 self.assertIn(words, text)

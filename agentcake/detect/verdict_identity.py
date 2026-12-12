@@ -37,7 +37,7 @@ from dataclasses import dataclass, field
 
 from agentcake import datafiles
 from agentcake.detect import lists, verdict_readings, webbotauth
-from agentcake.detect.shapes import object_of
+from agentcake.detect.shapes import distinct, object_of
 from agentcake.detect.verdict_address import infrastructure, verify_name
 from agentcake.detect.verdict_text import reason
 
@@ -143,11 +143,7 @@ def identify(evidence, lists_=None, settings=None):
 
 # ---------------------------------------------------------------- name layer
 def _distinct(values):
-    out = []
-    for value in values:
-        if value and value not in out:
-            out.append(value)
-    return out
+    return distinct(value for value in values if value)
 
 
 def _text(value):

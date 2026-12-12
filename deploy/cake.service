@@ -22,11 +22,20 @@ User=cake
 Group=cake
 Environment=CAKE_HOME=/var/lib/cake
 ExecStart=/usr/bin/python3 -I /opt/cake/app/agentcake/__main__.py serve
+# serve tells systemd when its listeners are ready, then every 10 s while they answer that it is alive (sd_notify:
+# READY=1, WATCHDOG=1). A serve that has not said so for WatchdogSec is ended with SIGABRT, each thread's stack going
+# to the journal, and started again. serve also watches itself and exits sooner, to be started again: when a listener
+# does not answer for about a minute, or its memory reaches 80% of MemoryMax (agentcake/liveness.py). At the memory
+# limit the kernel takes back and rereads the pages of files, and swaps where there is swap, long before it kills a
+# process, which meanwhile can stop answering: without these, systemd would see it running.
+Type=notify
+WatchdogSec=120
 Restart=on-failure
 RestartSec=3
 MemoryMax=600M
-# At that limit the kernel kills the largest process, the monthly update's own (agentcake/updates.py): serve goes on and
-# records the failed update. systemd's default, stop, would stop serve with it before it recorded anything.
+# When the kernel can take back nothing more at that limit, it kills the largest process. When that is the monthly
+# update's own (agentcake/updates.py), serve goes on and records the failed update; systemd's default, stop, would stop
+# serve with it before it recorded anything.
 OOMPolicy=continue
 # What the service creates (the database, the settings) is readable by `cake` only: it holds the site's visits.
 UMask=0077

@@ -21,6 +21,7 @@ sys.path[:0] = [os.path.dirname(TESTS), TESTS]
 from cake_server import ROOT  # noqa: E402  (needs the path above)
 from manual_docs import (FENCED, INLINE_CODE, MANUAL_EN, MANUAL_ZH, SERVER_MD, ManualDocuments, commands,  # noqa: E402
                          default_data_folder, read_here, shown_in_order, whole_steps, windows_path)
+from deploy_files import compose_file  # noqa: E402
 from test_install_docs import code_blocks, part, section  # noqa: E402
 from tools.releasing import settings as release_settings  # noqa: E402
 from tools.releasing.project import Project  # noqa: E402
@@ -142,6 +143,11 @@ class ManualUninstallDocuments(ManualDocuments):
                     f"sudo systemctl disable --now {os.path.splitext(os.path.basename(SERVICE_FILE))[0]}",
                     f"uv tool uninstall {Project(ROOT, release_settings.load()).name}", f"uv python uninstall {python}",
                     "docker compose down --rmi all", "sudo apt purge caddy"}
+        # the images of earlier releases that an upgrade kept: the published image at another version, and the one
+        # Compose built on the server before 0.6.6, named after the project and the service
+        compose = compose_file()
+        published = compose["services"]["agentcake"]["image"].rsplit(":", 1)[0]
+        expected |= {f"docker image rm {published}:<version>", f"docker image rm {compose['name']}-agentcake"}
         for path, markdown in self.manuals.items():
             lines = commands(markdown) + INLINE_CODE.findall(FENCED.sub("", markdown))
             removals = {line for line in lines if DESTRUCTIVE.match(line) and not line.startswith("docker volume ")}

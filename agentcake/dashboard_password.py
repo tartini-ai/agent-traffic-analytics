@@ -83,7 +83,10 @@ def available():
 def problem(password, c, email):
     """Why password cannot be the dashboard password, as a sentence the command prints, or None. c: the settings,
     for the website's domain and the dashboard's host name; email: the account's email address (None: none yet)."""
-    typed, password, rules = password, _normal(password), settings()
+    rules = settings()
+    if len(password) > rules["max_chars"]:  # refused as typed: nothing else reads it
+        return text("dashboard_password_long", max=f"{rules['max_chars']:,}")
+    typed, password = password, _normal(password)
     if min(len(typed), len(password)) < rules["min_chars"]:
         return text("dashboard_password_short", min=rules["min_chars"])
     if len(set(typed)) == 1 or len(set(password)) == 1:
@@ -103,8 +106,9 @@ def made(password, now_ms, email):
 
 
 def matches(password, record):
-    """Whether password is the record's, hashed with the record's own parameters and salt."""
-    if record.algorithm != ALGORITHM:
+    """Whether password is the record's, hashed with the record's own parameters and salt; one longer than a password
+    may be (max_chars) is not, and is not read."""
+    if record.algorithm != ALGORITHM or len(password) > settings()["max_chars"]:
         return False
     expected = bytes.fromhex(record.hash)
     digest = _scrypt(password, bytes.fromhex(record.salt), record.n, record.r, record.p, len(expected))

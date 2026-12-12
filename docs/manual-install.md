@@ -86,7 +86,7 @@ For every cost, see [What AgentCake costs](hosting.md#what-agentcake-costs).
 If AgentCake is already on your computer, first run the command that you use for it with `--version`, such as
 `agentcake --version`, or `python3 ~/agentcake/agentcake.pyz --version` for the one-file version. On Windows, that
 one starts with `&` and the path of `python.exe`, as in [step 2](#2-install-agentcake). Use that command
-wherever this guide says `agentcake`. If it prints `agentcake 0.6.5`, the version of this guide, skip steps 1 and
+wherever this guide says `agentcake`. If it prints `agentcake 0.6.6`, the version of this guide, skip steps 1 and
 2. If it prints an older version, follow [Upgrade AgentCake](#upgrade-agentcake) instead. If it prints a
 newer version, follow the guide of that version instead.
 
@@ -103,25 +103,25 @@ On Windows, type `curl.exe` in place of `curl` in these commands.
 First, download the checksum file:
 
 ```sh
-curl -fsSLO https://github.com/tartini-ai/agent-traffic-analytics/releases/download/v0.6.5/SHA256SUMS
+curl -fsSLO https://github.com/tartini-ai/agent-traffic-analytics/releases/download/v0.6.6/SHA256SUMS
 ```
 
 With uv, download the wheel:
 
 ```sh
-curl -fsSLO https://github.com/tartini-ai/agent-traffic-analytics/releases/download/v0.6.5/agentcake-0.6.5-py3-none-any.whl
+curl -fsSLO https://github.com/tartini-ai/agent-traffic-analytics/releases/download/v0.6.6/agentcake-0.6.6-py3-none-any.whl
 ```
 
 With Python, download the one-file version instead:
 
 ```sh
-curl -fsSLO https://github.com/tartini-ai/agent-traffic-analytics/releases/download/v0.6.5/agentcake.pyz
+curl -fsSLO https://github.com/tartini-ai/agent-traffic-analytics/releases/download/v0.6.6/agentcake.pyz
 ```
 
 To set up a server later, also download the release archive:
 
 ```sh
-curl -fsSLO https://github.com/tartini-ai/agent-traffic-analytics/releases/download/v0.6.5/agentcake-0.6.5.tar.gz
+curl -fsSLO https://github.com/tartini-ai/agent-traffic-analytics/releases/download/v0.6.6/agentcake-0.6.6.tar.gz
 ```
 
 Then check what you downloaded:
@@ -139,7 +139,7 @@ sha256sum -c SHA256SUMS --ignore-missing
 On Windows, check each file that you downloaded with its own command. The wheel:
 
 ```powershell
-if ((certutil.exe -hashfile agentcake-0.6.5-py3-none-any.whl SHA256)[1] -eq (-split (Select-String -Path SHA256SUMS -SimpleMatch -Pattern '  agentcake-0.6.5-py3-none-any.whl').Line)[0]) { 'agentcake-0.6.5-py3-none-any.whl: OK' } else { 'agentcake-0.6.5-py3-none-any.whl: FAILED' }
+if ((certutil.exe -hashfile agentcake-0.6.6-py3-none-any.whl SHA256)[1] -eq (-split (Select-String -Path SHA256SUMS -SimpleMatch -Pattern '  agentcake-0.6.6-py3-none-any.whl').Line)[0]) { 'agentcake-0.6.6-py3-none-any.whl: OK' } else { 'agentcake-0.6.6-py3-none-any.whl: FAILED' }
 ```
 
 The one-file version:
@@ -151,7 +151,7 @@ if ((certutil.exe -hashfile agentcake.pyz SHA256)[1] -eq (-split (Select-String 
 The release archive:
 
 ```powershell
-if ((certutil.exe -hashfile agentcake-0.6.5.tar.gz SHA256)[1] -eq (-split (Select-String -Path SHA256SUMS -SimpleMatch -Pattern '  agentcake-0.6.5.tar.gz').Line)[0]) { 'agentcake-0.6.5.tar.gz: OK' } else { 'agentcake-0.6.5.tar.gz: FAILED' }
+if ((certutil.exe -hashfile agentcake-0.6.6.tar.gz SHA256)[1] -eq (-split (Select-String -Path SHA256SUMS -SimpleMatch -Pattern '  agentcake-0.6.6.tar.gz').Line)[0]) { 'agentcake-0.6.6.tar.gz: OK' } else { 'agentcake-0.6.6.tar.gz: FAILED' }
 ```
 
 The wheel or `agentcake.pyz` must show `OK`, and so must the release archive if you downloaded it. If a file shows
@@ -163,7 +163,7 @@ again.
 With uv, install the `agentcake` command. Run this command in the same folder:
 
 ```sh
-uv tool install --python 3.14 ./agentcake-0.6.5-py3-none-any.whl
+uv tool install --python 3.14 ./agentcake-0.6.6-py3-none-any.whl
 ```
 
 If your computer doesn't have Python 3.14, uv downloads it. Python 3.14 keeps replays smaller. On Windows, if uv's
@@ -185,7 +185,7 @@ the path of the `python.exe` that `py -0p` showed, and then the path of the file
 If a path has a `'` in it, type that `'` twice.
 
 In the rest of this guide, `agentcake` stands for your command. To check it, run `agentcake --version`. It prints
-`agentcake 0.6.5`.
+`agentcake 0.6.6`.
 
 ### 3. Start AgentCake
 
@@ -442,6 +442,9 @@ On a server, use the commands of your setup:
 
 With Docker Compose, AgentCake stays stopped when the server restarts. With systemd, it starts again with the server.
 
+On a server, AgentCake also stops when it hasn't answered for about a minute or its memory nears its limit, and
+systemd or Docker starts it again. For details, see [Memory](../SERVER.md#memory).
+
 While AgentCake is stopped, your pages still load, but AgentCake receives nothing from them. Some of it can still
 arrive later: a page that loaded AgentCake's script keeps a limited amount of what it couldn't send. It sends that
 once AgentCake runs again, if the visitor still has a page of your website open in the same tab.
@@ -526,6 +529,11 @@ Run these commands on the server, in the release folder.
    ```
 
    The data stays in Docker's volumes.
+
+   The images of earlier releases stay on the server if you kept them after an upgrade. To list them, run
+   `docker image ls ghcr.io/tartini-ai/agentcake`. Remove each one with
+   `docker image rm ghcr.io/tartini-ai/agentcake:<version>`. Older releases built their image on the server, as
+   `agentcake-agentcake`. To remove it, run `docker image rm agentcake-agentcake`.
 
 2. Keep or delete the data. The volume `agentcake-data` holds the recorded visits, the settings, and the site key. To
    delete it, run this command. You can't undo it.

@@ -3,6 +3,90 @@
 Every release of AgentCake, newest first. Each release's files and their `SHA256SUMS` are on
 [GitHub Releases](https://github.com/tartini-ai/agent-traffic-analytics/releases).
 
+## 0.6.6
+
+On a server, AgentCake now stops when it hasn't answered for about a minute or its memory nears its limit, so that
+systemd or Docker starts it again. Before, it could hang at its memory limit for hours: Linux kept taking back and
+rereading the pages of its files instead of ending it, so systemd and Docker saw it running. It also holds less memory.
+
+Each release now also publishes AgentCake's image on GitHub's container registry, for 64-bit x86 and Arm servers. With
+Docker Compose, your server downloads the image instead of building it. It still builds the image when it can't
+download it.
+
+### Upgrading from 0.6.5
+
+- With systemd, install the new `deploy/cake.service` and run `sudo systemctl daemon-reload`, as "Upgrading" in
+  [`SERVER.md`](SERVER.md#upgrading) says. It adds `Type=notify` and `WatchdogSec=120`. Releases before 0.6.6 don't
+  tell systemd that they're ready, so to go back to one, install its own `deploy/cake.service` again.
+- With Docker Compose, run `docker compose pull` in the new release folder in place of `docker compose build`. If it
+  can't download AgentCake's image, run `docker compose build` there as before. Then stop the old containers and
+  start the new ones, as "Upgrading" in [`SERVER.md`](SERVER.md#upgrading) says. The new containers use the same
+  volumes and the same user ID, 10001, so they read your data as before. As before, `restart: unless-stopped` starts
+  AgentCake again when it stops.
+- The image that 0.6.5 built, `agentcake-agentcake`, stays on the server. To go back to 0.6.5, run
+  `docker compose build` in its folder before `docker compose up -d`. When you no longer need it, run
+  `docker image rm agentcake-agentcake` to free its disk space.
+- If your site runs the Node.js middleware, replace its `agentcake-edge` folder with a new copy, as "Add it to your
+  site" in [`edge/node/README.md`](edge/node/README.md#add-it-to-your-site) says.
+
+### Security fixes
+
+- AgentCake reads at most 400 characters of the User-Agent that a page reports, as it already did for the User-Agent
+  of an upload. This applies to the browser and system names and to the lists of agents and bots, so only a longer
+  User-Agent can get another verdict. Before, one crafted page report could keep AgentCake busy for hours.
+- AgentCake checks a Web Bot Auth signature in time that grows in proportion to the length of the request. Before, one
+  crafted signed request could keep AgentCake busy for minutes.
+- AgentCake reads a long host name in a page report or a log line in time that grows in proportion to its length.
+  Before, one crafted log line could keep it busy for most of a minute.
+- When AgentCake judges a session, the time it takes to read the values of the session's pages and uploads grows in
+  proportion to their number. Before, one crafted session could keep AgentCake busy for most of an hour.
+- The Node.js middleware reads long request headers quickly, on every runtime. Before, one crafted request could hold
+  up your site's server for about a second, and longer on a runtime that accepts headers over 16 KB. Your site keeps
+  its old copy until you replace it, as "Upgrading from 0.6.5" says.
+- The dashboard accepts a password of at most 1,024 characters: a longer one can't be set, and signing in with one
+  fails. If yours is longer, set a new one with `agentcake dashboard password`. Before, on a Python without the fix
+  for CVE-2026-3276, one crafted sign-in could keep AgentCake busy for minutes.
+
+### Memory
+
+- Every 10 seconds, AgentCake sends each of its listeners a request that needs no database. When one hasn't answered
+  three times in a row, for about a minute, or when AgentCake's memory reaches 80% of its limit, AgentCake writes why
+  in its log and in `restarts.json` in the data folder. Then it stops with exit status 75, and systemd or Docker starts
+  it again within seconds.
+- Before that, at 70% of its limit, AgentCake gives back what it can of the memory that it holds but no longer uses, at
+  most once every 10 minutes. At 80% it does so again, even within those 10 minutes, and stops only if its memory is
+  still that high. Its log says how much memory it used before and after, and `/api/health`'s `memory` shows the last
+  time since AgentCake last started. This usually frees only a few MB, so the restart at 80% is what keeps AgentCake
+  within its limit.
+- Judging a session at the default `max_events_per_session`, 200,000 records in each stream, takes about 580 MB. So on a
+  server whose memory limit is under about 1 GB, it can reach the restart at 80%. To avoid that, lower
+  `max_events_per_session`, for example to 100,000.
+- With the new `deploy/cake.service`, systemd watches too. AgentCake tells systemd when it's ready, and every 10 seconds
+  while its listeners answer. If it stops for 2 minutes, systemd ends it and starts it again, and the stack of each of
+  its threads goes to the journal.
+- On Linux, AgentCake turns off transparent huge pages for its own process, and glibc's malloc keeps at most 2 arenas
+  for it, as `MALLOC_ARENA_MAX=2` does. Before, Linux could back its memory with 2 MB pages even where it used little
+  of one, and each of up to 16 arenas on 2 CPUs kept the memory freed in it.
+- AgentCake keeps the browser and system names of at most 4,096 short User-Agents in memory. Before, it kept every
+  User-Agent it had seen.
+- On a server, `agentcake doctor` shows how much memory AgentCake uses and its limit. It warns at 60% of the limit, and
+  when AgentCake restarted itself in the last 7 days. `/api/health` gains `memory`. For details, see "Memory" in
+  [`SERVER.md`](SERVER.md#memory).
+
+### AgentCake's image
+
+- Each release's image is `ghcr.io/tartini-ai/agentcake:<version>`, for `linux/amd64` and `linux/arm64`. The tag
+  `latest` names the newest release. Each release's `docker-compose.yml` names its own version.
+- GitHub builds the image when the release is published, from the release folder's `Dockerfile` and the wheel in its
+  `dist/`, after it checks both against `SHA256SUMS`. Before it publishes the image, it runs it on both platforms and
+  checks that the image holds every file of the wheel with the wheel's bytes, except `RECORD`, which pip writes again.
+  Once a version's image is published, it never changes.
+- GitHub signs the image's build provenance. To check the image that your server runs, see "AgentCake's image" in
+  [`SERVER.md`](SERVER.md#agentcakes-image): you print the image's digest and check it with `gh attestation verify`.
+- To build the image on the server instead, run `docker compose build` in the release folder before
+  `docker compose up -d`. `docker compose up -d` also builds it when it can't download it.
+- The local page's commands for a server now say `docker compose pull` too.
+
 ## 0.6.5
 
 Deleting a session no longer damages AgentCake's settings. Anthropic's hosted browser is shown as Claude Duet. When a

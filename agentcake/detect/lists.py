@@ -15,6 +15,8 @@ release's own and this version's list build made it (lists_recipe: an update an 
                              people also use by hand; by_design: the environment rules that browser matches by
                              design, measured), a dict with id None and `conflict` when the User-Agent declares
                              several, or None
+    .ua_hints(ua)        -> [{id, name}] of the forged shapes it has; both read a User-Agent only as far as an
+                             upload keeps one (data/sizes.json)
     .match_ip(address)   -> {range, range_id, range_kind, operator, verifies, ranges, cloud, cdn, relay}; else None
     .signer(host)        -> {host, name, ..., keys, keys_fetched_at} or None; .key_directories() -> {host: [JWK]}
     .status(max_age_days, today) -> {built, age_days, max_age_days, stale, location, sources, skipped}
@@ -37,7 +39,7 @@ import json
 import os
 import re
 
-from agentcake import paths
+from agentcake import datafiles, paths
 from agentcake.detect import lists_compat, lists_recipe
 from agentcake.detect.lists_spans import network_span
 
@@ -124,6 +126,12 @@ class _Range:
 
 def _inside(span, other):
     return span != other and other[0] <= span[0] and span[1] <= other[1]
+
+
+def _as_kept(ua):
+    """A User-Agent as far as an upload keeps one (data/sizes.json max_chars.user_agent), whatever length a page
+    reported."""
+    return ua[:datafiles.sizes()["max_chars"]["user_agent"]]
 
 
 def _address(value):
@@ -214,7 +222,7 @@ class Lists:
         Googlebot), and a tool anyone runs (HeadlessChrome, curl) gives way to a named product."""
         if not ua:
             return None
-        hits = []
+        ua, hits = _as_kept(ua), []
         for entry, patterns in self._matchers:
             spans = [span for span in (p.find(ua) for p in patterns) if span]
             if spans:
@@ -256,7 +264,8 @@ class Lists:
 
     def ua_hints(self, ua):
         """Shapes of a malformed or forged User-Agent: weak signals for the reasons, never a name."""
-        return [{"id": hint["id"], "name": hint["name"]} for hint, regex in self._hints if regex.search(ua or "")]
+        ua = _as_kept(ua or "")
+        return [{"id": hint["id"], "name": hint["name"]} for hint, regex in self._hints if regex.search(ua)]
 
     def sources(self):
         return self._sources

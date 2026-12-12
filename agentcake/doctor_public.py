@@ -23,7 +23,9 @@ The subdomain route (public_url set), seven lines in the order a visit takes:
                        for that status (CloudFront's 403: the behavior's Allowed HTTP methods);
   6 visitor address    the address AgentCake saw for that upload is not a CDN's (only its network class is kept);
   7 recent visitors    the protection net's state in /api/health, "address_check" (AgentCake's own check that most
-                       recent sessions do not come from a CDN's address): failed there, failed here.
+                       recent sessions do not come from a CDN's address): failed there, failed here;
+  then Memory          on Linux, serve's memory against the most it may hold, and the restarts its watch made
+                       (doctor_memory.py, liveness.py), on either route.
 A check that finds several problems (CORS: either answer; the self-check: changed headers, an answer cake.js sends the
 upload again on, a made-up X-Cake-JA4 taken) says each on a line of its own, under the check's name: each line is at
 most 5 sentences and 54 words as doctor prints it (tests/test_doctor_line_length.py).
@@ -41,7 +43,7 @@ import ssl
 from http import HTTPStatus
 from urllib.parse import urlsplit
 
-from agentcake import doctor_platforms, netfacts, paths
+from agentcake import doctor_memory, doctor_platforms, netfacts, paths
 from agentcake.address_check import CDN
 from agentcake.datafiles import load
 from agentcake.doctor_lines import SKIP, WARN, bounded, said, skipped
@@ -79,7 +81,7 @@ def public_header(c):
 def public_checks(c, health, net=None):
     net = net or Network()
     lines = subdomain_checks(c, health, net) if c.get("public_url") else path_checks(c, health, net)
-    return lines + [visitors_check(c, health)]
+    return lines + [visitors_check(c, health)] + doctor_memory.lines(health, c)
 
 
 def subdomain_checks(c, health, net):

@@ -6,14 +6,20 @@ Uses the examples of RFC 9421 sections 2.1, 2.1.2 and 2.2 and checks the whole s
 and draft-ietf-webbotauth-httpsig-protocol-01 E.2.1 and E.2.2. Any component that cannot be derived exactly as the
 RFC says raises ComponentError, so a signature over it can never be reported as verified or as forged.
 """
-import json, os, sys, unittest
+import contextlib, itertools, json, os, re, sys, traceback, unittest
+from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
+import long_input  # noqa: E402
 from agentcake.detect import httpsig, sfv  # noqa: E402  (the repository root has to be on sys.path first)
 
 VECTORS_DIR = os.path.join(ROOT, "tests", "vectors", "web-bot-auth")
+LINE_CHARS = 1 << 15  # a long header line (http.server reads lines of up to 64 KiB)
+COMPONENTS = 2000  # components in one Signature-Input
+FOLD_LETTERS, FOLD_LONGEST = " \t\r\na", 6  # every line of up to six of these is folded as the rule says
 
 
 def load(name):
@@ -163,6 +169,66 @@ class FieldComponents(unittest.TestCase):
             req = request(headers=[("X-Bad", value)])
             with self.subTest(value), self.assertRaises(httpsig.ComponentError):
                 httpsig.component_value(req, identifier('"x-bad"'))
+
+    def test_obsolete_line_folding_is_replaced_as_section_2_1_says(self):
+        # the one-pass pattern against the rule as written, on every short line of blanks, line breaks and a letter
+        rule = re.compile(r"[ \t]*\r?\n[ \t]+")
+        for length in range(FOLD_LONGEST + 1):
+            for letters in itertools.product(FOLD_LETTERS, repeat=length):
+                line = "".join(letters)
+                self.assertEqual(httpsig.OBSOLETE_FOLD.sub(" ", line), rule.sub(" ", line), repr(line))
+
+    def test_a_covered_field_is_read_in_bounded_time_on_long_input(self):
+        req = request(headers=[("X-Long", "a" + long_input.repeated(" \t", LINE_CHARS) + "b")])
+        value, took = long_input.seconds(httpsig.component_value, req, identifier('"x-long"'))
+        self.assertEqual(len(value), LINE_CHARS + 2)
+        self.assertLess(took, long_input.LONG_INPUT_S)
+
+    def test_components_are_derived_in_bounded_time_on_long_input(self):
+        names = [f"k{i}" for i in range(COMPONENTS)]
+        req = request("/?" + "&".join(f"{name}=1" for name in names),
+                      headers=[("X-Dict", ", ".join(f"{name}=1" for name in names))])
+        for component in ('"x-dict";key="{}"', '"@query-param";name="{}"'):
+            covered = sfv.parse_dictionary("x=(" + " ".join(component.format(name) for name in names) + ")")["x"]
+            base, took = long_input.seconds(httpsig.signature_base, req, covered)
+            self.assertEqual(base.count("\n"), COMPONENTS)
+            self.assertLess(took, long_input.LONG_INPUT_S, component)
+
+    def test_a_request_reads_each_field_its_members_and_its_query_once(self):
+        # each signature of a request rebuilds its own base (webbotauth.verify_request); a field, its Dictionary
+        # members and the query are read once a request all the same, whether the read gives a value or an error
+        req = request("/?a=1&b=2", headers=[("X-Dict", "a=1, b=2"), ("X-Odd", "a=1,"), ("X-Bad", "a\x7f")])
+        signatures = [sfv.parse_dictionary(f"x={text}")["x"] for text in (
+            '("x-dict" "x-dict";key="a" "@query-param";name="a")', '("x-dict";key="b" "@query-param";name="b")',
+            '("x-odd";key="a")', '("x-bad")')]
+        with contextlib.ExitStack() as stack:
+            reads = {name: stack.enter_context(mock.patch.object(httpsig, name, wraps=getattr(httpsig, name)))
+                     for name in ("_combined", "_members", "_query_values")}
+            rounds = [[self.answer(req, covered) for covered in signatures] for _ in range(3)]
+        self.assertEqual([len(answer) > 0 for answer in rounds[0]], [True] * 4)
+        self.assertEqual([answer.startswith("error: ") for answer in rounds[0]], [False, False, True, True])
+        self.assertEqual(rounds[1:], [rounds[0]] * 2)
+        self.assertEqual({name: read.call_count for name, read in reads.items()},
+                         {"_combined": 3, "_members": 2, "_query_values": 1})
+
+    def test_a_read_that_failed_is_raised_again_from_where_it_failed(self):
+        req, covered = request("/", headers=[("X-Bad", "a\x7f")]), sfv.parse_dictionary('x=("x-bad")')["x"]
+        depths = []
+        for _ in range(3):
+            try:  # not assertRaises, which keeps the error without its traceback
+                httpsig.signature_base(req, covered)
+            except httpsig.ComponentError as error:
+                depths.append(len(traceback.extract_tb(error.__traceback__)))
+        self.assertEqual(depths, depths[:1] * 3)
+        self.assertGreater(depths[0], 1)
+
+    @staticmethod
+    def answer(req, covered):
+        """The base of one signature, or its error's message."""
+        try:
+            return httpsig.signature_base(req, covered)
+        except httpsig.ComponentError as error:
+            return f"error: {error}"
 
 
 class SignatureBase(unittest.TestCase):

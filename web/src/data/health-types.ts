@@ -39,4 +39,13 @@ export type Health = {
     update_command: string
     database: { month?: string; months_old?: number; stale?: boolean; built_at?: string; folder?: string; errors?: string[] } | null
   }
+  /** What serve holds of its own and the most it may hold (null both off Linux), the restarts its watch made
+   *  (liveness.py), oldest first, and the last time it freed memory, the step before a restart for memory
+   *  (memory_reclaim.py), null before the first since serve started. */
+  memory: {
+    used_bytes: number | null
+    limit_bytes: number | null
+    restarts: { at_ms: number; why: "memory" | "stalled"; used_bytes?: number; limit_bytes?: number; address?: string }[]
+    reclaim: { at_ms: number; before_bytes: number; after_bytes: number; limit_bytes: number; took_ms: number } | null
+  }
 }

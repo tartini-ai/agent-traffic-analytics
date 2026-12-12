@@ -25,6 +25,7 @@ from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+import long_input  # noqa: E402
 from api_client import Client  # noqa: E402
 from cake_home import scratch  # noqa: E402
 from agentcake import dashboard_password, datafiles, delete, store  # noqa: E402  (api_client puts the repository first)
@@ -59,6 +60,18 @@ class Hashing(unittest.TestCase):
         record = dashboard_password.made(GOOD, NOW_MS, EMAIL)
         for other in (GOOD + " ", GOOD.upper(), "violet tractor midnight harbou", ""):
             self.assertFalse(dashboard_password.matches(other, record), repr(other))
+
+    def test_a_password_longer_than_max_chars_never_matches_and_is_not_read(self):
+        record, most = dashboard_password.made(GOOD, NOW_MS, EMAIL), dashboard_password.settings()["max_chars"]
+        with mock.patch.object(unicodedata, "normalize", side_effect=AssertionError("read")):
+            self.assertFalse(dashboard_password.matches(GOOD + "x" * most, record))
+
+    def test_a_password_is_checked_in_bounded_time_on_long_input(self):
+        record = dashboard_password.made(GOOD, NOW_MS, EMAIL)
+        long = "e" + long_input.repeated("\u0301\u0316")  # one letter, then marks of two classes in turn
+        right, took = long_input.seconds(dashboard_password.matches, long, record)
+        self.assertFalse(right)
+        self.assertLess(took, long_input.LONG_INPUT_S)
 
     def test_the_record_keeps_the_algorithm_its_parameters_its_salt_when_it_was_set_and_the_email(self):
         record = dashboard_password.made(GOOD, NOW_MS, f"  {EMAIL} ")
@@ -143,6 +156,13 @@ class NewPassword(unittest.TestCase):
     def test_fewer_than_15_characters_are_refused(self):
         self.assertIsNotNone(self.problem("tractor harbou"))  # 14
         self.assertIsNone(self.problem("tractor harbour"))  # 15
+
+    def test_more_than_max_chars_are_refused_as_typed(self):
+        most = dashboard_password.settings()["max_chars"]
+        self.assertIsNone(self.problem(("violet tractor " * most)[:most]))
+        with mock.patch.object(unicodedata, "normalize", side_effect=AssertionError("read")):
+            self.assertEqual(self.problem(("violet tractor " * most)[:most + 1]),
+                             f"The password can have at most {most:,} characters.")
 
     def test_characters_are_counted_not_bytes(self):
         self.assertIsNotNone(self.problem("é" * 7 + "猫" * 7))  # 14 characters, 35 bytes of UTF-8

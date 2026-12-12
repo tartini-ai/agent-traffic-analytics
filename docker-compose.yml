@@ -6,7 +6,8 @@
 #
 #   1. A Linux server with Docker, and ports 80 and 443 open to the internet; this release folder on it, checked
 #      against SHA256SUMS. A DNS record that points cake.<your domain> at the server's address.
-#   2. That name in deploy/Caddyfile, in place of cake.example.com; then `docker compose up -d`.
+#   2. That name in deploy/Caddyfile, in place of cake.example.com; then `docker compose pull` and
+#      `docker compose up -d`.
 #   3. AgentCake's settings (SERVER.md, "Settings"), then `docker compose restart agentcake`.
 #
 # Both run on the host's network. AgentCake's local page (dashboard, sessions, replay, settings) listens on 127.0.0.1,
@@ -15,15 +16,26 @@
 # 127.0.0.1:7879) when you open the dashboard at a web address too (SERVER.md, "At a web address"). Caddy takes 80
 # and 443.
 #
-# Modelled on PostHog 1.0.0's docker-compose.yml (github.com/PostHog/posthog, tag 1.0.0, commit ab887730, MIT): the
-# service is built from the Dockerfile beside this file and started with `docker compose up -d`. PostHog 1.0 left
-# HTTPS to a proxy of your own in front of it; here that proxy is the second service.
+# AgentCake's image is the one each release publishes, at this release's version: GitHub builds it from this folder's
+# Dockerfile and wheel (.github/workflows/image.yml), for linux/amd64 and linux/arm64, and `docker compose pull`
+# downloads it. When the server has no such image and can't download it (the release was published minutes ago, or
+# the server can't reach ghcr.io), `docker compose up -d` builds it from this folder, under the same name.
+# `docker compose build` builds it on purpose (SERVER.md, "AgentCake's image").
+#
+# Modelled on PostHog 1.0.0's docker-compose.yml (github.com/PostHog/posthog, tag 1.0.0, commit ab887730, MIT), whose
+# service started with `docker compose up -d`, and on PostHog's hobby install today, whose compose file pulls PostHog's
+# published image by its tag. PostHog 1.0 left HTTPS to a proxy of your own in front of it; here that proxy is the
+# second service.
 name: agentcake
 
 services:
   agentcake:
+    image: ghcr.io/tartini-ai/agentcake:0.6.6
     build: .
     network_mode: host
+    # Docker starts AgentCake again when it ends. A serve that stops answering for about a minute, or whose memory
+    # reaches 80% of mem_limit, ends itself for that (agentcake/liveness.py): at its memory limit a process can stop
+    # answering long before it is killed, and Docker's health check (Dockerfile) only marks the container unhealthy.
     restart: unless-stopped
     mem_limit: 600m
     # As NoNewPrivileges=true in deploy/cake.service: serve and the update process it starts can gain no privileges
