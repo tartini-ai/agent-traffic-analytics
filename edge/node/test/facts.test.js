@@ -11,8 +11,14 @@ const { options } = require("../defaults.json")
 const { mintToken, isPageRequest } = require("..")
 const { SECRET, NOW, CLIENT_IP, CHROME_PAGE, withHeaders, plainRequest, fetchRequest, payloadOf } = require("./helpers")
 
+const { trimmed } = require("../lib/request")
+
 const facts = async (request, extra = {}) => payloadOf(await mintToken(SECRET, request, { nowMs: NOW, id: "id-1", ip: CLIENT_IP, ...extra }))
 const NO_FETCH_METADATA = { "sec-fetch-site": null, "sec-fetch-mode": null, "sec-fetch-user": null, "sec-fetch-dest": null }
+const LONG_CHARS = 1 << 16 // a header value far longer than a real one (node:http stops at 16 KiB of headers; a site may allow more)
+const LONG_INPUT_MS = 2000 // the most one token may take on such a request: it takes milliseconds
+const TRIM_LETTERS = ["\t", "\n", "\r", " ", "a", "\u00a0"] // every value of up to TRIM_LONGEST of these is trimmed alike
+const TRIM_LONGEST = 6
 
 test("a top-level page gets a token: Sec-Fetch-Dest document, or a GET accepting text/html without fetch metadata", async () => {
   assert.equal(isPageRequest(plainRequest("/")), true, "Chrome's navigation")
@@ -129,4 +135,23 @@ test("botscent's verdict is kept in its own vocabulary only: a type, a name and 
   assert.deepEqual((await facts(plainRequest("/"), { verdict: { type: "human", reasons: [] } })).bs, { t: "human", a: null, r: [] })
   assert.equal((await facts(plainRequest("/"), { verdict: { type: "maybe" }, version: "bad version!" })).bs, null)
   assert.equal((await facts(plainRequest("/"), { version: "bad version!" })).bsv, null)
+})
+
+test("a value is trimmed of the given characters at both ends, as before", () => {
+  const rules = [["\t\n\r ", /^[\t\n\r ]+|[\t\n\r ]+$/g], ["\t ", /^[\t ]+|[\t ]+$/g]]
+  let values = [""]
+  for (let length = 0; length <= TRIM_LONGEST; length++) {
+    for (const value of values) for (const [characters, rule] of rules) assert.equal(trimmed(value, characters), value.replace(rule, ""), JSON.stringify(value))
+    if (length < TRIM_LONGEST) values = values.flatMap((value) => TRIM_LETTERS.map((letter) => value + letter))
+  }
+})
+
+test("a token is minted in bounded time on long input", async () => {
+  const long = "a" + " \t".repeat(LONG_CHARS / 2) + "b"
+  const request = plainRequest("/", withHeaders(CHROME_PAGE, { ...NO_FETCH_METADATA, accept: `text/html, ${long}`, "user-agent": long }))
+  const start = performance.now()
+  const payload = payloadOf(await mintToken(SECRET, request, { nowMs: NOW, id: "id-1", ip: CLIENT_IP }))
+  const elapsed = performance.now() - start
+  assert.ok(elapsed < LONG_INPUT_MS, `${elapsed} ms`)
+  assert.equal(payload.ua, long.replace(/\t/g, "").slice(0, options.cut.user_agent), "without its tabs, cut")
 })

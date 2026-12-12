@@ -19,7 +19,11 @@ from test_lists_overlap import exclusive_address, shared_address  # noqa: E402
 from verdict_cases import (CHATGPT_USER, CHROME_MAC, GOOGLEBOT, HEADLESS, MANUS, declared, evidence,  # noqa: E402
                            first_address, forged, verified)
 import cake_home  # noqa: E402
-from agentcake.detect import lists, verdict, verdict_identity, webbotauth  # noqa: E402
+import long_input  # noqa: E402
+from agentcake.detect import lists, shapes, verdict, verdict_identity, webbotauth  # noqa: E402
+
+PAGES = 50_000  # page views of one session, each with a User-Agent of its own (a session may keep 200,000 records)
+BIG = 2 ** 61 - 1  # a whole number far beyond what a JavaScript number holds exactly
 
 GPTBOT = "Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko); compatible; GPTBot/1.1; +https://openai.com/gptbot"
 OAI_SEARCHBOT = ("Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko); compatible; OAI-SearchBot/1.0; "
@@ -53,6 +57,21 @@ class FromSignals(unittest.TestCase):
     def test_nothing_recorded_gives_no_claims(self):
         self.assertEqual(verdict_identity.claims_from_signals({}),
                          {"user_agents": {"page": [], "collector": [], "server": []}, "platform": None})
+
+    def test_each_value_is_kept_once_in_order(self):
+        self.assertEqual(shapes.distinct(["b", "a", "b", 1, 1.0, True, [1], [1], {"x": 1}, {"x": 1}]),
+                         ["b", "a", 1, [1], {"x": 1}])
+        pages = [{"env": {"userAgent": ua}} for ua in ("b", "", "a", "b", 7)]
+        self.assertEqual(verdict_identity.claims_from_signals({"pages": pages})["user_agents"]["page"], ["b", "a"])
+
+    def test_claims_are_read_in_bounded_time_on_long_input(self):
+        # each page view with a User-Agent of its own, and as many with a number or a list in its place
+        agents = [f"{CHROME_MAC} {index}" for index in range(PAGES)]
+        pages = [{"env": {"userAgent": value}} for index, agent in enumerate(agents)
+                 for value in (agent, BIG * index if index % 2 else [index])]
+        claims, took = long_input.seconds(verdict_identity.claims_from_signals, {"pages": pages})
+        self.assertEqual(claims["user_agents"]["page"], agents)
+        self.assertLess(took, long_input.LONG_INPUT_S)
 
 
 class Names(unittest.TestCase):

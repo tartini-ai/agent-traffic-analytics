@@ -35,7 +35,8 @@ from cake.js on a page view where its mark watch ran, and from the recorder's ch
 a page view where it saw the indicator: markers.py). Header names and event types come from the rule table's "signals"
 section, and so do the page record fields that say how the site owner had set cake.js (script_settings: from cake.js
 only, a setting true when it was on for any page view of the visit; the lab's own scripts had no settings).
-hidden_input and pointer_input come from a page's raw input records (input_signals.py).
+hidden_input and pointer_input come from a page's raw input records (input_signals.py). Names, DOM lookups and header
+values are each kept once, in first-seen order; a page view keeps at most the DOM lookups cake.js sends (HOOK_HITS_MAX).
 """
 from __future__ import annotations
 
@@ -44,7 +45,7 @@ from collections import Counter, defaultdict, namedtuple
 from agentcake import addresses
 from agentcake.datafiles import load
 from agentcake.detect import hook_frames, interception, markers
-from agentcake.detect.shapes import count, is_finite, list_of, object_of
+from agentcake.detect.shapes import count, distinct, is_finite, list_of, object_of
 from agentcake.detect.env_rules import load_rules
 from agentcake.detect.input_signals import GEO_ITEM, GEO_LAYOUT, hidden_input, pointer_input
 
@@ -64,6 +65,7 @@ COLLECT_METHOD = "POST"
 USER_AGENT = load("data/edge.json")["headers"]["user_agent"]  # the upload header ua_as_page compares with the page's
 DOM_FIELDS = ("tag", "nattr", "attrs", "open_shadow", "disp", "parent", "how")
 HOOK_FLAGS = ("pptr", "utilityScript", "puppeteerEval")
+HOOK_HITS_MAX = load("data/cakejs.json")["script"]["env"]["hook"]["hits_max"]  # the DOM lookups cake.js keeps of a page
 # cake.js format v1: the signal records that hold what the lab sent in env.js's `snap.auto`, and the fields they hold
 # (docs/collect-format.md, "The research lab's field names"). `frames` is sent once per visit and holds for all of it.
 CAKE_AUTO_FIELDS = {"auto": ("globalsAtLoad", "errorStack", "docInterception"),
@@ -87,11 +89,8 @@ def _globals(scans):
     found = defaultdict(list)
     for scan in scans:
         for name, names in object_of(scan).items():
-            for item in list_of(names):
-                if isinstance(item, str) and item not in found[name]:  # a scan finds names, nothing else
-                    found[name].append(item)
-            found.setdefault(name, [])
-    out = {name: items for name, items in found.items() if not name.startswith(BOTD_PROP_PREFIX)}
+            found[name] += [item for item in list_of(names) if isinstance(item, str)]  # a scan finds names only
+    out = {name: distinct(items) for name, items in found.items() if not name.startswith(BOTD_PROP_PREFIX)}
     out["botd_props"] = sorted(name[len(BOTD_PROP_PREFIX):] for name, items in found.items()
                                if name.startswith(BOTD_PROP_PREFIX) and items)
     return out
@@ -113,12 +112,13 @@ def _auto(autos, frame_patterns):
         merged["runtimeEnableLeak"] = max(leaks, key=lambda leak: count(leak.get("rounds")))
     if "hookHits" in merged:  # only when the page's DOM methods were wrapped; flags and whose frames, not stacks
         hooks = []
-        for auto in autos:
-            for hit in (hit for hit in list_of(auto.get("hookHits")) if isinstance(hit, dict)):
-                flags = {"fn": hit.get("fn"), **{f: hit.get(f) for f in HOOK_FLAGS},
-                         **hook_frames.frames(hit.get("stack"), frame_patterns)}
-                if flags not in hooks:
-                    hooks.append(flags)
+        for hit in (hit for auto in autos for hit in list_of(auto.get("hookHits")) if isinstance(hit, dict)):
+            flags = {"fn": hit.get("fn"), **{f: hit.get(f) for f in HOOK_FLAGS},
+                     **hook_frames.frames(hit.get("stack"), frame_patterns)}
+            if flags not in hooks:
+                hooks.append(flags)
+                if len(hooks) == HOOK_HITS_MAX:  # cake.js sends at most this many for a page
+                    break
         merged["hookHits"] = hooks
     return merged
 
@@ -153,11 +153,11 @@ def _collect(requests, names, page_agents):
     headers = {name: {"present": 0, "values": []} for name in names}
     for request in requests:
         for name, value in _headers(request.get("headers"), names).items():
-            if value is None:
-                continue
-            headers[name]["present"] += 1
-            if value not in headers[name]["values"]:
+            if value is not None:
+                headers[name]["present"] += 1
                 headers[name]["values"].append(value)
+    for header in headers.values():
+        header["values"] = distinct(header["values"])
     out = {"requests": len(requests), "headers": headers}
     if page_agents:
         sent = headers.get(USER_AGENT) or {"present": 0, "values": []}

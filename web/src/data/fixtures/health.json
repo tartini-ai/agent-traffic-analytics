@@ -13,5 +13,9 @@
   "places": { "source": "missing", "update_command": "agentcake lists update", "attribution": null, "database": null },
   "updates": { "auto": true, "last": { "at": "2026-11-12T03:12:40+00:00", "how": "auto", "ok": true, "error": null,
                                       "parts": { "lists": "updated", "places": "updated" } },
-               "failures": 0, "failing": false }
+               "failures": 0, "failing": false },
+  "memory": { "used_bytes": 74448896, "limit_bytes": 629145600,
+              "restarts": [{ "at_ms": 1794456000000, "why": "stalled", "address": "127.0.0.1:8080" }],
+              "reclaim": { "at_ms": 1794459600000, "before_bytes": 446693376, "after_bytes": 437256192,
+                           "limit_bytes": 629145600, "took_ms": 12 } }
 }

@@ -14,7 +14,10 @@ from unittest import mock
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, HERE)
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
+import long_input  # noqa: E402
+from agentcake import datafiles  # noqa: E402
 from agentcake.detect import lists, lists_compat  # noqa: E402
 
 BUNDLED = os.path.join(HERE, "agentcake", "data", "lists")
@@ -256,6 +259,22 @@ class NamesTest(unittest.TestCase):
         with open(os.path.join(BUNDLED, "names.json"), encoding="utf-8") as f:
             names = json.load(f)
         self.assertEqual({h["id"] for h in names["hints"]} & {n["id"] for n in names["names"]}, set())  # none names
+
+    def test_a_user_agent_is_read_as_far_as_an_upload_keeps_one(self):
+        # names and hints read what the uploads' own User-Agent keeps (data/sizes.json): nothing past it
+        most, (ua, list_id) = datafiles.sizes()["max_chars"]["user_agent"], A7[0][:2]
+        self.assertEqual(self.snapshot.match_ua(" " * (most - len(ua)) + ua)["id"], list_id)
+        self.assertIsNone(self.snapshot.match_ua(" " * most + ua))
+        typo = "Mozlila/5.0"
+        hints = self.snapshot.ua_hints("x" * (most - len(typo)) + typo)
+        self.assertEqual([h["id"] for h in hints], ["mozlila-typo-ua"])
+        self.assertEqual(self.snapshot.ua_hints("x" * most + typo), [])
+
+    def test_a_user_agent_is_matched_in_bounded_time_on_long_input(self):
+        ua = long_input.repeated("Chrome/142.0 ChatGPT/1.0 Claude/1.0 ")
+        for read in (self.snapshot.match_ua, self.snapshot.ua_hints):
+            _, took = long_input.seconds(read, ua)
+            self.assertLess(took, long_input.LONG_INPUT_S, read.__name__)
 
 
 class AddressesTest(unittest.TestCase):

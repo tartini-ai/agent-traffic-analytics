@@ -33,15 +33,22 @@ function checkoutOpeningAlone() {
 }
 
 /** Plays checkoutOpeningAlone()'s session at 4× until playback waits for chunk n, which rrweb drew past: the frames
- *  stop before rrweb casts chunk n − 1's last event, and go on once the clock is well past chunk n's start, so rrweb's
- *  frame draws up to there before the clock's frame waits (open() with init: pumpFrames). */
+ *  stop before rrweb casts chunk n − 1's last event, and the page's clock moves on while they stand, so that their first
+ *  frame takes the playhead well past chunk n's start: rrweb's frame draws up to there before the clock's frame waits
+ *  (open() with init: [frameClock, pumpFrames]). The page's clock moves a frame at a time: on the machine's, a busy
+ *  machine that gave no frame for half a second took the playhead at 4× past chunk n − 1's last event in one frame,
+ *  before the frames could stop (12/9, load 157). Its frames are FRAME_MS long here: the run to the stop is 5 s of the
+ *  replay (a jump into chunk n − 1 would read chunk n too), 77 frames of a 60th of a second, more than a page on a 12×
+ *  slower CPU got within WAIT_MS (12/11), and 26 of 50 ms; at 4× a frame then takes the playhead 200 ms on, and the
+ *  frames have 9 more after the one that reaches the stop before rrweb would cast that last event. */
 async function waitPastOpening(page, { d, n, opensMs, lastEventMs }) {
-  const SPEED = 4, PAST_MS = 2000
+  const SPEED = 4, PAST_MS = 2000, FRAME_MS = 50
   await seekPaused(page, d.replay.chunks[n - 1].start_ms - 1000, d.timeline.duration_ms) // it reads up to chunk n − 1
   await pickSpeed(page, `${SPEED}×`)
+  await page.evaluate((ms) => { window.pageClock.frameMs = ms }, FRAME_MS)
   const stopped = await playThenHoldAt(page, lastEventMs - PAST_MS)
   assert.ok(stopped.at < lastEventMs, `the frames stopped before rrweb cast chunk ${n - 1}'s last event (at ${stopped.at} ms)`)
-  await wallPast(page, stopped.wall, (opensMs + PAST_MS - stopped.at) / SPEED)
+  await page.evaluate((ms) => window.advanceClock(ms), (opensMs + PAST_MS - stopped.at) / SPEED)
   await page.evaluate(() => window.releaseFrames())
   await page.waitForFunction((text) => document.body.textContent.includes(text), WAITING, { timeout: WAIT_MS })
 }
@@ -52,7 +59,7 @@ test("a chunk that opens a page the moment playback waits for it shows that page
   // and playing on from the wait has to cast them, not take the page for one that shows them all
   const session = checkoutOpeningAlone()
   const { detail, chunk, held } = session
-  const tab = await open(app, AGENT, { detail, chunk, wait: held.wait, init: pumpFrames })
+  const tab = await open(app, AGENT, { detail, chunk, wait: held.wait, init: [frameClock, pumpFrames] })
   try {
     await waitPastOpening(tab.page, session)
     held.release()
@@ -63,7 +70,7 @@ test("a chunk that opens a page the moment playback waits for it shows that page
 test("a chunk that opens a page the moment playback waits for it shows that page, paused there, after Pause in the wait", async () => {
   const session = checkoutOpeningAlone()
   const { opensMs, detail, chunk, held } = session
-  const tab = await open(app, AGENT, { detail, chunk, wait: held.wait, init: pumpFrames })
+  const tab = await open(app, AGENT, { detail, chunk, wait: held.wait, init: [frameClock, pumpFrames] })
   try {
     await waitPastOpening(tab.page, session)
     await clickInPage(tab.page, "Pause")

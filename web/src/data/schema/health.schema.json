@@ -5,7 +5,7 @@
   "description": "GET /api/health : read by `agentcake doctor` and the install check (the same fields as AgentCake 0.3.4); the pages don't use it.",
   "type": "object",
   "additionalProperties": false,
-  "required": ["ok", "version", "pid", "home", "site_key", "sessions", "real_sessions", "selfcheck_visits", "space", "address_check", "places", "updates"],
+  "required": ["ok", "version", "pid", "home", "site_key", "sessions", "real_sessions", "selfcheck_visits", "space", "address_check", "places", "updates", "memory"],
   "properties": {
     "ok": { "type": "boolean" },
     "version": { "$ref": "common.schema.json#/$defs/Text" },
@@ -84,6 +84,43 @@
         },
         "failures": { "$ref": "common.schema.json#/$defs/Count" },
         "failing": { "type": "boolean" }
+      }
+    },
+    "memory": {
+      "description": "What serve holds of its own, in memory or in swap (RssAnon plus VmSwap), and the most it may hold (its cgroup's memory limit, else the machine's memory), null both off Linux; the restarts its watch made (liveness.py), oldest first: when, why, and the memory or the listener's address; and the last time it freed memory, the step before a restart for memory (memory_reclaim.py), null before the first since serve started: when, its memory before and after, its limit, and how long it took.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["used_bytes", "limit_bytes", "restarts", "reclaim"],
+      "properties": {
+        "used_bytes": { "type": ["integer", "null"], "minimum": 0 },
+        "limit_bytes": { "type": ["integer", "null"], "minimum": 0 },
+        "restarts": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["at_ms", "why"],
+            "properties": {
+              "at_ms": { "$ref": "common.schema.json#/$defs/Ms" },
+              "why": { "enum": ["memory", "stalled"] },
+              "used_bytes": { "$ref": "common.schema.json#/$defs/Count" },
+              "limit_bytes": { "$ref": "common.schema.json#/$defs/Count" },
+              "address": { "$ref": "common.schema.json#/$defs/Text" }
+            }
+          }
+        },
+        "reclaim": {
+          "type": ["object", "null"],
+          "additionalProperties": false,
+          "required": ["at_ms", "before_bytes", "after_bytes", "limit_bytes", "took_ms"],
+          "properties": {
+            "at_ms": { "$ref": "common.schema.json#/$defs/Ms" },
+            "before_bytes": { "$ref": "common.schema.json#/$defs/Count" },
+            "after_bytes": { "$ref": "common.schema.json#/$defs/Count" },
+            "limit_bytes": { "$ref": "common.schema.json#/$defs/Count" },
+            "took_ms": { "$ref": "common.schema.json#/$defs/Ms" }
+          }
+        }
       }
     }
   }

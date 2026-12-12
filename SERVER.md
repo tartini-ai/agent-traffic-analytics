@@ -117,7 +117,7 @@ On the server, check the archive, unpack it, and add your subdomain to the Caddy
 sha256sum -c SHA256SUMS --ignore-missing
 tar -xzf agentcake-<version>.tar.gz
 cd agentcake-<version>
-sed -i 's/cake\.example\.com/cake.<your-domain>/' deploy/Caddyfile
+sed -i 's/^cake\.example\.com {/cake.<your-domain> {/' deploy/Caddyfile
 ```
 
 Make sure that the check prints `OK`. The release folder contains `docker-compose.yml`, `Dockerfile`, `deploy/Caddyfile`,
@@ -144,12 +144,19 @@ The file also holds a block for the dashboard at a web address. The block is off
 ### 4. Start AgentCake
 
 ```sh
-docker compose build
+docker compose pull
 docker compose up -d
 ```
 
-The first command builds the AgentCake image from the wheel in `dist/`. The second command starts two services on the
-server's host network: `agentcake` and `caddy`. Both services restart automatically after a reboot.
+The first command downloads AgentCake's image for this release, `ghcr.io/tartini-ai/agentcake:<version>`, and Caddy's
+image. The second command starts two services on the server's host network: `agentcake` and `caddy`. Both services
+restart automatically after a reboot.
+
+If the first command can't download AgentCake's image, it ends with an error. For example, a new release's image can
+take some minutes to appear. The second command then builds the image on the server from the release folder, which
+takes a few minutes.
+
+To check AgentCake's image, or to build it on the server on purpose, see [AgentCake's image](#agentcakes-image).
 
 To check the services, run `docker compose ps`. The `agentcake` service shows `healthy` when its local page responds.
 
@@ -203,6 +210,7 @@ Run doctor on the server to test the full setup. Doctor shows one line for each 
 - Doctor sends a test upload in the same way as your site's pages, and the headers arrive unchanged.
 - AgentCake receives each visitor's real IP address.
 - The subdomain doesn't open the dashboard.
+- AgentCake's memory is well under its limit, and AgentCake hasn't restarted itself lately. See [Memory](#memory).
 
 Each line shows PASS, WARN, FAIL, or SKIP. A FAIL line also explains how to fix the problem.
 
@@ -233,6 +241,62 @@ Then open http://127.0.0.1:7878/. A visit appears a few seconds after a visitor 
 
 To also open the dashboard at a web address of your own, such as `https://agentcake.example.com`, see
 [At a web address](#at-a-web-address). For both options, see [The dashboard](#the-dashboard).
+
+## AgentCake's image
+
+Each release publishes AgentCake's image on GitHub's container registry as `ghcr.io/tartini-ai/agentcake:<version>`,
+for 64-bit x86 servers (`linux/amd64`) and 64-bit Arm servers (`linux/arm64`). The tag `latest` names the newest
+release. The `docker-compose.yml` of each release names that release's version. Once a version's image is published,
+it never changes.
+
+GitHub builds the image from the release folder's `Dockerfile` and the wheel in its `dist/`, after it checks both
+against the release's `SHA256SUMS`. Before it publishes the image, it runs the image on both platforms. It also checks
+that the image holds every file of the wheel with the wheel's bytes. Only `RECORD`, the wheel's list of its files, is
+different, because pip writes it again when it installs the wheel. GitHub also signs a record of how it built the
+image, its build provenance.
+
+To check the image that your server runs:
+
+1. On the server, in the release folder, print the digest of the image that the `agentcake` service runs, and the
+   version that the published image carries as a label. The digest identifies the image's exact contents.
+
+   ```sh
+   docker image inspect \
+     --format '{{index .RepoDigests 0}} {{index .Config.Labels "org.opencontainers.image.version"}}' \
+     "$(docker inspect --format '{{.Image}}' "$(docker compose ps -q agentcake)")"
+   ```
+
+   The command prints the image's name with its digest, and then the version, such as
+   `ghcr.io/tartini-ai/agentcake@sha256:… 0.6.6`. If it prints an error instead, or no version after the digest, the
+   server built the image itself, because `docker compose pull` couldn't download it. Step 2 doesn't apply to such an
+   image. The check of the release archive against `SHA256SUMS` in [step 3](#3-copy-the-release-to-the-server) covers
+   it. To run the published image instead, run `docker compose pull` and `docker compose up -d` in the release folder,
+   and start again at step 1.
+
+2. On a computer with the [GitHub CLI](https://cli.github.com/), check the build provenance of that digest. The
+   GitHub CLI must be signed in to a GitHub account for this check. Any account works (`gh auth login`).
+
+   ```sh
+   gh attestation verify oci://ghcr.io/tartini-ai/agentcake@sha256:<digest> --repo tartini-ai/agent-traffic-analytics \
+     --cert-identity https://github.com/tartini-ai/agent-traffic-analytics/.github/workflows/image.yml@refs/tags/v<version>
+   ```
+
+   The check passes when this repository's workflow `.github/workflows/image.yml` signed the image's build
+   provenance, in its run for the release's tag. The command then exits with status 0. In a terminal, it also prints
+   `Verification succeeded!`.
+
+To build the image on the server on purpose, for example if the server can't reach ghcr.io, run this command in the
+release folder before `docker compose up -d`:
+
+```sh
+docker compose build
+```
+
+Docker Compose then uses this image and doesn't download one. The build uses only the `Dockerfile` and the wheel in
+`dist/`, and Docker downloads the base image, `python:3.14-slim`, from Docker Hub. An image that you build has a digest
+of its own, so the provenance check doesn't apply to it; check the release archive against `SHA256SUMS` instead, as in
+[step 3](#3-copy-the-release-to-the-server). When you upgrade, build the new release's image the same way, in place of
+`docker compose pull`, which would replace it with the published one.
 
 ## Install with systemd
 
@@ -335,8 +399,8 @@ Then follow steps 6 to 8.
 - Logs: Run `journalctl -u cake` for AgentCake and `journalctl -u caddy` for Caddy. AgentCake logs its listening
   addresses at startup and doesn't log requests.
 - Memory: `deploy/cake.service` caps AgentCake and the process it starts for the monthly update together at 600 MB
-  (`MemoryMax`), for a server with 1 GB. If the update's process reaches the limit, that process stops and AgentCake
-  keeps running. Change it without editing the file: `sudo systemctl set-property cake MemoryMax=800M`.
+  (`MemoryMax`), for a server with 1 GB. For what AgentCake does near the limit and how to change it, see
+  [Memory](#memory).
 
 To install the wheel in a virtual environment instead of unpacking it, run `sudo python3 -m venv /opt/cake/venv`. On
 Debian, run `sudo apt install python3-venv` first. Then run
@@ -390,7 +454,7 @@ Replace `203-0-113-10` with your server's IP address in the steps below. In step
 last command:
 
 ```sh
-sed -i 's/cake\.example\.com/cake.203-0-113-10.sslip.io/' deploy/Caddyfile
+sed -i 's/^cake\.example\.com {/cake.203-0-113-10.sslip.io {/' deploy/Caddyfile
 ```
 
 In step 5, set `site_domain` to your site's address, and set `public_url` to the sslip.io name:
@@ -999,8 +1063,8 @@ The server doesn't need an external IP address for incoming connections. The loa
 internal IP address, and you connect through IAP.
 
 However, the server needs outbound internet access, through an external IP address or NAT, such as Cloud NAT on Google
-Cloud. Docker uses this access to download the base image for AgentCake's image. AgentCake uses it to download the
-lists and the city database once a month.
+Cloud. Docker uses this access to download AgentCake's image from ghcr.io, or, when the server builds that image
+itself, its base image from Docker Hub. AgentCake uses it to download the lists and the city database once a month.
 
 If your server runs on AWS behind CloudFront, use its security group as the firewall. Allow the public port only from
 the AWS-managed prefix list `com.amazonaws.global.cloudfront.origin-facing`.
@@ -1160,6 +1224,7 @@ computer. It is the only place AgentCake writes: the service may write nowhere e
 | `lists/` | This folder holds the name and address lists that AgentCake downloads once a month or when you run `agentcake lists update`. AgentCake uses the newest lists here that it can read and that one update wrote whole, built the way this version builds them, if they were built on the day the release's lists were built or later. Otherwise it uses the release's lists. So after an upgrade, lists that the version before built differently aren't used. |
 | `geo/` | On a server, this folder contains the city database (DB-IP's IP to City Lite) and its notice. The monthly update and `agentcake lists update` download these files. |
 | `updates.json`, `updates.lock` | When the lists and the city database were last updated, and whether the update succeeded. The lock file keeps two updates from running at the same time. |
+| `restarts.json` | On a server, the last 20 times AgentCake restarted itself, and why. See [Memory](#memory). |
 
 ## Disk budget
 
@@ -1192,6 +1257,58 @@ Docker images, and the city database. Back up to a snapshot or another disk, not
   recorded, `/api/health`, the settings page and the dashboard say why (`"replays_stopped"` is `"disk"`), and
   `agentcake doctor` fails its disk line, with the floor and the free space. The floor counts everything on the disk,
   not only AgentCake, so with the sizes above it comes about 3 GB (Debian's share) before the budget is full.
+
+## Memory
+
+On a server, AgentCake runs as one process under a memory limit: 600 MB in `deploy/cake.service` (`MemoryMax`) and in
+`docker-compose.yml` (`mem_limit`), for a server with 1 GB. The limit also covers the process that AgentCake starts for
+the monthly update.
+
+At the limit, Linux first takes back the pages of the files that AgentCake reads, such as its own code and the
+database, and moves other memory to swap if the server has any. It reads them back when they're needed, over and
+over. Only when it can take back nothing more does it end
+the largest process: the update's, which AgentCake records as a failed update, or AgentCake, which systemd or Docker
+then starts again. Until then, AgentCake still runs, but it can wait so long for the disk that it answers nothing.
+Neither systemd nor Docker restarts a process that runs. So AgentCake watches itself:
+
+- Every 10 seconds, it sends each of its listeners a request that needs no database. When a listener hasn't answered
+  three times in a row, for about a minute, AgentCake stops with exit status 75.
+- When its own memory, swap included, reaches 70% of the limit, it gives back what it can of the memory that it holds
+  but no longer uses, at most once every 10 minutes. Its log says how much memory it used before and after. This
+  usually frees only a few MB.
+- When its memory reaches 80% of the limit, it gives back memory again, even within those 10 minutes. If its memory is
+  still at 80% or more, it stops with exit status 75 too. This restart is what keeps AgentCake within the limit. The
+  update's process isn't counted, so the limit can still be reached while an update runs. Then the first rule applies.
+- Before it stops, it writes the reason in its log and in `restarts.json` in the data folder.
+- systemd (`Restart=on-failure`) and Docker Compose (`restart: unless-stopped`) then start it again within seconds.
+  Started any other way, AgentCake stays stopped.
+- Meanwhile, a page that loaded AgentCake's script keeps a limited amount of what it couldn't send. It sends that once
+  AgentCake runs again, if the visitor still has a page of your website open in the same tab.
+
+With `deploy/cake.service`, systemd watches too (`Type=notify`, `WatchdogSec=120`). AgentCake tells systemd when it's
+ready, and then every 10 seconds while its listeners answer. If it stops telling systemd for 2 minutes, systemd ends it
+and starts it again. Each of its threads' stacks then goes to the journal. Releases before 0.6.6 don't tell systemd,
+so they need the unit file of their own release. Docker has no such watchdog: if AgentCake hangs so that its own watch
+stops too, Docker doesn't start it again.
+
+On Linux, AgentCake also turns off transparent huge pages for its own process, and glibc's malloc keeps at most 2
+arenas for it, as `MALLOC_ARENA_MAX=2` does. Huge pages back memory in 2 MB blocks, even where the process uses little
+of a block. Each arena keeps the memory freed in it for later.
+
+`agentcake doctor` shows how much memory AgentCake uses and the limit. It warns when AgentCake uses 60% of the limit,
+or restarted itself in the last 7 days. To see the restarts that AgentCake made itself, run
+`journalctl -u cake | grep "started again"`, or `docker compose logs agentcake | grep "started again"`. When systemd's
+watchdog ends AgentCake, the journal says `Watchdog timeout` instead.
+
+Judging a session takes memory in proportion to its records: about 280 MB for a session with 100,000 records in each
+stream, and about 580 MB for a session at the default `max_events_per_session`, 200,000 records in each stream. So on
+a server whose memory limit is under about 1 GB, judging a session near the default can reach the restart at 80%. To
+avoid that, lower `max_events_per_session`, for example to 100,000, as [Settings](#settings) says.
+
+On a server with more memory, raise the limit:
+
+- With systemd, run `sudo systemctl set-property cake MemoryMax=800M`. You don't need to edit the file.
+- With Docker Compose, change `mem_limit` in `docker-compose.yml`, and then run `docker compose up -d`.
 
 ## Backups
 
@@ -1243,8 +1360,17 @@ Before you upgrade, back up your data and check the new release against the new 
 
 With Docker Compose, unpack the new release into a separate folder next to the current one. Then add your subdomain to
 its `deploy/Caddyfile`, as in step 3. If you open the dashboard at a web address, also turn on the dashboard's block
-in that file, with the `sed` command in [At a web address](#at-a-web-address). In the old folder, stop the old
-containers:
+in that file, with the `sed` command in [At a web address](#at-a-web-address). In the new folder, download the new
+images while the old containers keep running:
+
+```sh
+docker compose pull
+```
+
+If it can't download AgentCake's image, it ends with an error. Then run `docker compose build` in the new folder. It
+builds the image there while the old containers keep running.
+
+In the old folder, stop the old containers:
 
 ```sh
 docker compose down
@@ -1254,14 +1380,19 @@ Then start the new containers in the new folder. With the path option, start onl
 it: run `docker compose up -d agentcake` in place of `docker compose up -d`.
 
 ```sh
-docker compose build
 docker compose up -d
 ```
 
 `docker compose down` removes the containers but not the volumes. The `agentcake-data` volume stores your data.
-Caddy's volume stores its certificates.
+Caddy's volume stores its certificates. The new containers use the same volumes, and AgentCake runs as the same user ID,
+10001, so it reads your data as before.
 
 After the upgrade, run the `agentcake` alias in the new release folder.
+
+The previous version's image stays on the server, so you can go back without downloading it again. Releases before
+0.6.6 built their image on the server, as `agentcake-agentcake`. When you no longer need to go back, remove the
+previous image to free its disk space: `docker image rm ghcr.io/tartini-ai/agentcake:<old version>`, or
+`docker image rm agentcake-agentcake` after an upgrade from a release before 0.6.6.
 
 With systemd, also unpack the new release into a separate folder, and run the commands below in it.
 
@@ -1314,10 +1445,10 @@ with the backup, not the previous program alone. Restore the backup before the p
   `sudo systemctl daemon-reload`. Then start the service. If you updated AgentCake's site or its `servers` lines in
   Caddy, make them match the previous release's `deploy/Caddyfile` again, and then check Caddy and reload it, or
   restart it, as after the upgrade.
-- With Docker Compose, the previous program is the previous release folder. Each release builds an image of the same
-  name, and Docker's containerd image store doesn't keep the previous image once the new one is built. Run
+- With Docker Compose, the previous program is the previous release folder, which names its own image. Run
   `docker compose down` in the new folder, and restore the backup. Then, in the previous folder, run
-  `docker compose build`, and then `docker compose up -d`, or `docker compose up -d agentcake` with the path option.
+  `docker compose up -d`, or `docker compose up -d agentcake` with the path option. A release before 0.6.6 builds its
+  image on the server, under one name for every release: in its folder, run `docker compose build` first.
 
 Coming from a version before 0.6.2, which counted each tab as a session of its own: as soon as it starts, AgentCake
 joins the tabs of the sessions it already has into sessions across tabs, in the background. First it copies `cake.db`

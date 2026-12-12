@@ -10,6 +10,7 @@ is no address here, so it cannot stop the judging of a session or the matching o
 """
 import ipaddress
 import re
+import unicodedata
 from urllib.parse import urlsplit
 
 from agentcake.detect.httpsig import DEFAULT_PORTS
@@ -19,6 +20,9 @@ DELIMITERS = frozenset("?#")  # protocol: a query's and a fragment's (RFC 3986 3
 # protocol: an authority without credentials (RFC 3986 3.2.2): an IP literal, whose zone is of unreserved characters
 # (RFC 6874 2), or a name of what a reg-name holds (a name's other letters IDNA writes), then a port
 AUTHORITY = re.compile(r"(?:\[[0-9A-Za-z:.%_~-]+\]|[0-9A-Za-z._~!$&'()*+,;=%\x80-\U0010ffff-]+)(?::[0-9]*)?")
+MOST_LABEL = 63  # protocol: the longest DNS label, written out (RFC 1035 2.3.4)
+NAMEPREP_UNICODE = unicodedata.ucd_3_2_0  # protocol: the Unicode version IDNA 2003's nameprep normalizes by (RFC 3491)
+LABEL_DOTS = re.compile("[.\u3002\uff0e\uff61]")  # protocol: what IDNA separates labels by (RFC 3490 3.1)
 
 
 def split(url):
@@ -39,9 +43,10 @@ def host(text, scheme=None, default=False):
     """A host as the signature's check compares it (its @authority): lower case, a name without one final dot (one
     with two names none), an IP address in its usual form, an IPv6 literal's zone as written, a name in its ASCII form
     (IDNA, as a browser sends it) when that form writes it back, else as it is (IDNA 2003 writes some names as no
-    browser does: ß as ss), an IPv6 address in brackets, as @authority writes it (RFC 3986 3.2.2), so that a host read
-    once reads the same when read again; with its port unless that is the scheme's default (RFC 9110 4.2.3), and with
-    default the scheme's default port written too, given or not (where a page was sent). None when none is given;
+    browser does: ß as ss; and a name with a label over 63 characters, which no DNS holds, is not written), an IPv6
+    address in brackets, as @authority writes it (RFC 3986 3.2.2), so that a host read once reads the same when read
+    again; with its port unless that is the scheme's default (RFC 9110 4.2.3), and with default the scheme's default
+    port written too, given or not (where a page was sent). None when none is given;
     UNREADABLE when one given cannot be read (no name, an address left open, a literal in brackets that is no IPv6
     address, a port that is not a number, or more than a host and a port: a path, a query, a fragment or credentials,
     which name no place; a ? or a # with nothing after it, a space or a control character too, which urlsplit drops,
@@ -94,6 +99,11 @@ def _name(name):
         pass
     if name.isascii():
         return name or None
+    labels = LABEL_DOTS.split(name)
+    if any(len(label) > MOST_LABEL for label in labels):
+        return name  # a label longer than DNS allows: as written, as IDNA would leave it
+    if any(not label.isascii() and NAMEPREP_UNICODE.normalize("NFKC", label) != label for label in labels):
+        return name  # a label nameprep changes (not in NFKC form) never writes back: as written, as below
     try:
         written = name.encode("idna").decode("ascii")
         return written if written.encode("ascii").decode("idna") == name else name

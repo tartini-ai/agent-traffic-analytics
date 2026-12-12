@@ -31,7 +31,7 @@ the uploads reached this computer's own listener straight from the browser (evid
 """
 from agentcake import datafiles
 from agentcake.detect import segment
-from agentcake.detect.shapes import is_measure, list_of, object_of
+from agentcake.detect.shapes import distinct, is_measure, list_of, object_of
 from agentcake.detect.verdict_text import reason
 from agentcake.units import MS_PER_S, PERCENT, S_PER_HOUR
 
@@ -96,11 +96,7 @@ def reasons(found, settings=None):
 
 
 def _distinct(values):
-    out = []
-    for value in values:
-        if value not in (None, "") and value not in out:
-            out.append(value)
-    return out
+    return distinct(value for value in values if value not in (None, ""))
 
 
 def _accepted(header):

@@ -9,7 +9,12 @@ import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import long_input  # noqa: E402
 from agentcake import addresses, log_match, visit_batches  # noqa: E402
+
+LONG_HOST = 1 << 13  # letters in one label of a host, far longer than DNS allows
+SHORT_LABELS = 1 << 15  # labels of one letter in a host, far more than DNS allows
 
 
 class Addresses(unittest.TestCase):
@@ -36,6 +41,31 @@ class Addresses(unittest.TestCase):
         self.assertEqual(log_match._first_urls(con, "s1"),  # (path, scheme, host, whole, mark, endpoint)
                          {"a": (None, None, None, False, None, None),
                           "b": ("/cart", "https", "shop.example", True, mark, "shop.example:443")})
+
+    def test_a_name_with_a_label_dns_cannot_hold_is_compared_as_written(self):
+        # IDNA writes no label over 63 characters (RFC 1035 2.3.4); a long name of shorter labels, label by label
+        self.assertEqual(addresses.host("bücher.example", "https"), "xn--bcher-kva.example")
+        name = "ü" * (addresses.MOST_LABEL + 1) + ".example"
+        self.assertEqual(addresses.host(name, "https"), name)
+        self.assertEqual(addresses.host(".".join(["bücher"] * 40), "https"), ".".join(["xn--bcher-kva"] * 40))
+
+    def test_a_name_idna_writes_in_another_form_is_compared_as_written(self):
+        for name in ("\ufdfa.example", "\ufb01le.example", "bu\u0308cher.example", "\uff42\u00fccher.example"):
+            self.assertEqual(addresses.host(name, "https"), name, ascii(name))
+        # nameprep reads Unicode 3.2 (RFC 3491), where a letter assigned later is one it keeps as it is
+        self.assertEqual(addresses.host("\u2c7c.example", "https"), "xn--zgj.example")
+
+    def test_a_host_is_read_in_bounded_time_on_long_input(self):
+        name = "".join(chr(0x4E00 + i) for i in range(LONG_HOST))  # one long label
+        host, took = long_input.seconds(addresses.host, name, "https")
+        self.assertEqual(host, name)
+        self.assertLess(took, long_input.LONG_INPUT_S)
+
+    def test_a_host_of_short_labels_is_read_in_bounded_time_on_long_input(self):
+        name = ".".join(["\ufdfa"] * SHORT_LABELS)
+        host, took = long_input.seconds(addresses.host, name, "https")
+        self.assertEqual(host, name)
+        self.assertLess(took, long_input.LONG_INPUT_S)
 
 
 if __name__ == "__main__":

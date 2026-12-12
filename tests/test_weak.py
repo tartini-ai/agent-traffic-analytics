@@ -17,8 +17,12 @@ sys.path.insert(0, os.path.join(ROOT, "tools"))
 
 import build_timezones  # noqa: E402
 import cake_home  # noqa: E402
+import long_input  # noqa: E402
 import verdict_cases as cases  # noqa: E402
 from agentcake.detect import verdict, weak  # noqa: E402
+
+PAGES = 50_000  # page views of one session, each with values of its own (a session may keep 200,000 records)
+BIG = 2 ** 61 - 1  # a whole number far beyond what a JavaScript number holds exactly
 
 CHROME = cases.CHROME_MAC
 QUIET = {"country": "US", "timezones": ["America/New_York"], "languages": ["en-US", "en"], "user_agents": [CHROME],
@@ -92,6 +96,15 @@ class EachSignal(unittest.TestCase):
         server = weak.facts({"pages": []}, requests, [], local=False)
         self.assertEqual(server["header_orders"], [])
         self.assertEqual(server["user_agents"], [CHROME])  # the other facts are read as before
+
+    def test_facts_are_read_in_bounded_time_on_long_input(self):
+        pages = [{"env": {"tz": f"{cases.CHROME_MAC} {index}", "languages": [f"x-{index}", BIG * index, [index]],
+                          "screen": {"w": index, "h": 1, "cd": index}}} for index in range(PAGES)]
+        pages += [{"env": {"screen": {"cd": value}}} for value in (BIG, BIG * 2, [1])]  # depths no screen has
+        found, took = long_input.seconds(weak.facts, {"pages": pages}, [], [])
+        self.assertEqual([len(found[name]) for name in ("timezones", "languages", "color_depths", "screens")],
+                         [PAGES] * 4)
+        self.assertLess(took, long_input.LONG_INPUT_S)
 
     def test_a_browser_that_does_not_claim_chrome_is_not_held_to_its_order(self):
         firefox = "Mozilla/5.0 (Macintosh; Intel Mac OS X 15.5; rv:146.0) Gecko/20100101 Firefox/146.0"

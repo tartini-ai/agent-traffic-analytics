@@ -18,7 +18,7 @@ import unittest
 from cake_server import ROOT, SERVER_MD, read
 from manual_docs import MANUAL_EN, MANUAL_ZH
 from test_install_docs import INSTALL_MD, README_MD, README_ZH, section
-from test_public_dashboard_docs import CHANGELOG_MD, newest_release
+from test_public_dashboard_docs import CHANGELOG_MD, release_entry
 
 HOSTING_MD = os.path.join(ROOT, "docs", "hosting.md")
 
@@ -27,6 +27,7 @@ COMPUTER_CHOICE = ("only on this computer, which records only the visits made on
                    "website's visits")
 FREE_BUT_SERVER = {README_MD: "AgentCake is free, but a public website needs a server to record its visits.",
                    README_ZH: "AgentCake 是免费的，但公开网站需要服务器来记录访问。"}
+CHANGELOG_RELEASE = "0.6.5"  # the release whose entry says CHANGELOG_ENTRY
 CHANGELOG_ENTRY = ("When your coding agent asks where AgentCake runs, it recommends a server, which receives the visits of "
                    "all your website's visitors. It says that AgentCake on your computer receives none of your website's "
                    "visits. It no longer calls your computer a trial or gives it a price.")
@@ -132,7 +133,7 @@ class WhereAgentCakeRuns(unittest.TestCase):
                 self.assertIn(opening, joined(text) if path == MANUAL_EN else text)
 
     def test_the_changelog_says_where_agentcake_runs(self):
-        self.assertIn(CHANGELOG_ENTRY, joined(newest_release(read(CHANGELOG_MD))))
+        self.assertIn(CHANGELOG_ENTRY, joined(release_entry(read(CHANGELOG_MD), CHANGELOG_RELEASE)))
 
     def test_server_md_opens_with_what_a_server_receives(self):
         opening = joined(self.docs[SERVER_MD].split("\n## ", 1)[0])

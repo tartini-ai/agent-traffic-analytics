@@ -6,9 +6,9 @@ Three facts the documents had drifted from, found when docs/hosting.md was writt
 `agentcake setup --print --site` edits (data/frameworks.json): one file of each router that setup recognizes, and no
 other file. With Cloudflare's proxy on AgentCake's record, the shipped Caddyfile reads each visitor's address and doctor
 answers with a warning, not a failure, so a document can recommend DNS only but never require it. The path option's
-server doesn't need an external address for connections that come in, but it does need a way out: Docker pulls the base
-image when it builds AgentCake's image, and AgentCake downloads the lists and the city database once a month
-(updates.py, with lists_auto_update on by default).
+server doesn't need an external address for connections that come in, but it does need a way out: Docker pulls
+AgentCake's image, or the base image when the server builds AgentCake's image itself, and AgentCake downloads the lists
+and the city database once a month (updates.py, with lists_auto_update on by default).
 """
 import json
 import os

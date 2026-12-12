@@ -1,10 +1,14 @@
 # AgentCake on a server as one container: the whole program (one process, one SQLite database) on python:3.14-slim,
-# installed from the release wheel. SERVER.md, "Install with Docker Compose", says how to build, set up and run it.
+# installed from the release wheel. SERVER.md, "Install with Docker Compose", says how to set up and run it.
 #
-# Build: put agentcake-<version>-py3-none-any.whl, checked against the release's SHA256SUMS, alone in dist/ next to
-# this file, then `docker build -t agentcake .`. Nothing is compiled: the wheel has no dependencies, and .dockerignore
-# lets only the wheel into the build. Nothing is downloaded but the base image. The city database the visitor's
-# country, region and city are looked up in is not in the image: AgentCake downloads it into the data volume at its
+# Each release publishes this image as ghcr.io/tartini-ai/agentcake:<version>, for linux/amd64 and linux/arm64: GitHub
+# builds this file in the published release folder (.github/workflows/image.yml), and docker-compose.yml pulls it.
+# To build it yourself, in the release folder (agentcake-<version>-py3-none-any.whl, checked against the release's
+# SHA256SUMS, alone in dist/ next to this file): `docker compose build`, which gives it the name docker-compose.yml
+# pulls, so Compose then uses that image (SERVER.md, "AgentCake's image"); `docker compose up -d` builds it too when it
+# can't pull it. Nothing is compiled: the wheel has no dependencies, and .dockerignore lets only the wheel into the
+# build. Nothing is downloaded but the base image. The city database the visitor's country, region and city are looked
+# up in is not in the image: AgentCake downloads it into the data volume at its
 # first check, minutes after it starts, as with systemd (agentcake/updates.py, while lists_auto_update is on;
 # `agentcake lists update` does it at once). Built into the image, it took most of a build's time and memory on a
 # server with 1 GB.
@@ -45,7 +49,8 @@ STOPSIGNAL SIGINT
 # `agentcake status` asks the local page's /api/health on the configured port: exit 0 when it answers, 1 when not. It
 # waits health_timeout_s for the answer, so a server that does not answer fails the check within seconds. The timeout
 # here is Docker's default, 30 s: on a server with one slow or shared CPU, starting the check's Python alone can take
-# seconds, and 5 s showed a working server as unhealthy.
+# seconds, and 5 s showed a working server as unhealthy. Docker only marks the container unhealthy then; a serve that
+# stops answering ends itself, so that the restart policy starts it again (agentcake/liveness.py, docker-compose.yml).
 HEALTHCHECK --interval=30s --timeout=30s --start-period=10s --retries=3 \
     CMD ["python3", "-I", "-m", "agentcake", "status"]
 # -I: nothing is imported from the working folder or PYTHON* variables, as in deploy/cake.service.

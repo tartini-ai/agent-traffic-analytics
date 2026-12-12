@@ -14,15 +14,17 @@
  * authorization value. Adapted from tartini.ai's cake-server-timing.js (toast_mvp branch cake-tartini, 01eafdb7).
  *
  */
+const { trimmed } = require("./request")
+
 const CONTROL = /[\u0000-\u001f\u007f]/g
 const HEADER_NAME = /^[a-z0-9-]+$/
 const IDENTIFIER = /^[a-z0-9][a-z0-9._-]*$/i
 const VERSION = /^[0-9A-Za-z.+-]+$/
-const OWS = /^[\t ]+|[\t ]+$/g // HTTP's optional whitespace; String.trim would also take other Unicode spaces, Python's strip others again
+const OWS = "\t " // HTTP's optional whitespace; String.trim would also take other Unicode spaces, Python's strip others again
 
 // The media types an Accept value lists, lower-cased, without parameters.
 function mediaTypes(accept) {
-  return new Set(String(accept || "").split(",").map((range) => range.split(";")[0].replace(OWS, "").toLowerCase()))
+  return new Set(String(accept || "").split(",").map((range) => trimmed(range.split(";")[0], OWS).toLowerCase()))
 }
 
 // A dot-file (a path segment starting with ".") or a static file by its extension.

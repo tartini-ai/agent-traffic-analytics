@@ -11,7 +11,9 @@ Supported: the derived components @method, @target-uri, @authority, @scheme, @re
 @query-param (with name), and header fields, whole or as one Dictionary member (key). Not supported, so an error: the
 sf and bs field parameters, trailers (tr), and req and @status, which only apply to responses.
 
-Input: a Request and the parsed Inner List of one Signature-Input member. Output: the signature base (str).
+Input: a Request and the parsed Inner List of one Signature-Input member. Output: the signature base (str), in time
+linear in the request's length. A field, its Dictionary members and the query are each read once per Request
+(Request.once), and so is one whose read fails.
 Part of Web Bot Auth verification, used by agentcake.detect.webbotauth. Written from RFC 9421; @query-param follows the
 application/x-www-form-urlencoded rules of the WHATWG URL Standard that RFC 9421 section 2.2.8 points to.
 """
@@ -26,7 +28,9 @@ from agentcake.detect import sfv
 # @authority leaves out the default port of the scheme (RFC 9421 2.2.3)
 DEFAULT_PORTS = {"http": 80, "https": 443}  # protocol: RFC 9110 4.2.1 and 4.2.2, default ports
 FORM_SAFE_BYTES = frozenset(b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789*-._")
-OBSOLETE_FOLD = re.compile(r"[ \t]*\r?\n[ \t]+")
+# obsolete line folding as RFC 9421 2.1 finds it, [ \t]*\r?\n[ \t]+: a fold starts where its blanks do, or right after
+# the fold before it (tests/test_httpsig.py checks that both give the same on every short line)
+OBSOLETE_FOLD = re.compile(r"(?<![ \t])[ \t]*\r?\n[ \t]+|\r?\n[ \t]+")
 FIELD_VALUE = re.compile(r"[\t -~]*")
 DERIVED_VALUE = re.compile(r"[ -~]*")
 
@@ -59,6 +63,23 @@ class Request:
         """The lines of the field ``name`` combined with ", " (RFC 9110 5.3), or None when it is absent."""
         values = self._fields.get(name)
         return None if values is None else ", ".join(value.strip(" \t") for value in values)
+
+    def once(self, key, make):
+        """make()'s outcome the first time key is asked for, then the same each time: its value, or the ValueError it
+        raised (a ComponentError, or text a component could not be read as)."""
+        if key not in self._made:
+            try:
+                self._made[key] = make(), None, None
+            except ValueError as error:
+                self._made[key] = None, error, error.__traceback__
+        value, error, where = self._made[key]
+        if error is not None:
+            raise error.with_traceback(where)  # from where make() raised it, each time
+        return value
+
+    @cached_property
+    def _made(self):
+        return {}
 
     @cached_property
     def _fields(self):
@@ -126,22 +147,30 @@ def _field_value(request, name, params):
     if name != name.lower():
         raise ComponentError(f"field names are lowercase in component identifiers: {name}")
     _only(params, {"key"}, name)
-    values = request.field_values(name)
-    if values is None:
-        raise ComponentError(f"the {name} field is absent")
-    combined = ", ".join(_canonical_line(name, value) for value in values)
+    combined = request.once(("field", name), lambda: _combined(request, name))
     if "key" not in params:
         return combined
     key = params["key"]
     if not isinstance(key, str) or isinstance(key, sfv.Token):
         raise ComponentError(f"the key of {name} must be a string")
-    try:
-        members = sfv.parse_dictionary(combined)
-    except sfv.ParseError as error:
-        raise ComponentError(f"the {name} field is not a Dictionary: {error}") from error
+    members = request.once(("members", name), lambda: _members(name, combined))
     if key not in members:
         raise ComponentError(f'the {name} field has no member "{key}"')
     return sfv.serialize(members[key])
+
+
+def _combined(request, name):
+    values = request.field_values(name)
+    if values is None:
+        raise ComponentError(f"the {name} field is absent")
+    return ", ".join(_canonical_line(name, value) for value in values)
+
+
+def _members(name, combined):
+    try:
+        return sfv.parse_dictionary(combined)
+    except sfv.ParseError as error:
+        raise ComponentError(f"the {name} field is not a Dictionary: {error}") from error
 
 
 def _canonical_line(name, value):
@@ -186,11 +215,19 @@ def _query_param(request, encoded_name):
     """The value of one query parameter, decoded then re-encoded (RFC 9421 2.2.8)."""
     if not isinstance(encoded_name, str) or isinstance(encoded_name, sfv.Token):
         raise ComponentError("@query-param needs a string name parameter")
-    _, query = _split_target(request.target)
-    values = [value for name, value in _form_pairs(query or "") if _form_encode(name) == encoded_name]
+    values = request.once(("query", None), lambda: _query_values(request)).get(encoded_name, [])
     if len(values) != 1:
         raise ComponentError(f'@query-param "{encoded_name}" occurs {len(values)} times, not once')
     return _form_encode(values[0])
+
+
+def _query_values(request):
+    """{encoded name: [decoded values]} of the request's query parameters, in order."""
+    _, query = _split_target(request.target)
+    found = {}
+    for name, value in _form_pairs(query or ""):
+        found.setdefault(_form_encode(name), []).append(value)
+    return found
 
 
 def _form_pairs(query):

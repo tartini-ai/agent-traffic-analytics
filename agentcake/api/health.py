@@ -9,14 +9,16 @@ on a server, whether the visitor's address it reads is a CDN's own (address_chec
 places: where visitors' countries, regions and cities come from (places.answer, with the city database in use,
 geoip.status): on a server without the city database, source "missing" and the command that downloads it; and
 updates: whether the lists and the city database are updated once a month, the last update and the failed runs in a
-row (updates.status).
+row (updates.status); and memory: what serve holds and the most it may hold (on Linux; None elsewhere), the restarts
+its watch made and the last time it freed memory (liveness.status: doctor warns near the limit, and of a recent
+restart).
 Like every /api answer it is for this computer only (answers.local_only).
 /healthz answers the load balancer's health check: "ok", nothing about the data.
 """
 import os
 from http import HTTPStatus
 
-from agentcake import __version__, address_check, config, geoip, paths, store, updates
+from agentcake import __version__, address_check, config, geoip, liveness, paths, store, updates
 from agentcake.api import answers, places
 from agentcake.responses import TEXT, Response
 from agentcake.space import space_status
@@ -39,7 +41,7 @@ def view(request):
                        "space": space, "address_check": checked,
                        "places": dict(places.answer(c), update_command=places.update_command(),
                                       database=geoip.status()),
-                       "updates": updates.status(c)})
+                       "updates": updates.status(c), "memory": liveness.status()})
 
 
 def healthz(request):
