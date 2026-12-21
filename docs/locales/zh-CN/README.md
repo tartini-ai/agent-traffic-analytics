@@ -9,7 +9,7 @@
 <div align="left">
 
 ```text
-请为此网站设置 AgentCake 0.6.8。请使用 curl 或 GitHub CLI 下载 https://raw.githubusercontent.com/tartini-ai/agent-traffic-analytics/v0.6.8/INSTALL.md 中的指南，然后按照指南逐步操作。如果下载失败，请申请网络访问权限。
+请为此网站设置 AgentCake 0.6.9。请使用 curl 或 GitHub CLI 下载 https://raw.githubusercontent.com/tartini-ai/agent-traffic-analytics/v0.6.9/INSTALL.md 中的指南，然后按照指南逐步操作。如果下载失败，请申请网络访问权限。
 ```
 
 </div>
@@ -136,7 +136,7 @@ HUMAN Security 发现，[来自 AI agent 和 agentic 浏览器的流量同比增
 如果网站在 Shopify 等平台上运行，请改为在新的空文件夹中执行相同的操作。
 
 ```text
-请为此网站设置 AgentCake 0.6.8。请使用 curl 或 GitHub CLI 下载 https://raw.githubusercontent.com/tartini-ai/agent-traffic-analytics/v0.6.8/INSTALL.md 中的指南，然后按照指南逐步操作。如果下载失败，请申请网络访问权限。
+请为此网站设置 AgentCake 0.6.9。请使用 curl 或 GitHub CLI 下载 https://raw.githubusercontent.com/tartini-ai/agent-traffic-analytics/v0.6.9/INSTALL.md 中的指南，然后按照指南逐步操作。如果下载失败，请申请网络访问权限。
 ```
 
 - 智能体将推荐部署方式，并列出[各项月费和总费用](../../hosting.md)。AgentCake 是免费的，但公开网站需要服务器来记录访问。
@@ -161,7 +161,7 @@ AgentCake 在你的电脑或服务器上根据四类线索判断谁在操作。
 
 访问数据只发往你自己的 AgentCake。AgentCake 不发送产品使用情况的遥测数据。
 
-- 不保存访问者输入的文字、按下的具体键、密码、卡号、Cookie 或访问者的 IP 地址。
+- 访问者在表单里输入的文字会被遮住。不保存按下的具体键、密码、卡号、Cookie 或访问者的 IP 地址。
 - 浏览器中的随机 ID 用于统计访问者，无需 Cookie。距上次访问满一年后，ID 就会过期。对于来源页面，只保留域名。
 - 注册前就能记录访问。只有在你选择 **Register and continue** 后，AgentCake 才会将你的注册信息发送给 Tartini AI，且仅发送一次。
 - 检查网站和每月下载公开的 agent 列表时会联网。在服务器上还会下载城市数据库。自动下载可在 **Settings** 中关闭。

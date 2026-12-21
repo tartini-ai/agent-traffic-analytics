@@ -275,7 +275,7 @@ def refresh(fetch, out=OUT, timezones=build_timezones.OUT):
     was written."""
     wheel = newest_wheel(fetch)
     zones, iana, zone_tab = read_wheel(checked(wheel, fetch), wheel["url"])
-    install(zones, out, build_timezones.text(zone_tab, iana), timezones)
+    install(zones, out, build_timezones.text(zone_tab, iana, build_timezones.other_names(zones, zone_tab)), timezones)
     return dict(wheel, iana=iana, zones=len(zones), listed=len(zone_tab))
 
 

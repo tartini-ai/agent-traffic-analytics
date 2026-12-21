@@ -70,6 +70,14 @@ class DerivedComponents(unittest.TestCase):
         self.assertEqual(self.value('"@authority"', request(authority="example.com:80", scheme="http")), "example.com")
         self.assertEqual(self.value('"@authority"', request(authority="[2001:DB8::1]:443")), "[2001:db8::1]")
 
+    def test_an_empty_port_is_the_default_one(self):
+        """RFC 3986 3.2.3 lets a port be empty, and RFC 9110 4.2.3 names http://EXAMPLE.com:/ as http://example.com/
+        written another way."""
+        for authority, sent in (("Example.com:", "example.com"), ("[2001:DB8::1]:", "[2001:db8::1]"), (":", ":")):
+            for scheme in ("https", "http"):
+                with self.subTest(authority=authority, scheme=scheme):
+                    self.assertEqual(self.value('"@authority"', request(authority=authority, scheme=scheme)), sent)
+
     def test_a_port_is_ascii_digits_read_as_text(self):
         """A Host anyone can send: a port of thousands of digits, or of digits int() refuses (\u00b2, which a header
         read as Latin-1 can hold), used to raise ValueError, which no caller of a component expects; it is no default

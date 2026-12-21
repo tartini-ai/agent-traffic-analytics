@@ -30,13 +30,13 @@ if (!\class_exists(Edge::class, false)) {
     /**
      * new Edge($options): secret (default: the CAKE_SERVER_TIMING_SECRET environment variable), clientIp(array $server)
      * (the visitor's address as the site knows it; without it the token has no network key), noStore, maxHeaderNames,
-     * cut, skipExtensions, secretEnv (cake_edge.json, "options"), and now / randomId / warn for tests and logs.
+     * skipExtensions, secretEnv (cake_edge.json, "options"), and now / randomId / warn for tests and logs.
      */
     final class Edge
     {
         /** The camelCase option a site passes, and its key under "options" in cake_edge.json. */
         private const OPTIONS = ['secretEnv' => 'secret_env', 'noStore' => 'no_store', 'maxHeaderNames' => 'max_header_names',
-            'cut' => 'cut', 'skipExtensions' => 'skip_extensions'];
+            'skipExtensions' => 'skip_extensions'];
         private const WIRING = ['secret', 'clientIp', 'now', 'randomId', 'warn'];
         // The one message that cannot come from the settings, since it says they could not be read.
         private const NO_SETTINGS = '[agentcake] cake_edge.json could not be read beside cake_edge.php: no token is sent';
@@ -243,10 +243,10 @@ if (!\class_exists(Edge::class, false)) {
                 $key = self::OPTIONS[$name] ?? null;
                 if ($key === null) {
                     $unknown[] = $name;
-                } elseif (!self::isRightKind($key, $value, $defaults['cut'])) {
+                } elseif (!self::isRightKind($key, $value)) {
                     $invalid[] = $name;
                 } else {
-                    $chosen[$key] = $key === 'cut' ? array_merge($chosen['cut'], $value) : $value;
+                    $chosen[$key] = $value;
                 }
             }
             $chosen['skip_extensions'] = array_map(function (string $extension): string {
@@ -260,7 +260,7 @@ if (!\class_exists(Edge::class, false)) {
             return $chosen;
         }
 
-        private static function isRightKind(string $key, $value, array $cut): bool
+        private static function isRightKind(string $key, $value): bool
         {
             switch ($key) {
                 case 'secret_env':
@@ -269,10 +269,6 @@ if (!\class_exists(Edge::class, false)) {
                     return is_bool($value);
                 case 'max_header_names':
                     return is_int($value) && $value >= 0;
-                case 'cut':
-                    return is_array($value) && array_filter($value, function ($length, $field) use ($cut): bool {
-                        return array_key_exists($field, $cut) && is_int($length) && $length > 0;
-                    }, ARRAY_FILTER_USE_BOTH) === $value;
                 default: // skip_extensions
                     return is_array($value) && array_filter($value, 'is_string') === $value;
             }

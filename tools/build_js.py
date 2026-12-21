@@ -31,6 +31,71 @@ SOURCE_MAP_PREFIX = "//# sourceMappingURL="
 SCOPED_OPEN = "  ;(function () {"
 SCOPED_CLOSE = "  }).call(SCOPE)"
 HIDE_LOADERS = "  var exports, module, define // the UMD wrapper below gives its export to SCOPE, not to a page loader"
+# The browser's own, for every part: a page's scripts may have a class, a function or a variable of such a name (class
+# Node {} in a list or a tree, class Blob {} in a game, const URL = '/api'). Its classes and constants leave the
+# window's property of that name as it is, so what the parts call by its bare name (WINDOW_NAMES) is read from the
+# window once, as cake.js starts. Its functions and vars take the property's place. So a DOM interface (NODE_NAMES) is
+# the one that the prototypes of a node lead to, by a property that it alone defines, and URL is read by the second name
+# that the URL standard gives it. The nodes are the document and its root element, not one made for it: a library may
+# have createElement give things of its own (the Shadow DOM of webcomponents.js 0.7). What changes while a page is open
+# (innerWidth, scrollY) the parts read from the window each time. One that can't be read (an ad blocker may have a
+# script stop as it reads it) is undefined, and the others are there all the same.
+# What the page has named so doesn't count for a node's property either (nativeValue): that is for the parts too.
+# Nothing here goes by Reflect or a list's find(), which pages had of their own before the browsers had them.
+# The document is the real one. Frameworks for micro-frontends (qiankun, micro-app, Garfish) run an app's scripts in a
+# sandbox and hand them a stand-in for it, which the browser's own functions refuse; its elements tell which document
+# they are of.
+NODE_NAMES = ("Node", "Document", "Element", "URL")
+WINDOW_NAMES = """
+AbortController Array ArrayBuffer Audio Blob Boolean CSSConditionRule CSSGroupingRule CSSMediaRule CSSRule
+CSSSupportsRule CompressionStream CustomEvent DataView Date DragEvent Error Float32Array Float64Array Function
+HTMLCanvasElement HTMLFormElement HTMLImageElement ImageData Int16Array Int32Array Int8Array Intl JSON Map Math MimeType
+MimeTypeArray MouseEvent MutationObserver Navigator Notification Number Object PluginArray Promise Proxy Reflect RegExp
+Response Set String Symbol TextEncoder URLSearchParams Uint16Array Uint32Array Uint8Array Uint8ClampedArray WeakMap
+WeakSet Worker cancelAnimationFrame clearInterval clearTimeout console createImageBitmap crypto customElements
+encodeURIComponent fetch getComputedStyle history isFinite matchMedia navigator performance requestAnimationFrame
+requestIdleCallback screen setInterval setTimeout
+""".split()
+OWN_NAMES = """\
+  var own = {}
+  'NAMES'.split(', ').forEach(function (name) {
+    try {
+      own[name] = window[name]
+    } catch (e) {}
+  })
+  var { NAMES } = own
+""".replace("NAMES", ", ".join(WINDOW_NAMES)) + """\
+  function definedBy(node, name) {
+    do node = Object.getPrototypeOf(node)
+    while (node && !Object.prototype.hasOwnProperty.call(node, name))
+    return node
+  }
+  function nativeValue(node, name) {
+    var property = Object.getOwnPropertyDescriptor(definedBy(node, name) || {}, name) || {}
+    return property.get ? property.get.call(node) : property.value
+  }
+  var document = (function () {
+    try {
+      if (nativeValue(handed, 'nodeType') === 9) return handed // protocol: DOCUMENT_NODE
+    } catch (e) {}
+    return handed.documentElement.ownerDocument
+  })()
+  var Node = definedBy(document, 'nodeType').constructor
+  var Document = definedBy(document, 'createElement').constructor
+  var Element = definedBy(nativeValue(document, 'documentElement'), 'getBoundingClientRect').constructor
+  var URL = window.webkitURL || window.URL"""
+
+# cake.js's own script element: as a loader tells it that runs the text itself (a sandbox), or as the browser does. Not a
+# picture that the page has named currentScript. The element's own name tells: a page may have an
+# Object.prototype.toString of its own.
+TAG = """\
+  var TAG = (function () {
+    var tag = handed.currentScript
+    try {
+      if (tag.localName === 'script') return tag
+    } catch (e) {} // none, or a frame of another site that the page has named so
+    return nativeValue(document, 'currentScript')
+  })()"""
 
 
 def load_config(path=CONFIG_PATH):
@@ -97,18 +162,19 @@ def build(config=None):
         f" Made by tools/build_js.py from agentcake/static/src/ and agentcake/data/cakejs.json; do not edit."
         f" Bundles {', '.join(p['name'] for p in vendored)}, whose licences follow. */",
         *(licence_comment(part) for part in vendored),
-        ";(function () {",
+        ";(function (handed) {",
         "  'use strict'",
         "  if (window.cake && window.cake.version) return // cake.js is already running on this page",
+        OWN_NAMES,
         "  var STARTED = performance.now() // cake.js reports how long its own first task took",
-        "  var TAG = document.currentScript",
+        TAG,
         f"  var CFG = {cfg}",
         f"  var RUNTIME = /*{marker}*/{{}}/*{marker}*/",
         f"  var BUILD = {json.dumps(build_id)}",
         "  var C = {}",
         "  var SCOPE = {}",
         *(wrap(part, text) for part, text in parts),
-        "})()",
+        "})(document)",
         "",
     ]
     return "\n".join(lines)

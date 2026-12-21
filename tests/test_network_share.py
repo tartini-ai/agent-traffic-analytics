@@ -114,6 +114,20 @@ class TheFoldersDevice(unittest.TestCase):
         not_there = {"/srv/cake": FileNotFoundError("No such file or directory")}
         self.assertEqual(self.read(lambda: network_share.device("/srv/cake"), not_there), "8:1")
 
+    @unittest.skipIf(os.name == "nt", "Windows has no mount list, and no such names")
+    def test_a_mount_points_name_may_be_any_bytes_but_a_line_feed(self):
+        """Linux names files in bytes: a name from an old system can be in Latin-1, and hold a form feed or a carriage
+        return, which end no line. os.path gives such a folder's path as os.fsdecode does."""
+        for name in (b"/mnt/Caf\xe9", b"/mnt/Caf\xc3\xa9", b"/mnt/a\x0cb", b"/mnt/a\rb", b"/mnt/a\xc2\x85b"):
+            line = b"41 22 0:40 / " + name + b" rw,relatime shared:20 - cifs //fileserver/share rw\n"
+            with self.subTest(name), tempfile.NamedTemporaryFile() as listed:
+                listed.write(MOUNTINFO.splitlines(keepends=True)[0].encode() + line)
+                listed.flush()
+                with mock.patch.object(network_share, "MOUNTINFO", listed.name), \
+                        mock.patch.object(network_share, "device", lambda path: None), \
+                        mock.patch.object(os.path, "realpath", lambda path: path):
+                    self.assertEqual(network_share.network_share(os.fsdecode(name + b"/.cake")), "cifs")
+
 
 class MacOS(unittest.TestCase):
     def test_the_mount_list_decides(self):

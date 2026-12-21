@@ -41,7 +41,7 @@ function loaded() {
 C.schedule = {
   /** Starts the queue at the page's load event (at once if the page has loaded already). */
   start: function () {
-    if (document.readyState === 'complete') loaded()
+    if (C.own(document, 'readyState') === 'complete') loaded()
     else C.listen(window, 'load', loaded, { once: true })
   },
   /** Queues fn to run in an idle period after load, after the tasks queued before it. */

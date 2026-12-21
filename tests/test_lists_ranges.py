@@ -7,6 +7,8 @@ CLOUDFRONT (CloudFront's edge servers), CLOUDFRONT_ORIGIN_FACING (the addresses 
 others. The AWS cloud range reads every prefix; Amazon CloudFront's range, a CDN, reads only its two services, so an
 address CloudFront sends a visit from is a CDN's (address_check.py, doctor) as Cloudflare's is. The sample below
 stands in for AWS's file, on the documentation ranges (RFC 5737, RFC 3849).
+
+DigitalOcean and iCloud Private Relay publish geofeeds (RFC 8805), Cloudflare plain lists of addresses.
 """
 import json
 import os
@@ -68,6 +70,30 @@ class AwsServices(unittest.TestCase):
         built = lists_ranges.build_ranges(recipe(CDN, CLOUD), fetches)
         self.assertEqual([entry["id"] for entry in built], ["aws-cloudfront", "aws"])
         self.assertEqual(fetches.count, 1)
+
+
+class Text(unittest.TestCase):
+    """A # begins a comment wherever it stands, to the end of its line (RFC 8805 2.1), and a blank line says nothing."""
+
+    def read(self, form, text):
+        spec = dict(CLOUD, format=form)
+        body = type("Response", (), {"body": text.encode("utf-8")})()
+        (found,) = lists_ranges.build_ranges(recipe(spec), lambda url: body)
+        return found["v4"] + found["v6"]
+
+    def test_a_geofeeds_first_fields_are_read(self):
+        for text in ("192.0.2.0/24,US,US-NJ,North Bergen,07047\r\n2001:db8::/32,NL,,,\r\n",
+                     '"192.0.2.0/24",US,US-NJ,"Bergen, North",07047\n\n2001:db8::/32\n',
+                     "# A feed\r\n  # of two ranges\r\n192.0.2.0/24,US,,, # the first\r\n2001:db8::/32 # the last",
+                     '\ufeff192.0.2.0/24,US,US-NJ,"Pier #5",07047\n \n2001:db8::/32,NL,,,\n'):
+            with self.subTest(text):
+                self.assertEqual(self.read("csv-first-column", text), ["192.0.2.0/24", "2001:db8::/32"])
+
+    def test_a_plain_lists_lines_are_read(self):
+        for text in ("192.0.2.0/24\n2001:db8::/32",
+                     "\ufeff# IPv4\r\n192.0.2.0/24\r\n\r\n  # IPv6\r\n2001:db8::/32 # all\r\n"):
+            with self.subTest(text):
+                self.assertEqual(self.read("lines", text), ["192.0.2.0/24", "2001:db8::/32"])
 
 
 class Bundled(unittest.TestCase):

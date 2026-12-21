@@ -247,12 +247,19 @@ class DashboardListener(unittest.TestCase):
                 self.assertEqual(gzip.decompress(answer.body), body)
                 self.assert_once_and_framed(answer)
 
-    def test_head_is_answered_as_before_without_a_coding(self):
-        for path in ("/api/settings", "/assets/app-1a2b.js"):
+    def test_head_has_the_headers_of_its_get_the_coding_too(self):
+        """RFC 9110 9.3.2: each the same, but the Date and the length of an API answer (its gzip is padded at random).
+        Without a login the API's is refused, as a GET is."""
+        for path, differ in (("/api/settings", ("Date", "Content-Length")), ("/assets/app-1a2b.js", ("Date",))):
             with self.subTest(path=path):
-                status, headers = self.head(path, {**OWN, **self.login})
-                self.assertEqual(status, 501)
-                self.assertNotIn("Content-Encoding", headers)
+                got, (status, headers) = self.get(path, {**OWN, **self.login}), self.head(path, {**OWN, **self.login})
+                self.assertEqual((status, headers["Content-Encoding"]), (200, "gzip"))
+                self.assertGreater(int(headers["Content-Length"]), 0)
+                for head in (headers, got.headers):
+                    for name in differ:
+                        del head[name]
+                self.assertEqual(headers.items(), got.headers.items())
+        self.assertEqual(self.head("/api/settings", OWN)[0], 401)
 
 
 if __name__ == "__main__":

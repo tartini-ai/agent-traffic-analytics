@@ -94,7 +94,7 @@ def public_check(c, health, net):
         root = cake_root(c)
         fix = text("doctor_dashboard_public_caddy", host=urlsplit(root).hostname, prefix=prefix)
     elif c.get("site_domain"):
-        root = doctor_public.SITE_ORIGIN.format(domain=c["site_domain"]) + prefix
+        root = doctor_public.website(c) + prefix
         fix = text("doctor_dashboard_public_path", prefix=prefix)
     else:
         return name, SKIP, doctor_public.no_site_domain()

@@ -9,29 +9,32 @@ is excluded and the range may wrap past midnight), on AC power when recompress_r
 /sys/class/power_supply; Windows: GetSystemPowerStatus; a machine without a battery, such as a server, counts as on AC
 power), with the load per CPU under recompress_max_load_per_cpu (Windows has no load average: there it counts as idle),
 and no batch received for recompress_quiet_ms (sessions.end_ms, open windows); Upkeep keeps what the night failed on,
-for it to wait for the next night (recompress.run). Chunks dropped to free space or by a retention give their file space
-back at the next round, by day as well (space.reclaim_if_due), and the bytes a mostly live file keeps become zeros
-(chunk_erase.py): on a server that is never quiet at night the bytes would otherwise never come back. So do the bytes of
-a write that was rolled back or that cake stopped in the middle of: the first round after a start notes the chunk files
-written since a round last did, this hour's included, and the first round of each hour those but the one now being
-written (chunk_erase.note_round).
+for it to wait for the next night (recompress.run). After old replays were masked, that work also writes cake.db anew
+(replay_rewrite.py). Chunks dropped to free space or by a retention give their file space back at the next round,
+by day as well (space.reclaim_if_due), and the bytes a mostly live file keeps become zeros (chunk_erase.py): on a server
+that is never quiet at night the bytes would otherwise never come back. So do the bytes of a write that was rolled back
+or that cake stopped in the middle of: the first round after a start notes the chunk files written since a round last
+did, this hour's included, and the first round of each hour those but the one now being written
+(chunk_erase.note_round).
 
 As soon as it starts, before its first round, it places in visits all the tab sessions an AgentCake older than 0.6.2
 recorded (visit_upgrade.py: after a backup), so that the dashboard's counts are right at once instead of after rounds
 of a few seconds every maintenance_tick_ms; each round places, for visit_upgrade_round_ms at most, any that are left
 (after a failed backup, or what an older AgentCake added since), takes the request targets out of the Web Bot Auth check
 details an AgentCake before 0.6.7 kept, until none is left, starting no batch once target_details_round_ms of the round
-have passed (target_details.py), gives the sessions that went quiet their final verdict (judging.tick: judge_quiet_s)
-and, with what is left of its limit, judges anew the sessions an older judge judged (after an upgrade, a few each
-round). Then it computes the likely intents that are missing or stale, the newest sessions first (visit_intent.refresh:
-data/intent.json refresh round_ms at most), and the sessions' active times the same way (visit_time.refresh:
-data/intent.json time_refresh round_ms at most), which the dashboard reads.
+have passed (target_details.py), masks in the replays what an AgentCake before 0.6.9 recorded though PRIVACY.md says it
+never does, and the secrets in the pages' stored addresses, for mask_round_ms at most (replay_cleanup.py), gives the
+sessions that went quiet their final verdict (judging.tick: judge_quiet_s) and, with what is left of its limit, judges
+anew the sessions an older judge judged (after an upgrade, a few each round). Then it computes the likely intents that
+are missing or stale, the newest sessions first (visit_intent.refresh: data/intent.json refresh round_ms at most), and
+the sessions' active times the same way (visit_time.refresh: data/intent.json time_refresh round_ms at most), which the
+dashboard reads.
 
-All of that, the placing of older sessions, the targets taken out of old check details, judging, intents, active
-times and the night work, waits after serve restarted soon after starting it several times in a row (restart_loop.py):
-its memory grows with the data, and what brought serve to its memory limit would bring it there again after each
-start. Meanwhile the rounds seal, note, give back space and checkpoint, as ever; the first round that need not wait
-begins the work, and it waits no more.
+All of that, the placing of older sessions, the targets taken out of old check details, the masking of old replays,
+judging, intents, active times and the night work, waits after serve restarted soon after starting it several times in
+a row (restart_loop.py): its memory grows with the data, and what brought serve to its memory limit would bring it there
+again after each start. Meanwhile the rounds seal, note, give back space and checkpoint, as ever; the first round that
+need not wait begins the work, and it waits no more.
 
 Upkeep.tick(now_ms) is one round; the tests call it with a clock and replaced probes, so nothing sleeps. A round that
 fails goes to cake.log, and the next one tries again; an error that cannot be written there (the disk full: cake.log is
@@ -45,8 +48,9 @@ import time
 import traceback
 from datetime import timedelta
 
-from agentcake import (chunk_erase, judge_stops, judging, liveness, process_memory, recompress, restart_loop, space,
-                       store, streams, target_details, visit_intent, visit_time, visit_upgrade)
+from agentcake import (chunk_erase, judge_stops, judging, liveness, process_memory, recompress, replay_cleanup,
+                       replay_rewrite, restart_loop, space, store, streams, target_details, visit_intent, visit_time,
+                       visit_upgrade)
 from agentcake.config import load_cfg
 from agentcake.storage_config import SETTINGS, now_ms as clock_ms, when
 from agentcake.units import MS_PER_S, S_PER_MIN
@@ -127,6 +131,7 @@ class Upkeep:
         self.next_heavy_ms = None
         self.noted = False  # whether a round since cake started noted the files written (chunk_erase.note_round)
         self.failed = {}  # what the night's recompression failed on, and when (recompress.run)
+        self.cleanup = replay_cleanup.Cleanup(cfg)
         self.restarts = liveness.restarts()  # as serve started, a lost stop counted (note_lost): the hold's source
         self.watched = liveness.watched(load_cfg())  # whether the young work is marked (restart_loop.mark)
         self.said = False  # whether the log said the hold (held)
@@ -152,9 +157,10 @@ class Upkeep:
     def tick(self, now_ms):
         """One round: seal quiet windows, note the chunk files written, give back the space of dropped chunks, the
         checkpoint a reader stopped; then, unless the work waits (held), the upgrade to visits, the targets taken out
-        of old check details, judging, the likely intents and the active times; at most every
-        maintenance_recompress_every_ms, the night work if it is time. A step that fails as a whole (a window that fails
-        is left on its own: streams.py) goes to cake.log and holds back none of the rest; the next round tries again."""
+        of old check details, the masking of old replays, judging, the likely intents and the active times; at most
+        every maintenance_recompress_every_ms, the night work if it is time. A step that fails as a whole (a window that
+        fails is left on its own: streams.py) goes to cake.log and holds back none of the rest; the next round tries
+        again."""
         started_ms = clock_ms()
         with store.LOCK:
             con = store.db()
@@ -179,6 +185,11 @@ class Upkeep:
             target_details.step(now_ms, deadline=time.monotonic() + budget)
         except Exception:  # the next round goes on where it stopped; judging and the night work must not wait for it
             _log_error()
+        budget = timedelta(milliseconds=self.cfg["mask_round_ms"]) / timedelta(seconds=1)
+        try:
+            self.cleanup.step(now_ms, deadline=time.monotonic() + budget)
+        except Exception:  # the next round goes on where it stopped; judging and the night work must not wait for it
+            _log_error()
         try:
             judging.tick(now_ms)
         except Exception:  # the next round judges again; the intents and the night work must not wait for it
@@ -200,6 +211,7 @@ class Upkeep:
                 con = store.db()
                 try:
                     space.reclaim(con, now_ms, self.cfg)  # a file Windows keeps for now: the next round tries again
+                    replay_rewrite.once(con, now_ms, self.cfg)
                 finally:
                     con.close()
 

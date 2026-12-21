@@ -91,7 +91,6 @@ and a test keeps them the same.
 | `clientIp` | none | A function of the `$_SERVER` array returning the visitor's address as your site knows it. Without it the token has no network key (`ik`). Never use the leftmost `X-Forwarded-For` entry: anyone can write it. |
 | `noStore` | `false` | `true` sets `Cache-Control: private, no-store` on HTML responses to page requests. See "Caching and 304". |
 | `maxHeaderNames` | `40` | How many header names `hn` keeps. |
-| `cut` | see `cake_edge.json` | The longest each value may be, by field (`user_agent`, `accept_language`, ...). |
 | `skipExtensions` | see `cake_edge.json` | Paths ending in these never get a token. |
 | `secretEnv` | `CAKE_SERVER_TIMING_SECRET` | The environment variable the secret is read from. |
 | `warn` | `error_log` | Where warnings go: an unknown option, a value of the wrong kind, a secret that is too short. |

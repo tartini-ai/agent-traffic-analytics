@@ -15,6 +15,7 @@ import json
 import unittest
 
 import geo_fixtures
+import long_input
 from web_uploads import MINUTE_MS, T0, TAB, UA_IPHONE, VISITOR, WebCase, upload
 from agentcake import config, geoip, streams, web_props
 
@@ -168,6 +169,13 @@ class Addresses(unittest.TestCase):
                          {"utm_source": ["x"], "gclid": ["1"]})
         self.assertEqual(web_props._domain("https://User@Shop.Example:8080/cart"), "shop.example:8080")
         self.assertEqual(web_props._domain(7), "")
+
+    def test_a_referrer_is_read_in_bounded_time_on_long_input(self):
+        """As far as a batch keeps its page's address: on Windows, Python takes seconds to split a long host beyond
+        ASCII."""
+        self.assertEqual(web_props._domain("https://shop.example/?q=" + long_input.repeated("\ufdfa")), "shop.example")
+        _, took = long_input.seconds(web_props._domain, "https://" + long_input.repeated("\ufdfa."))
+        self.assertLess(took, long_input.LONG_INPUT_S)
 
 
 if __name__ == "__main__":

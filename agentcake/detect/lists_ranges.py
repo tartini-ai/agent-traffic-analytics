@@ -6,13 +6,12 @@ CIDR blocks, kept in the lookup order of sources.json "ip_ranges".
 Formats: "prefixes" is Google's {"prefixes": [{"ipv4Prefix" | "ipv6Prefix"}]}, also used by OpenAI, Perplexity, Bing,
 Apple, DuckDuckGo and Ahrefs; "aws" and "oracle" are those clouds' own JSON, "aws" with only the prefixes of the
 services a range names when it names some (Amazon CloudFront's); "csv-first-column" (iCloud Private Relay,
-DigitalOcean) and "lines" (Cloudflare) are text; "sail" is a SAIL file (draft-kelley-webbotauth-sail-00, Anthropic):
-the prefix sets of the one named service. Like PostHog's refresh_bot_ip_ranges.py (PostHog/posthog 241e18e,
-products/web_analytics/scripts/, MIT outside ee/; the idea and its two floors, kept in sources.json), an agent's or
-bot's list holding a block wider than the floor is refused as an upstream mistake.
+DigitalOcean), a geofeed (RFC 8805), and "lines" (Cloudflare) are text, a # in either beginning a comment to the end of
+its line; "sail" is a SAIL file (draft-kelley-webbotauth-sail-00, Anthropic): the prefix sets of the one named service.
+Like PostHog's refresh_bot_ip_ranges.py (PostHog/posthog 241e18e, products/web_analytics/scripts/, MIT outside ee/; the
+idea and its two floors, kept in sources.json), an agent's or bot's list holding a block wider than the floor is
+refused as an upstream mistake.
 """
-import csv
-import io
 import ipaddress
 import json
 
@@ -42,12 +41,13 @@ def _oracle(text, spec):
 
 
 def _csv_first_column(text, spec):
-    rows = csv.reader(io.StringIO(text))
-    return [row[0] for row in rows if row and row[0].strip() and not row[0].startswith("#")], {}
+    """Each line's first field, an address block: it has no comma in it, so a CSV field's quotes only frame it."""
+    return [line.partition(",")[0].strip().strip('"') for line in _lines(text, spec)[0]], {}
 
 
 def _lines(text, spec):
-    return [line.strip() for line in text.splitlines() if line.strip() and not line.startswith("#")], {}
+    lines = (line.partition("#")[0].strip() for line in text.splitlines())
+    return [line for line in lines if line], {}
 
 
 def _sail(text, spec):
@@ -102,7 +102,7 @@ def build_ranges(recipe, fetch):
     for spec in recipe["ranges"]:
         for url in spec["urls"]:
             if url not in fetched:
-                fetched[url] = fetch(url).body.decode("utf-8")
+                fetched[url] = fetch(url).body.decode("utf-8-sig")  # with or without a byte order mark
         bodies = [fetched[url] for url in spec["urls"]]
         blocks, published = read_blocks(spec, bodies, recipe["published_fields"])
         entry = {key: spec[key] for key in ("id", "label", "kind", "operator", "verifies", "urls")}

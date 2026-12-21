@@ -43,7 +43,7 @@ import uuid
 from collections import namedtuple
 from http import HTTPStatus
 
-from agentcake import codecs, paths, replay_chunks
+from agentcake import codecs, paths, replay_chunks, replay_cleanup
 from agentcake.config import LOCAL_HOST, base_url, load_cfg
 from agentcake.datafiles import load
 from agentcake.doctor_dashboard import dashboard_checks, dashboard_header, shown
@@ -120,6 +120,7 @@ def replay_storage():
     words, unreadable = unreadable_words()
     if words:
         info += "; " + words
+    info += masked_words()
     if refusal or unreadable:
         return text("doctor_replays"), False, info
     return text("doctor_replays"), WARN if unreadable is None else True, info
@@ -157,6 +158,16 @@ def unreadable_words():
         left = "doctor_replays_zstd_left" if codecs.writer_codec() == "lzma" else "doctor_replays_zstd_left_zlib"
         return text(left, chunks=zstd[0], styles=zstd[1]), False
     return None, False
+
+
+def masked_words():
+    """What was masked in the replays an older AgentCake recorded (replay_cleanup.py), after what is said before it; ""
+    when there is nothing to say, or the database can't be read (unreadable_words says so)."""
+    try:
+        words = replay_cleanup.words()
+    except sqlite3.Error:
+        return ""
+    return ". " + words if words else ""
 
 
 def write_refusal(place):

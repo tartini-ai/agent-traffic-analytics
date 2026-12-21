@@ -8,9 +8,10 @@ recompression rewrites them with lzma (recompress.py). Every chunk names its cod
 a reader never guesses.
 
 writer_codec(cfg) is the codec new chunks use; level_for(codec, purpose) the level storage.json gives it for live
-writes ("live") or for the night recompression ("archive"); compressor() compresses a chunk in pieces; readable() lists
-the codecs this Python reads; iter_decompress() gives a chunk's bytes back in blocks of at most read_block_bytes, so a
-reader never holds a whole session's replay in memory.
+writes ("live"), for the night recompression ("archive") or for an archived replay that is masked later ("masked", which
+takes less memory: replay_cleanup.py); compressor() compresses a chunk in pieces; readable() lists the codecs this
+Python reads; iter_decompress() gives a chunk's bytes back in blocks of at most read_block_bytes, so a reader never
+holds a whole session's replay in memory.
 """
 import zlib
 

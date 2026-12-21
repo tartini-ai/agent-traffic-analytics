@@ -40,8 +40,8 @@
 # locked playwright-core names, which it downloads from Playwright's own storage, over HTTPS and without a hash to check
 # them against: Playwright publishes none. On Linux and Windows it installs the system packages they need too. One step
 # prints the rows as JSON. The last opens websites with AgentCake's page script on them in the same browsers
-# (tests/browser/test_own_site.py): no other job opens them in WebKit, the engine of Safari and of every browser on an
-# iPhone.
+# (tests/browser/test_own_site*.py), one of them with the script minified by esbuild, as a release ships it: no other
+# job opens them in WebKit, the engine of Safari and of every browser on an iPhone.
 #
 # android: the same in Chrome on Android 16: the Android emulator on a Linux machine, which lets it use its
 # virtualization. The emulator and the phone's image, with the Chrome it comes with, are Google's: the machine's own
@@ -275,6 +275,10 @@ jobs:
         if: ${{ !cancelled() && steps.node.outcome == 'success' }}
         working-directory: web
         run: npm run build
+      - name: esbuild, for cake.js
+        if: ${{ !cancelled() && steps.node.outcome == 'success' }}
+        working-directory: tools/releasing
+        run: npm ci --ignore-scripts --no-audit --no-fund --prefer-offline
       - name: Chromium, Firefox and WebKit
         if: ${{ !cancelled() && steps.node.outcome == 'success' }}
         id: browsers
@@ -291,7 +295,7 @@ jobs:
         run: cat dashboard-matrix.json
       - name: A website with the page script on it
         if: ${{ !cancelled() && steps.browsers.outcome == 'success' }}
-        run: python -I -X warn_default_encoding -W default -W error::EncodingWarning -m unittest discover -s tests -p test_own_site.py -v
+        run: python -I -X warn_default_encoding -W default -W error::EncodingWarning -m unittest discover -s tests -p "test_own_site*.py" -v
         env:
           CAKE_HOME: ${{ runner.temp }}/cake-home
           CAKE_SITE_BROWSERS: chromium,webkit,firefox

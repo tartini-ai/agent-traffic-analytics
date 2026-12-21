@@ -54,14 +54,15 @@ function headerNames(view, settings) {
   const names = []
   for (const name of view.names) {
     if (names.length >= settings.max_header_names) break
-    if (name.length <= settings.cut.header_name && HEADER_NAME.test(name)) names.push(name)
+    if (name.length <= settings.fixed.cut.header_name && HEADER_NAME.test(name)) names.push(name)
   }
   return names
 }
 
 // The payload's fields that describe the request, in the format's order: p, sf, sp, md, al, ch, ua, hn, sg.
 function requestFacts(view, settings) {
-  const { headers: names, cut: lengths, fixed } = settings
+  const { headers: names, fixed } = settings
+  const lengths = fixed.cut
   const header = (role, length) => cut(view.header(names[role]), length)
   return {
     p: cut(view.path, lengths.path),

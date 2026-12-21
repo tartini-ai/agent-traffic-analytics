@@ -61,11 +61,14 @@ export const percent = (part: number, whole: number) => (whole > 0 ? Math.round(
 /** An address as an address bar or a link label shows it: no scheme. */
 export const withoutScheme = (url: string) => url.replace(/^[a-z][a-z0-9+.-]*:\/\//i, "")
 
+/** A site on this computer: localhost, a name below it, any loopback address (127.0.0.0/8, ::1), or 0.0.0.0 and ::,
+ *  which dev servers that listen on every address print as theirs (agentcake/site_origin.py reads them alike). */
+const THIS_COMPUTER = /^(?:(?:.+\.)?localhost|127(?:\.\d+){3}|0\.0\.0\.0|\[::1?\])$/
+
 /** The website's address from its domain: http for a site on this computer, https for any other. */
 export function siteAddress(domain: string) {
   const host = domain.replace(/:\d+$/, "").toLowerCase()
-  const local = ["localhost", "127.0.0.1", "[::1]"].includes(host) || host.endsWith(".localhost")
-  return `${local ? "http" : "https"}://${domain}/`
+  return `${THIS_COMPUTER.test(host) ? "http" : "https"}://${domain}/`
 }
 
 /** The interface's language, for what the browser writes for it (numbers, country and language names): English only

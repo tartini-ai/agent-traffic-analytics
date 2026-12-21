@@ -23,6 +23,7 @@ Python reads, a judgement that failed on a session that uses it may be tried aga
 """
 import hashlib
 import json
+import re
 
 from agentcake import codecs
 from agentcake.storage_config import SETTINGS
@@ -47,7 +48,7 @@ def cut_styles(con, text, now_ms, cfg=SETTINGS):
             continue
         inside_from, inside_to = found
         pieces.append(text[cursor:inside_from])
-        refs.append([inside_from - removed, _keep(con, text[inside_from:inside_to], now_ms, cfg)])
+        refs.append([inside_from - removed, keep(con, text[inside_from:inside_to], now_ms, cfg)])
         removed += inside_to - inside_from
         cursor = inside_to
     pieces.append(text[cursor:])
@@ -64,6 +65,30 @@ def restore(text, refs, lookup):
         cursor = position
     pieces.append(text[cursor:])
     return "".join(pieces)
+
+
+def marked(text, refs):
+    """(text with a mark where each stylesheet was left out, the mark), to change the text in between: unmarked() then
+    tells the places again."""
+    mark = "cake-style"
+    while mark in text:
+        mark += "-"
+    pieces, cursor = [], 0
+    for number, (position, _) in enumerate(refs):
+        pieces += [text[cursor:position], f"{mark}{number}."]
+        cursor = position
+    return "".join(pieces) + text[cursor:], mark
+
+
+def unmarked(text, refs, mark):
+    """(text without the marks, [[position, hash], ...] of the stylesheets whose mark is still in it)."""
+    pieces, kept, cursor, length = [], [], 0, 0
+    for found in re.finditer(re.escape(mark) + r"(\d+)\.", text):
+        pieces.append(text[cursor:found.start()])
+        length += found.start() - cursor
+        kept.append([length, refs[int(found.group(1))][1]])
+        cursor = found.end()
+    return "".join(pieces) + text[cursor:], kept
 
 
 class Lookup:
@@ -171,15 +196,16 @@ def rewrite(con, digest, cfg=SETTINGS):
     if row is None or row[1] in codecs.WRITTEN:
         return False
     data = b"".join(codecs.iter_decompress(row[1], row[0], cfg["read_block_bytes"]))
-    if _digest(data, cfg) != digest:
+    if _hash(data, cfg) != digest:
         raise codecs.CorruptPayload(f"stylesheet {digest}: its text no longer has its hash")
     con.execute("UPDATE styles SET body=?, codec=? WHERE hash=?", (*_compressed(data, cfg), digest))
     return True
 
 
-def _keep(con, inside, now_ms, cfg):
+def keep(con, inside, now_ms, cfg=SETTINGS):
+    """Keep a stylesheet's characters, as an event's text has them; returns their hash. The caller holds store.LOCK."""
     data = inside.encode("utf-8")
-    digest = _digest(data, cfg)
+    digest = hash_of(inside, cfg)
     row = con.execute("SELECT codec FROM styles WHERE hash=?", (digest,)).fetchone()
     if row is None:
         body, codec = _compressed(data, cfg)
@@ -192,7 +218,12 @@ def _keep(con, inside, now_ms, cfg):
     return digest
 
 
-def _digest(data, cfg):
+def hash_of(inside, cfg=SETTINGS):
+    """What a stylesheet is kept under."""
+    return _hash(inside.encode("utf-8"), cfg)
+
+
+def _hash(data, cfg):
     return hashlib.sha256(data).hexdigest()[:cfg["css_hash_chars"]]
 
 

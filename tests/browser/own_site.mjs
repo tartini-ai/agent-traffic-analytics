@@ -1,7 +1,8 @@
 // own_site.mjs — what a website does itself goes on while cake.js is on its pages. Six walks in each browser:
 //   routes   a page changes its address itself (history.pushState, as the router of a single-page app does on a click)
 //            every TRY_MS, from its load event until TRIES_AFTER tries after cake.js's batch "probes", the end of its
-//            start-up, which the frame checks come before (automation.js);
+//            start-up, which the frame checks come before (automation.js). frames: what those checks recorded;
+//            moved: how many times the browser itself moved a frame of the page to another history entry or document;
 //   uploads  AgentCake takes cake.js's uploads and doesn't answer (a server that hangs, or that a firewall cuts off),
 //            the page changes all the time, and once cake.js has made HELD_BYTES of uploads the page sends one of its
 //            own that outlives it (OWN_BYTES, fetch with keepalive, which Firefox counts too; it lets every beacon
@@ -25,7 +26,7 @@ import { createServer, request as send } from "node:http"
 import path from "node:path"
 import { createRequire } from "node:module"
 import { fileURLToPath } from "node:url"
-import { argument, batchOf, openContext, pause, startCake, versionOf } from "./revisit_kit.mjs"
+import { argument, batchOf, openContext, pause, startCake, textAt, versionOf } from "./revisit_kit.mjs"
 
 const { startSite } = createRequire(import.meta.url)(
   path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "edge", "node", "scripts", "test-site.js"))
@@ -107,11 +108,16 @@ function startUp(page) {
 
 async function routes(cake, page, site) {
   await page.addInitScript(tryRoutes, TRY_MS)
+  let moved = 0, frames = null
+  page.on("framenavigated", (frame) => { if (frame !== page.mainFrame()) moved++ })
+  page.on("request", (request) => {
+    frames ||= batchOf(request.postDataBuffer())?.x?.find((record) => record.ty === "frames") || null
+  })
   const started = startUp(page)
   await page.goto(site.url)
   const started_up = await started
   await pause(TRIES_AFTER * TRY_MS)
-  return { started_up, ...await page.evaluate(() => window.ownRoutes) }
+  return { started_up, moved, frames, ...await page.evaluate(() => window.ownRoutes) }
 }
 
 async function uploads(cake, page, site) {
@@ -198,7 +204,7 @@ async function late(cake, page, site, server) {
 
 /** How many events the dashboard's player gets of a session. */
 async function replayed(cake, session) {
-  const ask = async (what) => (await fetch(`${cake.base}/api/session/${session}${what}`)).json()
+  const ask = async (what) => JSON.parse(await textAt(`${cake.base}/api/session/${session}${what}`))
   const chunks = (await ask("")).replay.chunks.map((_, n) => ask(`/replay?chunk=${n}`))
   return (await Promise.all(chunks)).flatMap((chunk) => chunk.events).length
 }
@@ -230,7 +236,7 @@ async function policy(cake, page, site, server, head) {
 /** A stand-in for an AgentCake in trouble: it hands out cake.js and takes every upload, and answers none, or each one
  * after `answerAfterMs`. taken: what it could answer; lost: how many uploads had ended by then, with their page. */
 async function standIn(cake, answerAfterMs) {
-  const script = await (await fetch(`${cake.base}/cake.js`)).text(), taken = []
+  const script = await textAt(`${cake.base}/cake.js`), taken = []
   const here = { taken, lost: 0 }
   const server = createServer(async (request, response) => {
     if (request.method === "GET") return response.writeHead(200, { "Content-Type": "application/javascript" }).end(script)

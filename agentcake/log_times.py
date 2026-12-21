@@ -4,11 +4,12 @@ Apache's %t and %{sec}t, %{msec}t and %{usec}t, begin: or end: too), or from Cad
 read is None, never an error: log lines hold visitors' addresses.
 
     line_ms(roles) -> ms or None     roles: {role: the logged text} of one line
-    json_ms(value) -> ms or None     a JSON value: a number of seconds, or ISO 8601 text with its offset
+    json_ms(value) -> ms or None     a JSON value in any of Caddy's time_formats that name a moment: a number of
+                                     seconds, ms or ns (us too) since the epoch, told apart by its size, or text:
+                                     ISO 8601 with its offset, or the Common Log Format's time (wall: no offset, none)
 """
 import datetime
 import decimal
-import math
 import re
 
 from agentcake.units import MS_PER_S
@@ -17,6 +18,8 @@ CLF_TIME = re.compile(r"([0-9]{2})/([A-Za-z]{3})/([0-9]{4}):([0-9]{2}):([0-9]{2}
                       r"([+-])([0-9]{2})([0-9]{2})")
 CLF_MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")  # protocol: CLF
 US_PER_MS = 1000  # protocol: 1 ms = 1000 microseconds
+PER_SECOND = (1, 10 ** 3, 10 ** 6, 10 ** 9)  # protocol: the s, ms, us and ns in a second
+MOST_S = 10 ** 11  # protocol: a time in seconds is less until the year 5138, one in ms has been more since 1973
 
 
 def line_ms(roles):
@@ -60,12 +63,12 @@ def _iso_ms(value):
 
 
 def json_ms(value):
-    """Caddy's JSON time: a finite number of seconds since the epoch, or ISO 8601 text with its offset; else None."""
-    if type(value) in (int, float) and math.isfinite(value):  # json.loads reads NaN and Infinity too
-        return round(value * MS_PER_S)
+    if type(value) in (int, float):  # json.loads reads NaN and Infinity too, and a number of any length
+        unit = next((unit for unit in PER_SECOND if 0 <= value < MOST_S * unit), None)
+        return None if unit is None else round(value * MS_PER_S / unit)
     if isinstance(value, str):
         try:
-            return _iso_ms(value)
+            return _clf_ms(value) if CLF_TIME.fullmatch(value) else _iso_ms(value)
         except ValueError:
             return None
     return None

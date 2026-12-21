@@ -60,6 +60,13 @@ class Funnel(WebCase):
         self.record(TABS[0], [CHECKOUT, CHECKOUT, DONE])
         self.assertEqual(self.get((CHECKOUT, CHECKOUT, DONE)), [(0, 1), (0, 1), (0, 1)])
 
+    def test_a_step_typed_as_the_address_bar_shows_it_is_the_path_the_browser_writes(self):
+        menu, order = "/caf%C3%A9/du%20jour", "/%E8%AE%A2%E5%8D%95"
+        self.record(TABS[0], [menu, order])
+        for steps in ((menu, order), ("/café/du jour", "/订单"), (menu, "/订单")):
+            with self.subTest(steps):
+                self.assertEqual(self.get(steps), [(0, 1), (0, 1)])
+
     def test_spa_path_changes_across_tabs_follow_browser_time_even_if_delivered_late(self):
         visit, a, b = TABS[:3]
         first = self.upload(a, 0, T0, "/demo", visit=visit)

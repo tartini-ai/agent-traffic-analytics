@@ -89,7 +89,8 @@ class WhereAgentCakeRuns(unittest.TestCase):
 
     def test_the_plan_for_this_computer_has_no_costs_row(self):
         self.assertTrue(joined(costs_part(self.install)).startswith(
-            "For this computer, leave the Costs row out of your plan: nothing is created and nothing is paid."))
+            "For this computer, leave the Costs row out of your plan, and say nothing about costs in it: nothing is created "
+            "and nothing is paid. Don't write that your plan is free or costs nothing either, in any language."))
 
     def test_no_document_calls_this_computer_a_trial(self):
         self.assertEqual(re.findall(r"(?i)^.*\btrial\b.*$", self.install, re.M), [], "INSTALL.md's lines")

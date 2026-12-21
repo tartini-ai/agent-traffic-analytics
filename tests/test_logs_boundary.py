@@ -47,7 +47,7 @@ class Boundary(unittest.TestCase):
         exact = envelope_bytes(old, record)  # the body limit an envelope of the line's own format just takes
         self.assertGreater(envelope_bytes(new, record), exact)  # and one of the run's format does not
         for target, max_body, sent in (("/" + "a" * longest, 1_000_000, [(new.name, 1)]),
-                                       ("/" + "a" * (longest * 4 // 5), longest, [(new.name, 1)]),
+                                       ("/" + "a" * (longest * 4 // 5), longest * 4 // 5, [(new.name, 1)]),
                                        (edge.target, exact, [(new.name, 1), (old.name, 1)]),
                                        (edge.target, exact - 1, [(new.name, 1)])):
             run, sender = self.read_log([LINE_WRITERS[new.name](truth),

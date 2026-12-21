@@ -31,6 +31,7 @@ from agentcake.datafiles import load
 DRIVE_REMOTE = 4  # protocol: GetDriveTypeW's answer for a network drive (winbase.h)
 MOUNTINFO = "/proc/self/mountinfo"
 MOUNT_COMMAND = ["/sbin/mount"]
+LINE_FEED = "\n"  # protocol: what ends a line of both lists, and nothing else does: a name can hold a form feed
 # mount's line: "<from> on <mount point> (<type>, <options>)"
 LISTED = re.compile(r".*? on (?P<point>/.*) \((?P<kind>[^,)]+)[,)]")
 ESCAPED = re.compile(r"\\([0-7]{3})")  # mountinfo writes a space in a path as \040
@@ -110,11 +111,11 @@ def mounts():
     where it cannot."""
     try:
         if os.path.exists(MOUNTINFO):
-            with open(MOUNTINFO, encoding="utf-8", errors="replace") as f:
-                return mountinfo_mounts(f.read())
-        listed = subprocess.run(MOUNT_COMMAND, capture_output=True, encoding="utf-8", errors="replace",
-                                timeout=load("data/doctor.json")["mount_timeout_s"], check=False)
-        return listed_mounts(listed.stdout)
+            with open(MOUNTINFO, "rb") as f:
+                return mountinfo_mounts(os.fsdecode(f.read()))  # as os.path gives a path, whatever bytes it holds
+        listed = subprocess.run(MOUNT_COMMAND, capture_output=True, timeout=load("data/doctor.json")["mount_timeout_s"],
+                                check=False)
+        return listed_mounts(os.fsdecode(listed.stdout))
     except (OSError, subprocess.SubprocessError):
         return []
 
@@ -123,7 +124,7 @@ def mountinfo_mounts(text):
     """The mounts of /proc/self/mountinfo's text: each line's fifth field, with its octal escapes undone, the first
     after the " - " that ends the optional fields, and the third."""
     found = []
-    for line in text.splitlines():
+    for line in text.split(LINE_FEED):
         before, _, after = line.partition(" - ")
         fields, kind = before.split(" "), after.split(" ")[0]
         if len(fields) > MOUNT_POINT_FIELD and kind:
@@ -135,4 +136,4 @@ def mountinfo_mounts(text):
 def listed_mounts(text):
     """The mounts of the list `mount` prints on macOS and the BSDs, which names no device."""
     return [(listed.group("point"), listed.group("kind"), None)
-            for listed in map(LISTED.match, text.splitlines()) if listed]
+            for listed in map(LISTED.match, text.split(LINE_FEED)) if listed]

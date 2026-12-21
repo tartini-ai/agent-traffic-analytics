@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Opened with a name and a password in its address</title>
+<!-- Addresses of the page's own, in each place a replay has them (tests/browser/test_own_site_signed_address.py). -->
+<style>p { background: url(/none-sheet.gif) }</style>
+</head>
+<body>
+<p style="background: url(/none-style.gif)"><a href="/none-link">A link</a> <img src="/none-picture.gif" alt=""></p>
+<script>
+  // With ?whole, as a site has it whose AgentCake is at an address of its own: location.origin holds no name and no
+  // password. Without, as one that loads it from a path on the site: the browser makes the address whole with both.
+  var tag = document.createElement('script')
+  tag.src = (location.search === '?whole' ? location.origin : '') + '/cake.js'
+  tag.dataset.site = '{{SITE_KEY}}'
+  document.head.append(tag)
+
+  // As a picture does that tells an ad network of the visit.
+  var visit = new Image()
+  visit.src = '/none-visit.gif?p=' + encodeURIComponent(document.URL)
+  document.body.append(visit)
+
+  function change() {
+    var added = document.createElement('a')
+    added.href = '/none-added'
+    document.body.append(added)
+    document.querySelector('img').setAttribute('src', '/none-changed.gif')
+  }
+</script>
+</body>
+</html>

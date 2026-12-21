@@ -137,9 +137,9 @@ Analytics, Cloudflare and other tools, see [How AgentCake compares](compare.md).
 No. The page script sends visits only to your own AgentCake, and AgentCake sends no telemetry. AgentCake uses the
 internet only to register once, to run site and server checks, and to download its lists. On a server, AgentCake also
 downloads the city database. By default, AgentCake downloads these files once a month. You can turn this off in
-Settings. What visitors type, which keys they press,
-passwords, card numbers, cookies and IP addresses are never recorded. To count visitors, the page script keeps a
-random ID in each visitor's browser, which expires a year after their last visit ([`PRIVACY.md`](../PRIVACY.md)).
+Settings. What visitors type into form fields is masked. Which keys they press, passwords, card numbers, cookies and IP
+addresses are never recorded. To count visitors, the page script keeps a random ID in each visitor's browser, which
+expires a year after their last visit ([`PRIVACY.md`](../PRIVACY.md)).
 
 ## Does a visitor who uses two devices count twice?
 

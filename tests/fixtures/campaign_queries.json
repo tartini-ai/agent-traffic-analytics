@@ -1,0 +1,30 @@
+{
+ "_doc": "Page addresses whose campaign parameters (utm_*, gad_source) carry a secret that cake.js recognizes by the parameter's name, written as it is or percent-encoded, at the 200 characters that cake.js cuts a value to, and with a character beyond U+FFFF cut in half there. cake.js since 0.6.9 masks each value once it is cut (static/src/source.js: tests/browser/test_source_fields_logic.py), and the cleaning of stored data masks each value an earlier cake.js sent, decoded and cut, alike (agentcake/campaign.py: tests/test_campaign.py). zqTOKENzq stands for a secret; the last address has none.",
+ "queries": [
+  "?utm_content=https://other.example/welcome?token=zqTOKENzq",
+  "?utm_content=https%3A%2F%2Fother.example%2Fwelcome%3Ftoken%3DzqTOKENzq&utm_source=news",
+  "?utm_content=https%253A%252F%252Fother.example%252Fwelcome%253Ftoken%253DzqTOKENzq",
+  "?utm_source=news%26token%3DzqTOKENzq%26next%3D%2Forders",
+  "?utm_term=a+key%3DzqTOKENzq+b&utm_medium=email",
+  "?utm_campaign=sid%3DzqTOKENzq",
+  "?utm_content=https://other.example/?code=zqTOKENzq&x=1",
+  "?utm_content=%F0%9F%98%80%20password%3DzqTOKENzq%23top",
+  "?gad_source=1&utm_content=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx%26token%3DzqTOKENzq",
+  "?utm_content=token=zqTOKENzq",
+  "?utm_content=token%3DzqTOKENzq",
+  "?utm_content=TOKEN%3DzqTOKENzq",
+  "?utm_content=tok%65n%3DzqTOKENzq",
+  "?utm_content=https://other.example/?token=zqTOKENzq%2Bab",
+  "?utm_content=https%3A%2F%2Fother.example%2F%3Ftoken%3DzqTOKENzq%252Bab",
+  "?utm_content=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx%26token%3DzqTOKENzq",
+  "?utm_content=token%3D%F0%9F%98%80zqTOKENzq",
+  "?utm_content=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx%F0%9F%98%80%26token%3DzqTOKENzq",
+  "?utm_content=token%3DzqTOKENzqzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz%F0%9F%98%80",
+  "?utm_content=https%3A%2F%2Fother.example%2Fcb%23access_token%3DzqTOKENzq%26state%3D1",
+  "?gad_source=sig%3DzqTOKENzq",
+  "?utm_source=news&utm_source=token%3DzqTOKENzq",
+  "?utm_content=&token=zqTOKENzq&utm_source=news",
+  "?utm_term=reset+token%3DzqTOKENzq+now",
+  "?utm_source=newsletter&utm_medium=email&utm_campaign=spring"
+ ]
+}

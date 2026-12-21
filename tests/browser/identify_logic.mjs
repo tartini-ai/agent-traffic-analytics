@@ -8,7 +8,11 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..')
-const CFG = JSON.parse(readFileSync(path.join(repo, 'agentcake', 'data', 'cakejs.json'), 'utf8')).script
+const CONFIG = JSON.parse(readFileSync(path.join(repo, 'agentcake', 'data', 'cakejs.json'), 'utf8'))
+const CFG = CONFIG.script // as tools/build_js.py makes it: with each data file under "build" "data"
+for (const [name, { file, key }] of Object.entries(CONFIG.build.data)) {
+  CFG[name] = JSON.parse(readFileSync(path.join(repo, 'agentcake', file), 'utf8'))[key]
+}
 const part = (name) => readFileSync(path.join(repo, 'agentcake', 'static', 'src', name), 'utf8')
 const SOURCES = ['util.js', 'visitor.js', 'identify.js'].map(part)
 const T0 = 1794518371300

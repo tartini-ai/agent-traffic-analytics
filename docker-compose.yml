@@ -30,7 +30,7 @@ name: agentcake
 
 services:
   agentcake:
-    image: ghcr.io/tartini-ai/agentcake:0.6.8
+    image: ghcr.io/tartini-ai/agentcake:0.6.9
     build: .
     network_mode: host
     # Docker starts AgentCake again when it ends. A serve that stops answering for about a minute, or whose memory

@@ -1,9 +1,9 @@
 """Settings: agentcake/defaults.json, then the user's $CAKE_HOME/config.json, then $CAKE_PORT.
 
 defaults.json lists every setting once: its default, how a typed value is checked (choices, min, max, pattern,
-zone: a name the timezone database knows, or path_parts: parts of a path, comma-separated, tidied by _path_parts)
-and what it is for ("about"), the way PostHog 1.0's posthog/settings.py gives each setting a default that the
-environment can override. config.json holds only what the user set (cake 0.3.x wrote every value there; such files keep
+zone: a name the timezone database knows, domain: a domain name in any script, whose pattern is held to what browsers
+send for it, or path_parts: parts of a path, comma-separated, tidied by _path_parts) and what it is for ("about"), the
+way PostHog 1.0's posthog/settings.py gives each setting a default that the environment can override. config.json holds only what the user set (cake 0.3.x wrote every value there; such files keep
 working). load_cfg() merges the three; sources() says where each value came from; coerce(key, text) turns what was
 typed into a checked value or raises ValueError naming what is allowed; base_url() is the local page's address.
 save_user() and ensure_cfg() change config.json under writing(): one writer at a time, across processes.
@@ -168,7 +168,7 @@ def _path_parts(v):
 # how typed text is tidied before it is checked; any other text setting is only stripped, or, marked path_parts in
 # defaults.json, tidied by _path_parts. dashboard_url is kept in lower case, as browsers write a host name in Origin
 # and Host, which the dashboard listener compares with it (dashboard_server.py).
-NORMALIZE = {"site_domain": lambda v: re.sub(r"^https?://", "", v).strip("/"),
+NORMALIZE = {"site_domain": lambda v: re.sub(r"(?i)^https?://", "", v).strip("/"),
              "site_dir": _folder,
              "path_prefix": _path_prefix,
              "dashboard_url": lambda v: v.strip().lower()}
@@ -198,7 +198,12 @@ def coerce(k, v):
         return v
     v = NORMALIZE.get(k, _path_parts if spec.get("path_parts") else str.strip)(v)
     empty_allowed = spec["default"] == ""  # an empty public_listen or path_prefix turns server mode off
-    if "pattern" in spec and (v or not empty_allowed) and not re.fullmatch(spec["pattern"], v):
+    checked = v
+    if spec.get("domain"):
+        # imported to check a domain only, as below
+        from agentcake import site_origin
+        checked = site_origin.as_sent(v)
+    if "pattern" in spec and (v or not empty_allowed) and not re.fullmatch(spec["pattern"], checked):
         raise _invalid(k, "invalid_pattern")
     if spec.get("zone") and v:
         # imported to check a time zone only: every command, --version too, reads the settings (tests/test_cli.py)

@@ -2,7 +2,7 @@
 commands in the folder that the new release was unpacked into, by the commands of the way the program was installed,
 and its rollback checks and reloads Caddy only if it changed Caddy back. tests/test_manual_upgrade_docs.py holds the
 tests of the upgrade on a computer, in docs/manual-install.md, its Chinese translation and INSTALL.md. Going back from
-0.6.8 needs no backup restored, and SERVER.md and CHANGELOG.md both say so.
+0.6.9 and 0.6.8 needs no backup restored, and SERVER.md and CHANGELOG.md both say so.
 
     python3 -I -m unittest discover -s tests -v      (from the AgentCake folder)
 """
@@ -48,23 +48,25 @@ class ServerUpgradeDocuments(unittest.TestCase):
         reload = [s for _, s in prose_sentences(upgrading, False) if "check Caddy and reload it" in s]
         self.assertTrue(reload and all(s.startswith("If you updated AgentCake's site") for s in reload), reload)
 
-    def test_going_back_from_0_6_8_needs_no_backup_restored(self):
-        """0.6.8 changes neither the database nor what a server with systemd has of deploy/ (compose.caddyfile is
-        Docker Compose's, and each release folder has its own), so 0.6.7 opens the database as 0.6.8 left it.
-        SERVER.md says so before the steps that restore the backup: an owner who follows those loses the visits
-        recorded since the upgrade. CHANGELOG.md's entry, which sends the owner there, says the same."""
+    def test_going_back_from_0_6_9_or_0_6_8_needs_no_backup_restored(self):
+        """Neither changes the database or what a server with systemd has of deploy/ (compose.caddyfile is Docker
+        Compose's, and each release folder has its own), so the release before opens the database as the newer one left
+        it. SERVER.md says so before the steps that restore the backup: an owner who follows those loses the visits
+        recorded since the upgrade. CHANGELOG.md's entries, which send the owner there, say the same."""
         upgrading = flat(section(read_here(SERVER_MD), "Upgrading"))
-        said = upgrading.index("Back from 0.6.8 to 0.6.7, you don't need to restore the backup: 0.6.7 opens the "
-                               "database as 0.6.8 left it, with the visits recorded since, and classifies the "
-                               "sessions again. With systemd, also leave Caddy and `cake.service` as they are: both "
-                               "releases have the same `deploy/Caddyfile` and `deploy/cake.service`.")
+        said = upgrading.index("Back from 0.6.9 to 0.6.8, or from either to 0.6.7, you don't need to restore the "
+                               "backup: the previous release opens the database as the newer one left it, with the "
+                               "visits recorded since, and classifies the sessions again. With systemd, also leave "
+                               "Caddy and `cake.service` as they are: the three releases have the same "
+                               "`deploy/Caddyfile` and `deploy/cake.service`.")
         self.assertLess(upgrading.index("Restore the backup before the previous program starts"), said)
         self.assertLess(said, upgrading.index("With systemd, stop the service, and restore the backup."))
         self.assertLess(said, upgrading.index("Run `docker compose down` in the new folder, and restore the backup."))
-        self.assertIn("To go back to 0.6.7, put its program back as SERVER.md's [Upgrading](SERVER.md#upgrading) says. "
-                      "You don't need to restore the backup: 0.6.7 opens the database as 0.6.8 left it, with the "
-                      "visits recorded since the upgrade, and classifies the sessions again.",
-                      flat(release_entry(read_here(CHANGELOG_MD), "0.6.8")))
+        for back, release in (("0.6.8", "0.6.9"), ("0.6.7", "0.6.8")):
+            self.assertIn(f"To go back to {back}, put its program back as SERVER.md's [Upgrading](SERVER.md#upgrading) "
+                          f"says. You don't need to restore the backup: {back} opens the database as {release} left "
+                          "it, with the visits recorded since the upgrade, and classifies the sessions again.",
+                          flat(release_entry(read_here(CHANGELOG_MD), release)))
 
 
 if __name__ == "__main__":

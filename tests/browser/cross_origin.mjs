@@ -112,7 +112,11 @@ async function startCake(frontPort) {
   }
   await until(async () => {
     if (child.exitCode !== null) throw new Error(`agentcake serve stopped: ${output}`)
-    try { return (await fetch(`${local}/api/health`)).ok } catch { return false }
+    try {
+      const answer = await fetch(`${local}/api/health`)
+      await answer.arrayBuffer() // left unread, it can end Node.js once the server closes the connection
+      return answer.ok
+    } catch { return false }
   }, START_TIMEOUT_MS, "agentcake serve did not answer")
   return cake
 }

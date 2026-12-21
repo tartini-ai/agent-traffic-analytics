@@ -43,7 +43,7 @@ A JSON object: a header and three record arrays.
 | `pv` | string, 32 hex digits | | Page view id: random, new for every page load. |
 | `seq` | integer ≥ 0 | | Number of this batch within its page view: 0, 1, 2, … A batch sent again keeps its number. |
 | `t` | number | epoch ms, 0.1 ms | When the batch was made. |
-| `u` | string | | `location.origin + pathname + search` when the batch was made (single-page apps change it without a new page view). A batch sent because a new session began (`why`: `session`) holds the records of the session that ends, and has the address when its last record was kept. |
+| `u` | string | | `location.origin + pathname + search` when the batch was made (single-page apps change it without a new page view), with the secrets in the query string masked as in a link's address, and without a name and a password (both below); where a script of the page broke what that uses, `location.origin + pathname`. The collector masks those secrets and takes out such a name and password too, because a page that was open before the upgrade to 0.6.9 sends the address as it is. The secrets in the path stay: the web server's log lines are matched to the page view by it. A batch sent because a new session began (`why`: `session`) holds the records of the session that ends, and has the address when its last record was kept. |
 | `ua` | string | | `navigator.userAgent`. |
 | `wd` | boolean | | `navigator.webdriver === true`. |
 | `why` | string | | What made the batch: `start`, `snapshot`, `env`, `probes`, `timer`, `size`, `exit`, or `session` (a new session began on this page, and the batch holds what was kept before it, for the session that ends). |
@@ -56,22 +56,77 @@ A JSON object: a header and three record arrays.
 ### `e`: rrweb events
 
 As emitted by rrweb 2.0.0-alpha.18's `record` (`{type, data, timestamp}`, `timestamp` in epoch ms), with the privacy
-rules of `agentcake/data/privacy.json` (`CFG.privacy`, not settings): `maskAllInputs: true` (an input's value becomes
-`*` of the same length), `maskTextSelector` for editable elements (`[contenteditable]`: typed text masked the same way)
-and `blockSelector` for private elements (`[data-cake-private], input[type=password], [autocomplete^="cc-"]`, and
-cake.js's own probe frame): such an element is an empty placeholder of its size, with no content, no attributes'
-values and no interaction. Sampling: `CFG.rrweb.sampling` (mouse moves at most every 50 ms, scroll every 150 ms, an
-input's last value only, masked). Every page view starts with a Meta event (`type` 4) and a FullSnapshot (`type` 2);
-both are sent as soon as rrweb has emitted them.
+rules of `agentcake/data/privacy.json` (`CFG.privacy`, not settings). rrweb is given `maskAllInputs: true`, a
+`maskTextSelector` for what the visitor edits and a `blockSelector` for private elements. Its own rules leave gaps, so
+`privacy.js` goes through every event before it is sent. An event that can't be checked isn't sent. What is recorded:
+
+- **What a field holds** is `*` repeated to its length, for every type of field: hidden fields, the value of a checkbox
+  or a radio button and the name of a chosen file too. Only the words on a button (`caption_input_types`) are kept. The
+  replay shows which boxes are ticked. A field that is empty now is recorded as empty, without what it held before. The
+  `value` attribute of a custom element is masked the same way.
+- **What the visitor edits** (`[contenteditable]`, and a document in design mode): every character of the text but
+  spaces and line breaks is `*`. Of the elements in it, only how they look is recorded (`edited_kept_attributes`, and no
+  style that names an address): no address of a link or picture, no title, no `data-` attribute.
+- **Private elements** are an empty box of their size, with no content, no attributes' values and no interaction:
+  `[data-cake-private]`, password fields, also while the page shows the password, fields whose `autocomplete` is
+  `current-password`, `new-password` or a `cc-` name (`private_selector`), what the site owner lists in
+  `hide_selectors`, and cake.js's own probe frame. Nothing is recorded either of what a private element shows from
+  elsewhere: a component's shadow root, a frame of the same site, an element that a component shows through a `<slot>`.
+  Once an element is made private, nothing that changes in it is recorded.
+- **Source that the page doesn't show** isn't recorded: no rule could find the private parts and the fields in it.
+  - A page in the tag that shows it: a frame's `srcdoc`, and the `data:` address of a frame, an `object` or an `embed`.
+    What such a frame shows is recorded as any other frame's page is, where rrweb can look into it.
+  - Comments, and the text in a `script` or a `noscript` element or between the tags of an `iframe` (`unseen_tags`).
+  - What an attribute holds for the page's scripts (`source`): data as JSON, such as the state that Livewire, Inertia,
+    Astro and WordPress keep there, also percent-encoded, in base64 or behind a name (WordPress's `site/form::{…}`);
+    HTML in a `data-` attribute; code (`onclick`, `@click`, `wire:click`, `x-data`, `data-bind`); a token, signed
+    (Phoenix LiveView's `data-phx-session`) or by the attribute's name (`data-csrf`); a file to download (the `data:`
+    address in a link). The attribute stays, empty, and of an address its scheme (`data:`, `javascript:`), as a site's
+    styles may go by them. The `data:` address of a picture, a sound or a film that an element shows is kept, but not
+    that of a frame.
+  - The `content` of a `meta` element. Only `viewport` and `color-scheme` are kept, by which the page is drawn.
+
+  A value is JSON if it starts as JSON with a text in it does (`{"`, `[{`, `["` or `[[`) and can be read whole. One of
+  more than 1,000 characters (`json_read_chars_max`) isn't read, as it may change with each key typed: it is JSON if it
+  also ends with `}` or `]`. A script's own object, such as Alpine's `x-data="{ open: false }"`, isn't JSON. It is left
+  out as code, by the attribute's name.
+- **The address of a link, a form or a frame** (`link_tags`, a button's `formaction`, and a link in the head to
+  another page, `page_link`) is recorded with the value of each parameter masked whose name says that it holds a
+  secret (`token_parameter`), also where another parameter holds that address, percent-encoded. The names are those
+  that Sentry, Datadog and OpenTelemetry take out by default, OAuth's `code` and other codes that let someone in, and
+  what common software calls its own, such as WordPress's `_wpnonce`. The rest of the address stays. All other
+  addresses stay whole, such as those of pictures, style sheets and files to play. rrweb records a frame's address
+  (`rr_src`) only if it can't look into the frame.
+- **A CDATA section**, in a page of XML or in an SVG file that a script puts into any page, is recorded as a text node.
+  rrweb tells of one without its text, and its player can't make one in a page: before 0.6.9, such a replay didn't open.
+- **The page's address** in the Meta event ends before the `#`, and the secrets in its query string are masked as in a
+  link's address. So are they wherever else a record names the page by this address, or by one that it was opened with
+  or had before, and a frame by that frame's. rrweb tells each address whole, such as that of a picture whose `src` is
+  only `#`, of the gradient that another one takes its colors from, and the relative ones in a style. And a picture
+  that tells an ad network of the visit carries the page's address in its own, percent-encoded once or more often. So
+  each such address is told by what it begins with, decoded: from `http://` or `https://` to its first `?` or `#`, the
+  last 1,000 (`named_addresses_max`). Wherever a record has an address that begins so, the secrets in it are masked,
+  whatever the rest of it holds. A stack trace (`errorStack`, `hookHits`) names the scripts in a page by the address
+  that the page was opened with. The secrets in it are masked too, and what follows the `#` is left out.
+- **The name and the password** that a page was opened with (`https://name:password@example.com/`) are in no record
+  and in no batch's `u`: cake.js takes them out of each address that the browser makes whole by the page's own, in the
+  replay (links, pictures, style sheets), in stack traces, and in the page's address, which a script may have given an
+  address of the site with them (`?next=…`).
+
+A page of the same site in a private frame records nothing, even with cake.js of its own. Sampling:
+`CFG.rrweb.sampling` (mouse moves at most every 50 ms, scroll every 150 ms, an input's last value only, masked). Every
+page view starts with a Meta event (`type` 4) and a FullSnapshot (`type` 2); both are sent as soon as rrweb has emitted
+them.
 
 ### `r`: raw input records
 
 One record per DOM event, in the field names of the research lab's `raw.js`, so the lab's behaviour features read
 AgentCake's data unchanged. An event whose target is inside a private element (`CFG.privacy.private_selector`) is not sent at
 all when it is a keyboard, input or change event (`private_dropped_events`), and is sent without `s` and `r` otherwise
-(`private_dropped_fields`): nothing typed into a private element, not even its timing, leaves the page. Every record has
-`t` (epoch ms, 0.1 ms; the event's `timeStamp` plus `performance.timeOrigin`) and `ty` (the event type, or one of the
-record types at the end of the table). Events are listened to on `window` in the capture phase: `CFG.raw.events` plus
+(`private_dropped_fields`): nothing typed into a private element, not even its timing, leaves the page. The same goes
+for what is typed into a component that has a private field in it, or keeps its fields in a closed shadow root, where
+no script can tell. Every record has `t` (epoch ms, 0.1 ms; the event's `timeStamp` plus `performance.timeOrigin`) and
+`ty` (the event type, or one of the record types at the end of the table). Events are listened to on `window` in the capture phase: `CFG.raw.events` plus
 `scroll`.
 
 | Field | When | Meaning |
@@ -98,12 +153,12 @@ Every record has `t` and `ty`.
 
 | `ty` | When | Fields |
 |---|---|---|
-| `page` | once per page view, first | `n` page number in this tab's session; `build` the script's build id; `nav` navigation type (`navigate`, `reload`, `back_forward`, `prerender`); `t0` `performance.timeOrigin` (epoch ms); `ran` ms from navigation start to cake.js starting; `prerendering`; `vis`; `hf`; `hist` `history.length`; `hook_dom`; `consent`: `load` (recording began when cake.js loaded) or `start` (the page asked first and called `window.cake.start()`); `p` `location.pathname`; and the source fields: `rd` the referring domain (the host of `document.referrer`, `""` without one; never the address), `utm` the page address's campaign parameters that are there (`CFG.source.campaign`: the five UTM parameters and `gad_source`, each cut to `CFG.source.max_chars`), `ck` the names of the ad-click parameters the address carries (`CFG.source.click_ids`; never their values), `lang` `navigator.language`, `tzo` `Date.getTimezoneOffset()`. (Before 0.4.2 it sent `ref`, the whole `document.referrer`.) |
+| `page` | once per page view, first | `n` page number in this tab's session; `build` the script's build id; `nav` navigation type (`navigate`, `reload`, `back_forward`, `prerender`); `t0` `performance.timeOrigin` (epoch ms); `ran` ms from navigation start to cake.js starting; `prerendering`; `vis`; `hf`; `hist` `history.length`; `hook_dom`; `consent`: `load` (recording began when cake.js loaded) or `start` (the page asked first and called `window.cake.start()`); `p` `location.pathname`; and the source fields: `rd` the referring domain (the host of `document.referrer`, `""` without one; never the address), `utm` the page address's campaign parameters that are there (`CFG.source.campaign`: the five UTM parameters and `gad_source`, each cut to `CFG.source.max_chars`, then with the secrets in it masked as in a link's address, on its own: another address in it may hold one), `ck` the names of the ad-click parameters the address carries (`CFG.source.click_ids`; never their values), `lang` `navigator.language`, `tzo` `Date.getTimezoneOffset()`. (Before 0.4.2 it sent `ref`, the whole `document.referrer`.) |
 | `path` | `location.pathname` changed since the last page view (a single-page app's navigation), seen with the next record or at the next flush (except the flush of a session that ends). It is timed at the raw input record that showed the change, when one did and that record is neither earlier than the last `page` or `path` record nor at or before raw input seen on the previous path; otherwise when the change was seen | `p`: the new path. A page view, as PostHog counts one; a new query string or fragment alone makes none. |
 | `session` | a new session began on this page (see "Sessions"), its first record | `why`: `idle` (`CFG.session.idle_ms` without activity), `max` (the session lasted `CFG.session.max_ms`), `reset` (the site called `window.cake.reset()` on this page) or `tab` (another tab began the browser's next session while this tab's had not ended: its `reset()`, or two tabs that began one at the same moment; or the session was gone from `localStorage`: another tab's `stop()` or `reset()` removed it); the source fields of the page as it is now (`rd`, `utm`, `ck`, `lang`, `tzo`, as in `page`). |
 | `env` | once per page view, after the load event, made in three idle tasks | `env`: webdriver and its property descriptor, navigator's own properties, user agent and `userAgentData` (brands, platform, mobile), languages, platform, cores, memory, plugin and MIME type counts, PDF viewer, `doNotTrack`, touch points, screen, window and viewport sizes, pixel ratio, time zone and offset, WebGL vendor and renderer, notification permission, `window.chrome` (type, runtime, keys), focus, visibility, history length, the referring domain (`referringDomain`; before 0.4.2 `referrer`, the whole address), `any-pointer`, `any-hover`, colour scheme, connection RTT, `window.external`, `eval` source length, `typeof process`. |
 | `auto` | with `env` | `globalsAtLoad` (automation globals: BotD's distinctive properties found as `botdprop_<kind>`, `selenium_cdc`, `playwright_globals`, `puppeteer_globals`, `exposed_installed` (functions marked by Playwright's `exposeFunction`), `unnamed_native_globals` (nameless native functions, as CDP bindings leave them)), `errorStack` (a stack trace made in cake.js), `docInterception` (the navigation entry's `nextHopProtocol`, `transferSize`, `deliveryType`, `workerStart`, and `intercepted`: no network hop, no service worker, yet bytes transferred). |
-| `frames` | once per tab session, when the browser is idle, on the first page view that gets that far (`cake_frames` in `sessionStorage` remembers it) | `iframeSharesRealm` (a fresh hidden frame's `Navigator` is this window's); `ipcFlooding`, only from a browser built on Blink (Chrome, Edge and others; before 0.6.8 from every browser, which in Safari used up the 100 writes in 10 seconds that a page and its frames share, so the site's own `history.pushState` threw): of `CFG.env.frame_history_writes` (300) history writes in that frame, how many went through (`applied`), the error that stopped them (`error`) and whether all 300 did (`all300`: Chrome's IPC flooding protection is off, as Puppeteer and Playwright launch it); the writes go in bursts of `CFG.env.frame_burst_writes` every `frame_burst_gap_ms`, `longest_burst_ms` is the longest burst. |
+| `frames` | once per tab session, when the browser is idle, on the first page view that gets that far (`cake_frames` in `sessionStorage` remembers it) | `iframeSharesRealm` (a fresh hidden frame's `Navigator` is this window's); `ipcFlooding`, only from a browser built on Blink (Chrome, Edge and others; before 0.6.8 from every browser, which in Safari used up the 100 writes in 10 seconds that a page and its frames share, so the site's own `history.pushState` threw): of `CFG.env.frame_history_writes` (300) history writes in that frame, how many the browser let through (`applied`), the error that stopped them (`error`) and whether it was all 300 (`all300`: Chrome's IPC flooding protection is off, as Puppeteer and Playwright launch it). Since 0.6.9 the script cancels each write in the frame's `navigate` event, after the browser has counted it, so that the browser has nothing to do for it; `applied` counts these events. They need a second document in the frame, whose loading counts as a write: a Chrome with its limit of 200 gives 199 (200 before 0.6.9, and without the event, before Chrome 102). Chrome counts for 10 seconds from the frame's making on and then starts over, which would let all 300 through in any Chrome: when the document and the writes take longer than `CFG.env.frame_window_ms` (9 seconds), the record has no `ipcFlooding` (since 0.6.9). The writes go in bursts of `CFG.env.frame_burst_writes` every `frame_burst_gap_ms`, `longest_burst_ms` is the longest burst. |
 | `cdp` | after the CDP probe (up to `CFG.env.cdp_rounds` rounds, `CFG.env.cdp_round_ms` apart, stopping at the first sign; each round logs in a hidden frame of its own, made and removed within the round) | `runtimeEnableLeak`: `rounds`; per logged error, how often `Error.prepareStackTrace` ran for it (`prepareStackTraceCount`), its `name` was read (`nameGetterCount`) and its `stack` was read (`stackLookupCount`); `firstHitRound` (null when never); `console`: `frame` (the rounds logged in their own frames, which no page script reaches) or `none` (no frame could be used, as on a page with a sandbox policy; no round ran, and `error` names why). Records without `console` come from cake.js before 2026-11-16, which logged through the page's own console. Chromium 1228 driven by Playwright: 1 formatting and 2 name reads per round. |
 | `probes` | when every asynchronous probe has answered (each within `CFG.probes.timeout_ms`), or at exit with what has | `permissions` (notification permission vs Permissions API), `workerConsistency` (navigator facts in a worker that differ), `nativeTampering` (getters and methods that are not native any more), `uaFullVersion` (high-entropy client hints), `mediaDevices` (device count per kind, no labels), `fonts` (installed or not, for `CFG.probes.fonts`), `systemFontNames` (`disagree`, `agree` or `unknown`: whether the browser maps a system font name only Apple's systems map while its user agent and platform name another system; only this answer is sent), `pending` (probes that had not answered). A probe that failed has `{error}`. |
 | `botd` | when BotD has run | `result` (`{bot, botKind}`), `detections` (per detector), or `error`. |
@@ -294,8 +349,9 @@ Which key was pressed (only its class), what was typed (only the input type and 
 input and editable text), anything typed into or shown in a private element, the address of the page the visitor came
 from (only its domain), the values of ad-click parameters outside the page's own address (only their names), cookies
 (cake.js reads and sets none, and uploads omit credentials) and the visitor's IP address (the collector sees it on the request, works out its network facts and never
-keeps the address itself). `tests/test_privacy_recording.py` checks this in Chromium with a canary string and a card number typed into every
-kind of field. `PRIVACY.md` says the same for site owners.
+keeps the address itself). `tests/test_privacy_recording.py` checks this in Chromium with a canary string and a card
+number typed into every kind of field, and `tests/browser/test_own_site_private_parts.py` in Chromium, WebKit and
+Firefox with private elements, components and frames, one inside another. `PRIVACY.md` says the same for site owners.
 
 ## Versions
 

@@ -291,6 +291,8 @@
   "request_failed": "{name} can't answer {method} {path} because of this error: {error}. It answers 500 and closes the connection.",
   "request_cut": "{name} can't finish answering {method} {path} because of this error: {error}. It closes the connection.",
   "connection_failed": "{name} can't answer a request because of this error: {error}. It closes the connection.",
+  "replay_cleanup_skipped": "{name} can't remove the private text that an earlier version left in the replay of session {session}, because of this error: {error}. The replay stays as it is, and {name} tries again after its next start.",
+  "replay_rewrite_failed": "{name} masked the private text that an earlier version left in the replays. Unused parts of its database file may still hold some of it, and {name} can't rewrite the file because of this error: {error}. It tries again the next night.",
   "seal_skipped": "{name} can't write the {stream} events of session {session} (window {window}) to a replay file because of this error: {error}. They stay in the database, and it tries again later.",
 
   "ping_sent": "Self-check visit sent (page script HTTP {status}); it is marked as a test.",
@@ -321,6 +323,9 @@
   "doctor_replays_no_lzma": "Python {version} can't read the replays stored with lzma (chunks: {chunks}, stylesheets: {styles}). Run AgentCake on a Python with lzma. Most Python installers include it.",
   "doctor_replays_no_lzma_zstd_too": "Python {version} can't read the replays stored with lzma (chunks: {chunks}, stylesheets: {styles}). Run AgentCake on Python 3.14 or later with compression.zstd and lzma.",
   "doctor_replays_not_counted": "Couldn't check whether this Python can read every stored replay because of this error: {error}.",
+  "doctor_replays_masked": "Replays checked for text that earlier versions should not have recorded: {sessions}. Changed: {masked} (private text masked and page source removed, in {places} places).",
+  "doctor_replays_mask_left": "Still to check: {count}.",
+  "doctor_replays_mask_failed": "Couldn't be read, so not masked: {count}.",
   "doctor_replays_not_writable": "cannot write there: {error}",
   "doctor_replays_blocked": "not checked: writing in {folder} is not allowed from here ({error}), though its permissions allow it. A sandbox (an AI tool's) most likely blocks writing outside its own folder. Ask the user to run  {launcher} doctor  in their own terminal.",
   "doctor_replays_blocked_windows": "not checked: writing in {folder} is not allowed from here ({error}), though it is in the user's own folder. A sandbox (an AI tool's) most likely blocks writing outside its own folder. Ask the user to run  {launcher} doctor  in their own terminal.",

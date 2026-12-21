@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Links with tokens in their addresses</title>
+<!-- A link to each of the addresses that the driver gives the page (tests/browser/link_tokens.mjs), in each way that a
+     replay tells of one: in the page as it opens, changed once the recording runs, and added then. So does the head
+     name the page in another language. The addresses of the picture and the style sheet have a token too, which stays:
+     a site may not give them without it. The frame has the first address, then the second, on localhost: another
+     website to the browser. rrweb tells the address only of a frame that it can't look into, so the page script comes
+     once the frames have loaded. WebKit sometimes says that the page has loaded while a frame still has its first,
+     empty document, so the page waits for that too. -->
+<link rel="stylesheet" href="/none.css?key=[style]">
+<link rel="alternate" hreflang="de" class="in-head">
+<script>
+  document.querySelector('.in-head').href = window.addresses[0]
+  addEventListener('load', function begin() {
+    if ([...document.querySelectorAll('iframe')].some((frame) => frame.contentDocument)) return setTimeout(begin, 10)
+    var script = document.createElement('script')
+    script.src = '/cake.js'
+    script.dataset.site = '{{SITE_KEY}}'
+    document.head.append(script)
+  })
+</script>
+</head>
+<body>
+<img src="/none.gif?w=640&amp;sig=[picture]" alt="">
+<iframe src="data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw=="></iframe>
+<iframe id="elsewhere"></iframe>
+<script>
+  function open(address) {
+    document.getElementById('elsewhere').src = address.replace('https://news.example', window.elsewhere)
+  }
+  open(window.addresses[0])
+
+  // Data for the page's scripts, with an address that has a token: none of it is recorded, in a link either.
+  function state(email) {
+    return JSON.stringify({ email: email, next: '/x?token=abc' })
+  }
+  function link(element, name, address) {
+    element.setAttribute('class', name)
+    element.setAttribute('href', address)
+    element.setAttribute('data-state', state('[beside a token, first]'))
+    element.textContent = 'A link'
+    return element
+  }
+  function links(name, addressOf) {
+    var list = document.createElement('div')
+    list.append(...window.addresses.map((address) => link(document.createElement('a'), name, addressOf(address))))
+    document.body.append(list)
+  }
+  links('first', (address) => address)
+  links('changed', () => '/later')
+  document.body.append(
+    link(document.createElement('area'), 'in-map', window.addresses[0]),
+    link(document.createElementNS('http://www.w3.org/2000/svg', 'a'), 'in-picture', window.addresses[0]))
+
+  var button = document.createElement('button')
+  button.setAttribute('formaction', window.addresses[0])
+  document.body.append(button)
+
+  function change() {
+    button.setAttribute('formaction', window.addresses[1])
+    document.querySelectorAll('.changed').forEach((each, i) => {
+      each.href = window.addresses[i]
+      each.dataset.state = state('[beside a token, changed]')
+    })
+    document.querySelector('.in-head').href = window.addresses[1]
+    open(window.addresses[1])
+    links('added', (address) => address)
+  }
+</script>
+</body>
+</html>

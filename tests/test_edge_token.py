@@ -61,11 +61,11 @@ class TokenCase(unittest.TestCase):
         payload.update(fields)
         return edge_token.sign_payload(secret or self.secret, payload)
 
-    def post(self, token, pv=HOME, visit=VISIT, ua=CHROME_UA, language=LANGUAGE, version=1):
+    def post(self, token, pv=HOME, visit=VISIT, ua=CHROME_UA, language=LANGUAGE, version=1, page="/"):
         """One batch of cake.js carrying token, through collect's local listener: (status, X-Cake-Token)."""
         seq = self.next_seq.get((visit, pv), 0)
         self.next_seq[(visit, pv)] = seq + 1
-        body = {"k": KEY, "s": visit, "u": SITE + "/", "ua": ua, "wd": False, "e": [], "st": token,
+        body = {"k": KEY, "s": visit, "u": SITE + page, "ua": ua, "wd": False, "e": [], "st": token,
                 "x": [{"t": self.now, "ty": "page", "n": 1}]}
         if version:
             body.update(v=version, pv=pv, seq=seq, t=self.now, why="timer")
@@ -93,6 +93,12 @@ class Kept(TokenCase):
         self.assertEqual(self.post(self.token()), (204, "ok"))
         self.assertEqual(self.srv(), [("tok-home", VISIT, HOME, "/", 0)])
         self.assertEqual(self.linked(), {HOME: {"tok-home"}})
+
+    def test_so_is_that_of_a_page_with_a_secret_in_its_address_which_is_masked(self):
+        self.assertEqual(self.post(self.token(path="/reset"), page="/reset?token=4F2&page=1"), (204, "ok"))
+        self.assertEqual(self.srv(), [("tok-home", VISIT, HOME, "/reset", 0)])
+        self.assertEqual(self.linked(), {HOME: {"tok-home"}})
+        self.assertEqual([(f"{SITE}/reset?token=***&page=1",)], self.con.execute("SELECT url FROM batches").fetchall())
 
     def test_the_page_view_that_brought_it_bringing_it_again_is_dup(self):
         token = self.token()

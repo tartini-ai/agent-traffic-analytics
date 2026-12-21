@@ -5,14 +5,20 @@ is no address here, so it cannot stop the judging of a session or the matching o
 
     split(url) -> urlsplit(url), or None when url is empty or cannot be read
     path(url)  -> its path ("" when it has none), or None when url is empty or cannot be read
+    without_secrets(url) -> the text with the value of each parameter masked that has the name of a secret (a token, a
+                  signature), as cake.js masks it: data/privacy.json's token_parameter
+    page_without_secrets(url) -> the same for a page's own address, but its path stays whole: the lines of the web
+                  server's log are matched to the page by it (log_match.py), and the page's mark is made of it
     host(text, scheme=None, default=False) -> a host ("name", "name:port", "[v6]", "[v6]:port") as a signature's check
                   compares it: None when none is given, UNREADABLE when one given cannot be read (see host())
+    masked(text) -> as many * as JavaScript counts characters in text, as cake.js and rrweb mask a value
 """
 import ipaddress
 import re
 import unicodedata
 from urllib.parse import urlsplit
 
+from agentcake.datafiles import load
 from agentcake.detect.httpsig import DEFAULT_PORTS
 
 UNREADABLE = "<unreadable>"  # a host given that cannot be read: no page's (no host can be written so)
@@ -22,6 +28,8 @@ DELIMITERS = frozenset("?#")  # protocol: a query's and a fragment's (RFC 3986 3
 AUTHORITY = re.compile(r"(?:\[[0-9A-Za-z:.%_~-]+\]|[0-9A-Za-z._~!$&'()*+,;=%\x80-\U0010ffff-]+)(?::[0-9]*)?")
 MOST_LABEL = 63  # protocol: the longest DNS label, written out (RFC 1035 2.3.4)
 NAMEPREP_UNICODE = unicodedata.ucd_3_2_0  # protocol: the Unicode version IDNA 2003's nameprep normalizes by (RFC 3491)
+SECRET = re.compile(load("data/privacy.json")["page"]["source"]["token_parameter"]["pattern"], re.ASCII | re.IGNORECASE)
+UTF16 = "utf-16-le"  # protocol: what JavaScript holds a text in: its length counts the 2-byte units of UTF-16
 LABEL_DOTS = re.compile("[.\u3002\uff0e\uff61]")  # protocol: what IDNA separates labels by (RFC 3490 3.1)
 
 
@@ -37,6 +45,25 @@ def split(url):
 def path(url):
     parts = split(url)
     return parts.path if parts else None
+
+
+def without_secrets(url):
+    return SECRET.sub(_masked, url)
+
+
+def page_without_secrets(url):
+    end = next((at for at, char in enumerate(url) if char in DELIMITERS), len(url))
+    return url[:end] + without_secrets(url[end:])
+
+
+def masked(text):
+    """A character beyond U+FFFF counts 2, as in JavaScript (an emoji: "**"), and so does a lone surrogate 1."""
+    return "*" * (len(text.encode(UTF16, "surrogatepass")) // 2)  # protocol: rrweb's mask; 2 bytes a unit of UTF-16
+
+
+def _masked(found):
+    name, value = found.groups()
+    return name + masked(value)
 
 
 def host(text, scheme=None, default=False):

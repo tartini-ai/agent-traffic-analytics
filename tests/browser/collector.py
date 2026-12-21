@@ -35,6 +35,7 @@ import site_server  # noqa: E402  (tests/site: the shop's pages and files)
 
 SITE_KEY = "test-site-key"
 PAGES = os.path.join(HERE, "pages")
+CAKE_JS = os.path.join(ROOT, "agentcake", "static", "cake.js")
 CAKE_TAG = re.compile(r'<script src="/cake\.js"[^>]*></script>\n?')
 MAX_BODY = 50_000_000
 SHUTDOWN_POLL_S = 0.01  # how often serve_forever looks for shutdown(): the harness stops the collector after each run
@@ -46,10 +47,10 @@ def read(path, mode="r"):
 
 
 class Collector:
-    def __init__(self, out_dir, runtime=None):
+    def __init__(self, out_dir, runtime=None, script=None):
         self.out_dir = out_dir
         os.makedirs(out_dir, exist_ok=True)
-        script = read(os.path.join(ROOT, "agentcake", "static", "cake.js"))
+        script = script or read(CAKE_JS)
         self.script = assets.with_runtime(script, runtime or {}).encode()
         self.tokens = itertools.count(1)
         self.lock = threading.Lock()
@@ -129,9 +130,10 @@ class Collector:
         return Handler
 
 
-def serve(out_dir, port=0, runtime=None):
-    """Starts the collector in a background thread; returns the server (server.server_address[1] is the port)."""
-    server = site_server.Server(("127.0.0.1", port), Collector(out_dir, runtime).handler())
+def serve(out_dir, port=0, runtime=None, script=None):
+    """Starts the collector in a background thread; returns the server (server.server_address[1] is the port). script:
+    the text of a cake.js other than the repository's."""
+    server = site_server.Server(("127.0.0.1", port), Collector(out_dir, runtime, script).handler())
     threading.Thread(target=server.serve_forever, kwargs={"poll_interval": SHUTDOWN_POLL_S}, daemon=True).start()
     return server
 

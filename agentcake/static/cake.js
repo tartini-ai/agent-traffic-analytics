@@ -1,4 +1,4 @@
-/*! AgentCake page script (cake.js), upload format v1, build 515e298eb8b7. Made by tools/build_js.py from agentcake/static/src/ and agentcake/data/cakejs.json; do not edit. Bundles rrweb record, BotD, botscent page half, whose licences follow. */
+/*! AgentCake page script (cake.js), upload format v1, build febf2f47b190. Made by tools/build_js.py from agentcake/static/src/ and agentcake/data/cakejs.json; do not edit. Bundles rrweb record, BotD, botscent page half, whose licences follow. */
 /*! rrweb record 2.0.0-alpha.18 (rrweb-io/rrweb, record UMD build as shipped with cake 0.3.x (local source checked at commit 3339038d)):
 MIT License
 
@@ -68,14 +68,46 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 */
-;(function () {
+;(function (handed) {
   'use strict'
   if (window.cake && window.cake.version) return // cake.js is already running on this page
+  var own = {}
+  'AbortController, Array, ArrayBuffer, Audio, Blob, Boolean, CSSConditionRule, CSSGroupingRule, CSSMediaRule, CSSRule, CSSSupportsRule, CompressionStream, CustomEvent, DataView, Date, DragEvent, Error, Float32Array, Float64Array, Function, HTMLCanvasElement, HTMLFormElement, HTMLImageElement, ImageData, Int16Array, Int32Array, Int8Array, Intl, JSON, Map, Math, MimeType, MimeTypeArray, MouseEvent, MutationObserver, Navigator, Notification, Number, Object, PluginArray, Promise, Proxy, Reflect, RegExp, Response, Set, String, Symbol, TextEncoder, URLSearchParams, Uint16Array, Uint32Array, Uint8Array, Uint8ClampedArray, WeakMap, WeakSet, Worker, cancelAnimationFrame, clearInterval, clearTimeout, console, createImageBitmap, crypto, customElements, encodeURIComponent, fetch, getComputedStyle, history, isFinite, matchMedia, navigator, performance, requestAnimationFrame, requestIdleCallback, screen, setInterval, setTimeout'.split(', ').forEach(function (name) {
+    try {
+      own[name] = window[name]
+    } catch (e) {}
+  })
+  var { AbortController, Array, ArrayBuffer, Audio, Blob, Boolean, CSSConditionRule, CSSGroupingRule, CSSMediaRule, CSSRule, CSSSupportsRule, CompressionStream, CustomEvent, DataView, Date, DragEvent, Error, Float32Array, Float64Array, Function, HTMLCanvasElement, HTMLFormElement, HTMLImageElement, ImageData, Int16Array, Int32Array, Int8Array, Intl, JSON, Map, Math, MimeType, MimeTypeArray, MouseEvent, MutationObserver, Navigator, Notification, Number, Object, PluginArray, Promise, Proxy, Reflect, RegExp, Response, Set, String, Symbol, TextEncoder, URLSearchParams, Uint16Array, Uint32Array, Uint8Array, Uint8ClampedArray, WeakMap, WeakSet, Worker, cancelAnimationFrame, clearInterval, clearTimeout, console, createImageBitmap, crypto, customElements, encodeURIComponent, fetch, getComputedStyle, history, isFinite, matchMedia, navigator, performance, requestAnimationFrame, requestIdleCallback, screen, setInterval, setTimeout } = own
+  function definedBy(node, name) {
+    do node = Object.getPrototypeOf(node)
+    while (node && !Object.prototype.hasOwnProperty.call(node, name))
+    return node
+  }
+  function nativeValue(node, name) {
+    var property = Object.getOwnPropertyDescriptor(definedBy(node, name) || {}, name) || {}
+    return property.get ? property.get.call(node) : property.value
+  }
+  var document = (function () {
+    try {
+      if (nativeValue(handed, 'nodeType') === 9) return handed // protocol: DOCUMENT_NODE
+    } catch (e) {}
+    return handed.documentElement.ownerDocument
+  })()
+  var Node = definedBy(document, 'nodeType').constructor
+  var Document = definedBy(document, 'createElement').constructor
+  var Element = definedBy(nativeValue(document, 'documentElement'), 'getBoundingClientRect').constructor
+  var URL = window.webkitURL || window.URL
   var STARTED = performance.now() // cake.js reports how long its own first task took
-  var TAG = document.currentScript
-  var CFG = {"format_version":1,"collect_path":"collect","attr":{"site":"data-site","consent":"data-consent"},"consent":{"required":"required","commands":{"start":"start","stop":"stop"}},"defaults":{"hook_dom":false,"hide_selectors":""},"storage":{"session":"cake_sid","clock":"cake_clock","page_number":"cake_pn","pending":"cake_pending","frames_done":"cake_frames","visitor":"cake_vid","browser_session":"cake_bsid","browser_clock":"cake_bclock","window":"cake_wid","window_open":"cake_wopen"},"session":{"$comment":"How sessions are cut (session.js; the collector applies the same rules to a tab's uploads from scripts that do not, session_split.py): PostHog's time rules (posthog-js packages/browser/src/sessionid.ts: DEFAULT_SESSION_IDLE_TIMEOUT_SECONDS 30 minutes, SESSION_LENGTH_LIMIT_MILLISECONDS 24 hours), for the browser's session, which every tab of the site shares through localStorage, and for each tab's own part of it. Activity is what PostHog counts: its recorder's ACTIVE_SOURCES (lazy-loaded-session-recorder.ts: MouseMove, MouseInteraction, Scroll, ViewportResize, Input, TouchMove, MediaInteraction, Drag), as the raw input records that stand for them (activity_raw; a geometry record whose why is in activity_geo), and a page view, a page load or a new path (activity_signals). The clocks are written at most every persist_every_ms, and when the page is left; a tab reads the browser's clock again at most every persist_every_ms of its own activity, and always before ending the browser's session for idleness. record: the signal record that begins a new session on a page, with why it began: idle and max by the rules, reset for window.cake.reset(), tab when another tab began the browser's next session.","idle_ms":1800000,"max_ms":86400000,"persist_every_ms":1000,"activity_raw":["pointermove","mousemove","pointerdown","pointerup","mousedown","mouseup","click","dblclick","contextmenu","focus","blur","touchstart","touchend","scroll","input","change"],"activity_geo":["resize"],"activity_signals":["page","path"],"record":"session","why":{"idle":"idle","max":"max","reset":"reset","tab":"tab"},"flush_why":"session"},"navigation":{"$comment":"A single-page app's page view (navigation.js): the record cake.js sends when location.pathname changes within a page load, as posthog-js counts a $pageview (capture_pageview 'history_change': the path, not the query string or the fragment).","record":"path"},"visitor":{"$comment":"The visitor id (visitor.js): kept in localStorage for max_age_ms after its last use, as PostHog's anonymous id is kept for cookie_expiration 365 days (posthog-js posthog-core.ts).","max_age_ms":31536000000},"identify":{"$comment":"window.cake.identify(id) and window.cake.reset() (identify.js), as posthog-js's identify() and reset() (posthog-core.ts). The browser sends only algorithm(site key + separator + id) in hexadecimal (the header's idh), never the id. An id is a non-empty string or a number, and not one of refused (posthog-js's _validateIdentifyId and isDistinctIdStringLike: placeholders, compared ignoring case). commands: the names a queued call (window.cake.push) uses. fault: where cake.js notes why an identify() did nothing (an 'err' record), with not_an_id or no_crypto as the message, never the value.","algorithm":"SHA-256","separator":":","refused":["undefined","null","distinct_id","distinctid"],"commands":{"identify":"identify","reset":"reset"},"fault":"identify","not_an_id":"identify() needs a non-empty string or a number as the id","no_crypto":"identify() needs the browser's SubtleCrypto (a page on https or localhost)"},"source":{"$comment":"Where a page view came from (source.js), as posthog-js event-utils.ts reads it: the campaign parameters PostHog's channel rules read (CAMPAIGN_PARAMS: the five UTM parameters and gad_source), each value cut to max_chars, and the ad-click parameters whose presence only is sent (PERSONAL_DATA_CAMPAIGN_PARAMS).","campaign":["utm_source","utm_medium","utm_campaign","utm_content","utm_term","gad_source"],"click_ids":["gclid","gclsrc","dclid","gbraid","wbraid","fbclid","msclkid","twclid","li_fat_id","igshid","ttclid","rdt_cid","epik","qclid","sccid","oppref","bfcid","irclid","_kx"],"max_chars":200},"id_bytes":16,"time_precision":10,"idle_timeout_ms":1000,"idle_gap_ms":50,"content_type":"text/plain","gzip_query":"?z=gzip","token":{"entry":"cake"},"batch":{"max_bytes":51200,"interval_min_ms":2000,"interval_max_ms":10000,"interval_growth":2,"keepalive_max_bytes":60000,"keepalive_open_bytes":32768,"keepalive_borrow_ms":3000,"keepalive_borrow_vendors":["Google Inc.",""],"compress_min_bytes":2048,"pending_max_bytes":1048576,"max_record_bytes":4194304,"retry_statuses":[408,429,500,502,503,504]},"limits":{"records_per_page":{"e":100000,"r":200000,"x":5000},"error_chars":200},"rrweb":{"sampling":{"mousemove":50,"scroll":150,"input":"last"}},"raw":{"events":["pointermove","pointerdown","pointerup","pointerover","mousemove","mousedown","mouseup","mouseover","click","dblclick","contextmenu","wheel","keydown","keyup","input","change","focus","blur","touchstart","touchend"],"target_events":["pointerdown","pointerup","click","mouseover","focus","blur","input","keydown","keyup","mousedown","mouseup","change","dblclick","contextmenu","wheel"],"target_selector":"a,button,input,select,textarea,label,summary,[role=button],[role=link]","geo_poll_ms":500,"dom_scan_delay_ms":5000,"dom_attr_names_max":8},"env":{"frame_history_writes":300,"frame_burst_writes":50,"frame_burst_gap_ms":20,"probe_attr":"data-cake-probe","cdp_rounds":3,"cdp_message":"cake probe","cdp_round_ms":100,"cdp_name_lookups_per_round":1.5,"stack_chars":400,"distinctive_globals":{"awesomium":["awesomium"],"cef":["RunPerfTest"],"cefsharp":["CefSharp"],"coachjs":["emit"],"fminer":["fmget_targets"],"geb":["geb"],"nightmare":["__nightmare","nightmare"],"phantomas":["__phantomas"],"phantomjs":["callPhantom","_phantom"],"rhino":["spawn"],"selenium":["_Selenium_IDE_Recorder","_selenium","calledSelenium"],"wdio":["wdioElectron"],"webdriver":["webdriver","__webdriverFunc","__lastWatirAlert","__lastWatirConfirm","__lastWatirPrompt","_WEBDRIVER_ELEM_CACHE","ChromeDriverw","__driver_evaluate","__webdriver_evaluate","__selenium_evaluate","__fxdriver_evaluate","__driver_unwrapped","__webdriver_unwrapped","__selenium_unwrapped","__fxdriver_unwrapped","__webdriver_script_func","__webdriver_script_fn"],"domAutomation":["domAutomation","domAutomationController"]},"global_patterns":{"selenium_cdc_window":["^cdc_|^\\$cdc_|^([a-z]){3}_.*_(Array|Promise|Symbol)$",""],"selenium_cdc_document":["^\\$cdc_|^\\$wdc_|selenium|webdriver|driver",""],"playwright":["^__pw|playwright","i"],"puppeteer":["^puppeteer_|^__puppeteer","i"]},"hook":{"methods":["getElementById","querySelector","querySelectorAll","getElementsByClassName"],"markers":{"pptr":"pptr:","utilityScript":"UtilityScript.","puppeteerEval":"__puppeteer_evaluation_script__"},"checks_max":2000,"hits_max":20,"arg_chars":60,"stack_frames":5}},"probes":{"timeout_ms":3000,"source_chars":60,"high_entropy_hints":["fullVersionList","platformVersion","architecture","model","bitness"],"native_getters":{"Navigator":["webdriver","userAgent","platform","languages","plugins","hardwareConcurrency"]},"native_methods":{"Permissions":["query"],"WebGLRenderingContext":["getParameter"],"Function":["toString"]},"fonts":["Ubuntu","Droid Sans","Cambria","DejaVu Sans","Liberation Sans"],"font_bases":["monospace","serif","sans-serif"],"font_sample":"mmmmmmmmmmlli0123456789","font_px":32,"system_font_names":{"keywords":["-apple-system","BlinkMacSystemFont"],"apple_claim":"Macintosh|iPhone|iPad|iPod|MacIntel|Mac OS X","other_claim":"Windows NT|Win32|Win64|X11|Linux|Android|CrOS"}},"botscent":{"sample_ms":3000},"privacy":{"mask_all_inputs":true,"private_selector":"[data-cake-private], input[type=password], [autocomplete^=\"cc-\"]","mask_text_selector":"[contenteditable]:not([contenteditable=\"false\"])","private_dropped_events":["keydown","keyup","input","change"],"private_dropped_fields":["s","r"],"key_classes":{"single_character":[{"class":"digit","pattern":"\\d","flags":""},{"class":"space","pattern":"\\s","flags":""},{"class":"letter","pattern":"[a-z]","flags":"i"}],"single_character_other":"symbol","named":{"Backspace":"delete","Delete":"delete","Enter":"enter","Tab":"tab","Shift":"modifier","Control":"modifier","Alt":"modifier","Meta":"modifier","CapsLock":"modifier","Unidentified":"unidentified","":"unidentified"},"prefixes":{"Arrow":"arrow"},"other":"other"}},"markers":{"version":"2026-11-13","every_ms":250,"host":{"tag":"DIV","parents":["body","html"],"display":"contents"},"attributes":["id","rel","href","data-codex-favicon-badge","data-browser-use-highlight","data-browser-use-interaction-highlight","data-browser-use-coordinate-highlight","data-stagehand-mask","data-skyvern-otp-box","unique_id"],"markers":[{"id":"claude-chrome.working","spots":[{"x":0.5,"top":12},{"x":0.5,"bottom":12}]},{"id":"claude-chrome.waiting","spots":[{"x":0.5,"top":56}]},{"id":"claude-chrome.bottom","spots":[{"x":0.5,"bottom":52}]},{"id":"claude-chrome.page-dom","ids":["claude-agent-stop-container","claude-agent-stop-button","claude-agent-glow-border","claude-phantom-cursor","claude-static-indicator-container"]},{"id":"claude-chrome.styles","ids":["claude-agent-animation-styles"]},{"id":"comet.overlay","selector":"[id^=\"pplx-agent\"]"},{"id":"chatgpt-chrome.badge","selector":"head [data-codex-favicon-badge], head link[rel~=\"icon\"][href*=\"data-codex-favicon-badge\"]"},{"id":"fellou.highlight","ids":["eko-highlight-container"]},{"id":"browser-use.highlight","ids":["browser-use-debug-highlights","browser-use-demo-panel"],"selector":"[data-browser-use-highlight], [data-browser-use-interaction-highlight], [data-browser-use-coordinate-highlight]"},{"id":"stagehand.overlay","ids":["__v3_cursor_overlay__"],"selector":"[data-stagehand-mask]"},{"id":"skyvern.overlay","ids":["boundingBoxContainer"],"selector":"[data-skyvern-otp-box]"},{"id":"skyvern.ids","selector":"[unique_id]"}]}}
+  var TAG = (function () {
+    var tag = handed.currentScript
+    try {
+      if (tag.localName === 'script') return tag
+    } catch (e) {} // none, or a frame of another site that the page has named so
+    return nativeValue(document, 'currentScript')
+  })()
+  var CFG = {"format_version":1,"collect_path":"collect","attr":{"site":"data-site","consent":"data-consent"},"consent":{"required":"required","commands":{"start":"start","stop":"stop"}},"defaults":{"hook_dom":false,"hide_selectors":""},"storage":{"session":"cake_sid","clock":"cake_clock","page_number":"cake_pn","pending":"cake_pending","frames_done":"cake_frames","visitor":"cake_vid","browser_session":"cake_bsid","browser_clock":"cake_bclock","window":"cake_wid","window_open":"cake_wopen"},"session":{"$comment":"How sessions are cut (session.js; the collector applies the same rules to a tab's uploads from scripts that do not, session_split.py): PostHog's time rules (posthog-js packages/browser/src/sessionid.ts: DEFAULT_SESSION_IDLE_TIMEOUT_SECONDS 30 minutes, SESSION_LENGTH_LIMIT_MILLISECONDS 24 hours), for the browser's session, which every tab of the site shares through localStorage, and for each tab's own part of it. Activity is what PostHog counts: its recorder's ACTIVE_SOURCES (lazy-loaded-session-recorder.ts: MouseMove, MouseInteraction, Scroll, ViewportResize, Input, TouchMove, MediaInteraction, Drag), as the raw input records that stand for them (activity_raw; a geometry record whose why is in activity_geo), and a page view, a page load or a new path (activity_signals). The clocks are written at most every persist_every_ms, and when the page is left; a tab reads the browser's clock again at most every persist_every_ms of its own activity, and always before ending the browser's session for idleness. record: the signal record that begins a new session on a page, with why it began: idle and max by the rules, reset for window.cake.reset(), tab when another tab began the browser's next session.","idle_ms":1800000,"max_ms":86400000,"persist_every_ms":1000,"activity_raw":["pointermove","mousemove","pointerdown","pointerup","mousedown","mouseup","click","dblclick","contextmenu","focus","blur","touchstart","touchend","scroll","input","change"],"activity_geo":["resize"],"activity_signals":["page","path"],"record":"session","why":{"idle":"idle","max":"max","reset":"reset","tab":"tab"},"flush_why":"session"},"navigation":{"$comment":"A single-page app's page view (navigation.js): the record cake.js sends when location.pathname changes within a page load, as posthog-js counts a $pageview (capture_pageview 'history_change': the path, not the query string or the fragment).","record":"path"},"visitor":{"$comment":"The visitor id (visitor.js): kept in localStorage for max_age_ms after its last use, as PostHog's anonymous id is kept for cookie_expiration 365 days (posthog-js posthog-core.ts).","max_age_ms":31536000000},"identify":{"$comment":"window.cake.identify(id) and window.cake.reset() (identify.js), as posthog-js's identify() and reset() (posthog-core.ts). The browser sends only algorithm(site key + separator + id) in hexadecimal (the header's idh), never the id. An id is a non-empty string or a number, and not one of refused (posthog-js's _validateIdentifyId and isDistinctIdStringLike: placeholders, compared ignoring case). commands: the names a queued call (window.cake.push) uses. fault: where cake.js notes why an identify() did nothing (an 'err' record), with not_an_id or no_crypto as the message, never the value.","algorithm":"SHA-256","separator":":","refused":["undefined","null","distinct_id","distinctid"],"commands":{"identify":"identify","reset":"reset"},"fault":"identify","not_an_id":"identify() needs a non-empty string or a number as the id","no_crypto":"identify() needs the browser's SubtleCrypto (a page on https or localhost)"},"source":{"$comment":"Where a page view came from (source.js), as posthog-js event-utils.ts reads it: the campaign parameters PostHog's channel rules read (CAMPAIGN_PARAMS: the five UTM parameters and gad_source), each value cut to max_chars, and the ad-click parameters whose presence only is sent (PERSONAL_DATA_CAMPAIGN_PARAMS).","campaign":["utm_source","utm_medium","utm_campaign","utm_content","utm_term","gad_source"],"click_ids":["gclid","gclsrc","dclid","gbraid","wbraid","fbclid","msclkid","twclid","li_fat_id","igshid","ttclid","rdt_cid","epik","qclid","sccid","oppref","bfcid","irclid","_kx"],"max_chars":200},"id_bytes":16,"time_precision":10,"idle_timeout_ms":1000,"idle_gap_ms":50,"content_type":"text/plain","gzip_query":"?z=gzip","token":{"entry":"cake"},"batch":{"max_bytes":51200,"interval_min_ms":2000,"interval_max_ms":10000,"interval_growth":2,"keepalive_max_bytes":60000,"keepalive_open_bytes":32768,"keepalive_borrow_ms":3000,"keepalive_borrow_vendors":["Google Inc.",""],"compress_min_bytes":2048,"pending_max_bytes":1048576,"max_record_bytes":4194304,"retry_statuses":[408,429,500,502,503,504]},"limits":{"records_per_page":{"e":100000,"r":200000,"x":5000},"error_chars":200},"rrweb":{"sampling":{"mousemove":50,"scroll":150,"input":"last"}},"raw":{"events":["pointermove","pointerdown","pointerup","pointerover","mousemove","mousedown","mouseup","mouseover","click","dblclick","contextmenu","wheel","keydown","keyup","input","change","focus","blur","touchstart","touchend"],"target_events":["pointerdown","pointerup","click","mouseover","focus","blur","input","keydown","keyup","mousedown","mouseup","change","dblclick","contextmenu","wheel"],"target_selector":"a,button,input,select,textarea,label,summary,[role=button],[role=link]","geo_poll_ms":500,"dom_scan_delay_ms":5000,"dom_attr_names_max":8},"env":{"frame_history_writes":300,"frame_burst_writes":50,"frame_burst_gap_ms":20,"frame_window_ms":9000,"probe_attr":"data-cake-probe","cdp_rounds":3,"cdp_message":"cake probe","cdp_round_ms":100,"cdp_name_lookups_per_round":1.5,"stack_chars":400,"distinctive_globals":{"awesomium":["awesomium"],"cef":["RunPerfTest"],"cefsharp":["CefSharp"],"coachjs":["emit"],"fminer":["fmget_targets"],"geb":["geb"],"nightmare":["__nightmare","nightmare"],"phantomas":["__phantomas"],"phantomjs":["callPhantom","_phantom"],"rhino":["spawn"],"selenium":["_Selenium_IDE_Recorder","_selenium","calledSelenium"],"wdio":["wdioElectron"],"webdriver":["webdriver","__webdriverFunc","__lastWatirAlert","__lastWatirConfirm","__lastWatirPrompt","_WEBDRIVER_ELEM_CACHE","ChromeDriverw","__driver_evaluate","__webdriver_evaluate","__selenium_evaluate","__fxdriver_evaluate","__driver_unwrapped","__webdriver_unwrapped","__selenium_unwrapped","__fxdriver_unwrapped","__webdriver_script_func","__webdriver_script_fn"],"domAutomation":["domAutomation","domAutomationController"]},"global_patterns":{"selenium_cdc_window":["^cdc_|^\\$cdc_|^([a-z]){3}_.*_(Array|Promise|Symbol)$",""],"selenium_cdc_document":["^\\$cdc_|^\\$wdc_|selenium|webdriver|driver",""],"playwright":["^__pw|playwright","i"],"puppeteer":["^puppeteer_|^__puppeteer","i"]},"hook":{"methods":["getElementById","querySelector","querySelectorAll","getElementsByClassName"],"markers":{"pptr":"pptr:","utilityScript":"UtilityScript.","puppeteerEval":"__puppeteer_evaluation_script__"},"checks_max":2000,"hits_max":20,"arg_chars":60,"stack_frames":5}},"probes":{"timeout_ms":3000,"source_chars":60,"high_entropy_hints":["fullVersionList","platformVersion","architecture","model","bitness"],"native_getters":{"Navigator":["webdriver","userAgent","platform","languages","plugins","hardwareConcurrency"]},"native_methods":{"Permissions":["query"],"WebGLRenderingContext":["getParameter"],"Function":["toString"]},"fonts":["Ubuntu","Droid Sans","Cambria","DejaVu Sans","Liberation Sans"],"font_bases":["monospace","serif","sans-serif"],"font_sample":"mmmmmmmmmmlli0123456789","font_px":32,"system_font_names":{"keywords":["-apple-system","BlinkMacSystemFont"],"apple_claim":"Macintosh|iPhone|iPad|iPod|MacIntel|Mac OS X","other_claim":"Windows NT|Win32|Win64|X11|Linux|Android|CrOS"}},"botscent":{"sample_ms":3000},"privacy":{"mask_all_inputs":true,"private_selector":"[data-cake-private], input[type=password i], [data-rr-is-password], [autocomplete~=\"current-password\" i], [autocomplete~=\"new-password\" i], [autocomplete*=\"cc-\" i]","mask_text_selector":"[contenteditable]:not([contenteditable=\"false\" i])","editable_selector":":read-write","edited_kept_attributes":["class","dir","style","type","checked","width","height","colspan","rowspan","contenteditable","rr_width","rr_height","rr_scrollLeft","rr_scrollTop"],"style_address":"url\\(|image-set\\(","style_tags":["style","link"],"unseen_tags":["script","noscript","iframe","noframes","noembed"],"named_addresses_max":1000,"encoded_most":5,"address_spaces":"\\t\\n\\v\\f\\r\\x1c-\\x1f \\x85\\xa0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000\\ufeff","source":{"shown_attributes":["_csstext","alt","class","id","label","placeholder","style","title"],"meta_kept":["color-scheme","viewport"],"code_attribute":{"pattern":"^(on|@|x-data$|x-init$|(data-|x-)?ng-init$|data-bind$|(?!(xml|xmlns|xlink):)[^:]*:)","flags":""},"code_address":{"pattern":"^\\s*javascript:","flags":"i"},"file_address":{"pattern":"^\\s*data:([a-z][\\w.+-]*)?[/;,]","flags":"i"},"shown_file":{"pattern":"^\\s*data:((image|audio|video|font)/|text/css)","flags":"i"},"media_tags":["audio","image","img","input","source","track","video"],"link_tags":["a","area","form","frame","iframe"],"page_link":{"pattern":"^(?!.*stylesheet).*\\b(canonical|alternate|amphtml|shortlink|next|prev)\\b","flags":"i"},"html":{"pattern":"<[a-z][\\w-]*[\\s/>]","flags":"i"},"json":{"pattern":"^\\s*(\\{\\s*[\"}]|\\[\\s*[\\[{\"])","flags":""},"json_encoded":{"pattern":"^\\s*%(7[bB]|5[bB](%20|%0[aAdD9])*%(22|5[bB]|7[bB]))|^(e(y[AI-L]|w[0ko])|W(3s|1[st]|y[ABI-L]|w[0k-p]))[\\w+/=.-]{16,}$","flags":""},"json_namespace":{"pattern":"^[\\w/-]+::","flags":""},"json_read_chars_max":1000,"token":{"pattern":"^[\\w-]+\\.[\\w-]+\\.[\\w-]{43,}$","flags":""},"token_attribute":{"pattern":"token|csrf|xsrf|secret|(^|[_:.-])(signed|signature|session|nonce|password|api-?key)","flags":""},"token_chars_min":16,"token_parameter":{"pattern":"((?:token|secret|passw|passphrase|credential|session|sessid|cookie|identity|signature|hmac|nonce|bearer|jwt|saml|csrf|xsrf|auth(?!or(?!i[sz]))|(?:key(?:[-_]?id)?|pass|pwd?|otp|ticket|hash|(?:pass|user|device|oob|mfa|access|security|login|reset|recovery|verif(?:y|ication)|confirm(?:ation)?|activation|invit(?:e|ation)|join|gift[-_]?card)[-_]?code)(?![a-z])|(?:^|[^a-z]|%(?:25)*\\w\\w)(?:sid|sso|sig(?:n(?:ed)?)?)(?![a-z])|(?:^|[^\\w-]|%(?:25)*\\w\\w)code(?![a-z]))(?:[\\w.:[\\]-]|%(?:25)*5[BD]){0,40}(?:=|%(?:25)*3D))([^&#]+)","flags":"gi"}},"field_tags":["input","textarea","select"],"caption_input_types":["submit","button","reset","image"],"shadow_host":"^(article|aside|blockquote|body|div|footer|h[1-6]|header|main|nav|p|section|span)$|-","scrolling":["auto","scroll"],"private_dropped_events":["keydown","keyup","input","change"],"private_dropped_fields":["s","r"],"key_classes":{"single_character":[{"class":"digit","pattern":"\\d","flags":""},{"class":"space","pattern":"\\s","flags":""},{"class":"letter","pattern":"[a-z]","flags":"i"}],"single_character_other":"symbol","named":{"Backspace":"delete","Delete":"delete","Enter":"enter","Tab":"tab","Shift":"modifier","Control":"modifier","Alt":"modifier","Meta":"modifier","CapsLock":"modifier","Unidentified":"unidentified","":"unidentified"},"prefixes":{"Arrow":"arrow"},"other":"other"}},"markers":{"version":"2026-11-13","every_ms":250,"host":{"tag":"DIV","parents":["body","html"],"display":"contents"},"attributes":["id","rel","href","data-codex-favicon-badge","data-browser-use-highlight","data-browser-use-interaction-highlight","data-browser-use-coordinate-highlight","data-stagehand-mask","data-skyvern-otp-box","unique_id"],"markers":[{"id":"claude-chrome.working","spots":[{"x":0.5,"top":12},{"x":0.5,"bottom":12}]},{"id":"claude-chrome.waiting","spots":[{"x":0.5,"top":56}]},{"id":"claude-chrome.bottom","spots":[{"x":0.5,"bottom":52}]},{"id":"claude-chrome.page-dom","ids":["claude-agent-stop-container","claude-agent-stop-button","claude-agent-glow-border","claude-phantom-cursor","claude-static-indicator-container"]},{"id":"claude-chrome.styles","ids":["claude-agent-animation-styles"]},{"id":"comet.overlay","selector":"[id^=\"pplx-agent\"]"},{"id":"chatgpt-chrome.badge","selector":"head [data-codex-favicon-badge], head link[rel~=\"icon\"][href*=\"data-codex-favicon-badge\"]"},{"id":"fellou.highlight","ids":["eko-highlight-container"]},{"id":"browser-use.highlight","ids":["browser-use-debug-highlights","browser-use-demo-panel"],"selector":"[data-browser-use-highlight], [data-browser-use-interaction-highlight], [data-browser-use-coordinate-highlight]"},{"id":"stagehand.overlay","ids":["__v3_cursor_overlay__"],"selector":"[data-stagehand-mask]"},{"id":"skyvern.overlay","ids":["boundingBoxContainer"],"selector":"[data-skyvern-otp-box]"},{"id":"skyvern.ids","selector":"[unique_id]"}]}}
   var RUNTIME = /*cake:runtime*/{}/*cake:runtime*/
-  var BUILD = "515e298eb8b7"
+  var BUILD = "febf2f47b190"
   var C = {}
   var SCOPE = {}
   // ---- static/rrweb-record.min.js
@@ -1009,6 +1041,7 @@ var index = { load };
 //   TAG      this <script> element, read while the script first runs
 //   BUILD    a short hash of the sources, sent with every page so data can be traced to the script that made it
 //   STARTED  performance.now() when cake.js began to run
+//   nativeValue(node, name)  a property of a node's as the browser defines it, whatever the page has named so
 //
 // The helpers here read clocks, sessionStorage and localStorage and keep the list of everything stop() must undo.
 
@@ -1040,6 +1073,18 @@ C.safe = function (fn) {
     return fn()
   } catch (e) {
     return 'error: ' + (e && e.message)
+  }
+}
+
+/** A property of the document or of an element as the browser defines it, a method ready to call. A page with a form, a
+ *  picture or a frame named body gives that for document.body, and a form gives its field named id for form.id: an
+ *  element, or a list of them. What a script has set there itself stays. */
+C.own = function (node, name) {
+  var value = node[name]
+  if (value && typeof value === 'object') value = nativeValue(node, name)
+  if (typeof value !== 'function') return value
+  return function () {
+    return value.apply(node, arguments)
   }
 }
 
@@ -1100,10 +1145,212 @@ C.shared = storage(function () {
   return localStorage
 })
 
+// The name and the password the page was opened with (https://name:password@example.com/, RFC 3986 3.2.1), as an
+// address holds them. location leaves them out, but the browser puts them in each address that it makes whole by the
+// document's own: a link's or a picture's, which the replay has, and a script's, which a stack trace names. In an
+// address of this site, its default port written or not, they go, and so does any other name with a password there: as
+// they are, and percent-encoded as often as encoded_most, as another address carries the page's. The cleaning of stored
+// data takes out the same (replay_rules.without_sign_in). The page's own go wherever they are, as written and encoded
+// once, before another host or this one in Unicode too: what the cleaning can't know, as 0.6.8 stored location's.
+var signIn = (function () {
+  try {
+    var opened = new URL(C.own(document, 'URL'))
+    var both = opened.username + (opened.password && ':' + opened.password)
+    return both && '//' + both + '@'
+  } catch (e) {
+    return ''
+  }
+})()
+var signedHere = null // the two patterns, made at the first record: this site's host is known by then
+// An encoded address is encoded as often all through as its // (what LEVEL reads again): a name and a password write
+// their own @ and / percent-encoded, and so once more than the address's
+var LEVEL = '(?:\\2)'
+var DEFAULT_PORTS = '(?:443|80)' // protocol: https's and http's (RFC 9110 4.2), the same as none (RFC 3986 6.2.3)
+
+function signedAt(host) {
+  var written = function (isEncoded) { // as it is, an IPv6 host's [ : ] and a port's : percent-encoded too (encodeURI)
+    return host.replace(/[^\w-]/g, function (each) { // protocol: what a host holds but letters, digits and - (RFC 3986)
+      var hex = each.charCodeAt(0).toString(HEX_RADIX)
+      return each === '.' ? '\\.' : isEncoded ? LEVEL + hex : '(?:\\' + each + '|%' + hex + ')'
+    })
+  }
+  var both = '[^/@' + SPACES + '"\\\\<>?#' // protocol: what the name and the password hold (RFC 3986 3.2.1)
+  var port = function (colon) { return /:\d*$/.test(host) ? '' : '(?:' + colon + DEFAULT_PORTS + ')?' }
+  return [new RegExp('//' + both + ']+@(?=' + written(false) + port('(?::|%3a)') + '(?![\\w.:-]|%3a))', 'gi'),
+    new RegExp('((' + ONCE + ')2f' + LEVEL + '2f)(?:(?!' + LEVEL + '(?:2f|40))' + both + '&])+' + LEVEL + '40(?=' +
+      written(true) + port(LEVEL + '3a') + '(?![\\w.-]|' + LEVEL + '3a))', 'gi')]
+}
+
+/** A text without them, also where another address carries the page's, percent-encoded. Each record goes through it
+ * once it is text (C.push); what is cut short does so before. */
+C.unsigned = function (text) {
+  if (text.indexOf('@') < 0 && text.search(AT) < 0) return text
+  if (!signedHere) signedHere = signedAt(location.host)
+  if (signIn) text = text.split(signIn).join('//').split(encodeURIComponent(signIn)).join(encodeURIComponent('//'))
+  return text.replace(signedHere[0], '//').replace(signedHere[1], '$1')
+}
+
+/** The page's address without them, as every batch carries it (transport.js). The last one is remembered, as each
+ * record asks for the page's: one that failed is not. */
+C.unsignedPage = (function () {
+  var last, kept
+  return function (address) {
+    if (address !== last) {
+      kept = C.unsigned(address)
+      last = address
+    }
+    return kept
+  }
+})()
+
+/** A stack trace without them, nor any other name and password (a stack trace names nothing but scripts), without the
+ * secrets in the addresses that it names scripts by (privacy.js), and without what follows a #, which Firefox leaves
+ * there. Line by line: a script in a page goes by the address that the page was opened with, whatever the page has
+ * made of it since. */
+C.traced = function (stack) {
+  return C.unsigned(String(stack || ''))
+    .split('\n')
+    .map(function (line) {
+      return C.withoutSecrets(line.replace(SIGNED, '//').replace(FRAGMENT, '$1'))
+    })
+    .join('\n')
+}
+
+// The pages that a record may name, when there is a secret in their address: this one, from the address that it was
+// opened with on, and the frames that the replay shows. Where a page writes only # or a relative address, rrweb tells
+// the whole, made by the page's own, and a picture that tells an ad network of the visit carries the page's in its own,
+// percent-encoded once or more often. So each is told by what it begins with, decoded: from http:// or https:// to its
+// first ? or # (startOf). Wherever a text has an address that begins as one of these does, the secrets in it are
+// masked, as far as it goes there: to a quote, a space or a backslash, or a ) that it doesn't open unless it stands
+// in quotes, as in a style's url(...); one that another carries, also to an & or a # of that one's. However many pages
+// there are, a text is read once, and only an address's first ? or # is looked for.
+var ONCE = '%(?:25){0,' + (CFG.privacy.encoded_most - 1) + '}' // protocol: a % percent-encoded (RFC 3986 2.1)
+var BEGIN = '(https?(?::|' + ONCE + '3a)(?:/|' + ONCE + '2f){2})' // protocol: :// as it is or percent-encoded
+var BEGINS = new RegExp(BEGIN, 'gi')
+var SCHEMES = /https?:\/\//gi // protocol: where an address begins, its letters in either case (RFC 3986 3.1)
+var UNPORTED = new RegExp(':' + DEFAULT_PORTS + '$') // as a host without a port has it (signedAt)
+var MARKS = new RegExp('[?#]|' + ONCE + '(?:3f|23)', 'gi') // protocol: so are ? and #
+var SPACES = CFG.privacy.address_spaces // what JavaScript and Python each take for a space: they read an address alike
+var AT = new RegExp(ONCE + '40') // protocol: an @ percent-encoded
+var SIGNED = new RegExp('//[^/@' + SPACES + '"\\\\<>?#]+@', 'g') // protocol: a name and a password (RFC 3986 3.2.1)
+var FRAGMENT = new RegExp('(:\\/\\/[^' + SPACES + '#]*)#.*(?=:\\d+:\\d+)') // what follows # in a frame from Firefox
+var ENDS = [false, true].map(function (isCarried) {
+  var stops = SPACES + '"\'\\\\<>' + (isCarried ? '&#' : '')
+  var inQuotes = new RegExp('[^' + stops + ']*', 'y')
+  return [new RegExp('(?:[^' + stops + '()]|\\([^' + stops + '()]*\\))*', 'y'), inQuotes]
+})
+var own = new Set()
+var pageAddress = null
+
+// What an address says, percent-encoded as often as encoded_most: each character in UTF-8, as a browser encodes a
+// path that isn't ASCII and as decodeURI shows it, and each other byte as the character of that number, as a page in
+// Latin-1 has it. The cleaning of stored data reads it so too (own_address.py).
+// protocol: a character of more than one byte in UTF-8 (RFC 3629 4), each byte percent-encoded (RFC 3986 2.1)
+var UTF8 = '%(?:c[2-9a-f]|d[0-9a-f])%[89ab][0-9a-f]|%e0%[ab][0-9a-f]%[89ab][0-9a-f]' +
+  '|%e[1-9a-cef](?:%[89ab][0-9a-f]){2}|%ed%[89][0-9a-f]%[89ab][0-9a-f]|%f0%[9ab][0-9a-f](?:%[89ab][0-9a-f]){2}' +
+  '|%f[1-3](?:%[89ab][0-9a-f]){3}|%f4%8[0-9a-f](?:%[89ab][0-9a-f]){2}'
+var PERCENT = new RegExp(UTF8 + '|%[0-9a-f]{2}', 'gi') // protocol: or one byte
+
+function decoded(text) {
+  for (var i = 0; i < CFG.privacy.encoded_most && text.indexOf('%') >= 0; i++) {
+    text = text.replace(PERCENT, function (bytes) {
+      if (bytes.lastIndexOf('%') > 0) return decodeURIComponent(bytes)
+      return String.fromCharCode(parseInt(bytes.slice(1), HEX_RADIX))
+    })
+  }
+  return text
+}
+
+function startOf(address) {
+  var text = decoded(address)
+  var mark = text.search(/[?#]/)
+  var begin = -1
+  SCHEMES.lastIndex = 0
+  for (var found = SCHEMES.exec(text); found && found.index < mark; found = SCHEMES.exec(text)) begin = found.index
+  return mark > 0 && begin >= 0 ? lowered(text.slice(begin, mark + 1)) : null
+}
+
+/** An address's scheme and host with their letters A to Z in lower case, and without a default port: they are the same
+ * so (RFC 3986 3.1, 3.2.2, 6.2.3). The cleaning of stored data reads them so too (own_address._lowered). */
+function lowered(start) {
+  return start.replace(/^[^/]*\/\/[^/?#]*/, function (part) {
+    return part.replace(/[A-Z]+/g, function (each) { return each.toLowerCase() }).replace(UNPORTED, '')
+  })
+}
+
+function noted(address) {
+  var text = C.unsigned(String(address))
+  var rest = text.slice(text.search(/[?#]/))
+  var start = startOf(text)
+  if (!start || C.withoutSecrets(rest) === rest) return
+  own.delete(start) // the last ones are kept
+  own.add(start)
+  if (own.size > CFG.privacy.named_addresses_max) own.delete(own.values().next().value)
+}
+
+/** Notes the address of a frame that the replay shows. */
+C.frameAddress = noted
+
+function endOf(text, at, isCarried, isInQuotes) {
+  var ends = ENDS[+isCarried][+isInQuotes]
+  ends.lastIndex = at
+  ends.test(text)
+  var end = ends.lastIndex
+  while (text.charAt(end - 1) === ',') end-- // as in a list of addresses (srcset)
+  return end
+}
+
+/** A record's text without the secrets in the addresses of those pages. */
+C.withoutOwnSecrets = function (text) {
+  if (pageAddress === null) noted((C.safe(openedWith) || {}).name) // its scripts may have taken them out since
+  if (location.href !== pageAddress) {
+    pageAddress = location.href
+    noted(pageAddress)
+  }
+  if (!own.size) return text
+  var kept = ''
+  var copied = 0
+  var start, isOwn // the last beginning, and whether it is a page's: a page names itself in many places, as # does
+  var query, keptQuery // and its last query: no name or value of a parameter goes on after a #
+  BEGINS.lastIndex = 0
+  for (var next = BEGINS.exec(text), begin, mark; next; ) {
+    begin = next
+    MARKS.lastIndex = BEGINS.lastIndex
+    if (!(mark = MARKS.exec(text))) break
+    while ((next = BEGINS.exec(text)) && next.index < mark.index) begin = next // an address in its path
+    if (text.slice(begin.index, MARKS.lastIndex) !== start) {
+      start = text.slice(begin.index, MARKS.lastIndex)
+      isOwn = own.has(startOf(start))
+    }
+    if (isOwn) {
+      var end = endOf(text, mark.index, begin[0].indexOf('%') >= 0, /["']/.test(text.charAt(begin.index - 1)))
+      var address = text.slice(mark.index, end)
+      var cut = address.indexOf('#', 1)
+      if (cut < 0) cut = address.length
+      if (address.slice(0, cut) !== query) keptQuery = C.withoutSecrets((query = address.slice(0, cut)))
+      var fragment = address.slice(cut) // most often what a page names its parts by: no = there, so no secret
+      var masked = keptQuery + (/[=%]/.test(fragment) ? C.withoutSecrets(fragment) : fragment)
+      if (masked !== address) {
+        kept += text.slice(copied, mark.index) + masked
+        copied = end
+      }
+      if (next && next.index < end) {
+        BEGINS.lastIndex = end // those in it are done
+        next = BEGINS.exec(text)
+      }
+    }
+  }
+  return kept + text.slice(copied)
+}
+
+function openedWith() {
+  return performance.getEntriesByType('navigation')[0]
+}
+
 /** Records one of cake.js's own failures (where, and the message only) so a broken probe shows up in cake. */
 C.fault = function (where, error) {
   if (!C.push) return
-  var message = String((error && error.message) || error).slice(0, CFG.limits.error_chars)
+  var message = C.unsigned(String((error && error.message) || error)).slice(0, CFG.limits.error_chars)
   C.push('x', { t: C.now(), ty: 'err', where: where, msg: message })
 }
 
@@ -1116,9 +1363,9 @@ C.onStop = function (fn) {
 }
 
 C.listen = function (target, type, fn, options) {
-  target.addEventListener(type, fn, options)
+  C.own(target, 'addEventListener')(type, fn, options)
   C.onStop(function () {
-    target.removeEventListener(type, fn, options)
+    C.own(target, 'removeEventListener')(type, fn, options)
   })
 }
 
@@ -1148,6 +1395,408 @@ C.stopAll = function () {
       return
     }
   })
+}
+  }).call(SCOPE)
+  // ---- static/src/privacy.js
+  ;(function () {
+// AgentCake page script, part: what never leaves the page, in the replay and in the input records.
+//
+// rrweb is told what to mask and what not to record (replay.js), but it goes by rules of its own, narrower than what
+// PRIVACY.md promises. So each of its events passes through C.kept(), which takes out or masks the rest:
+// - what a private element shows in another tree than its own (a component's shadow root, a frame of the same site,
+//   the slot a component shows an element in), what changes in an element from when it is made private, and a private
+//   form whose fields have the names of an element's own properties;
+// - what a field holds whatever its type (rrweb knows no hidden field and no file's name), what it held before it was
+//   emptied, and a custom element's value;
+// - of what stands in an element the visitor edits, all but how it looks: the address of a link, a pasted picture;
+// - the source of a page where the tag that shows it holds it (srcdoc, or the data: address of a frame, an object or an
+//   embed), private parts and all: what such a frame shows is told as any other's is;
+// - what stands in a noscript or a script element, and a comment: source too, which no page with cake.js shows;
+// - what the attributes hold for the page's scripts: data as JSON (a framework's state, with what the visitor typed in
+//   it), HTML, code, files to download and tokens; and a meta element's content, where sites put a token too;
+// - a secret in the page's own address, or in that of a link, a form or a frame: the value of a parameter with the name
+//   of one (a token to unsubscribe, the signature of a private file, the code a sign-in elsewhere comes back with). Of
+//   the page's own, the path stays whole: its requests are found by it. Each upload carries that address too
+//   (transport.js);
+// - what follows the # in the page's address, where sites put tokens.
+// The lists are agentcake/data/privacy.json's.
+
+var META = 4 // protocol: rrweb EventType.Meta
+var FULL_SNAPSHOT = 2 // protocol: rrweb EventType.FullSnapshot
+var INCREMENTAL = 3 // protocol: rrweb EventType.IncrementalSnapshot
+var MUTATION = 0 // protocol: rrweb IncrementalSource.Mutation
+var INPUT = 5 // protocol: rrweb IncrementalSource.Input
+var ADOPTED_STYLES = 15 // protocol: rrweb IncrementalSource.AdoptedStyleSheet
+var TEXT = 3 // protocol: rrweb-snapshot NodeType.Text
+var CDATA = 4 // protocol: rrweb-snapshot NodeType.CDATA
+var COMMENT = 5 // protocol: rrweb-snapshot NodeType.Comment
+var NOT_HELD = -1 // protocol: the id rrweb gives a node the replay does not hold
+var MASK = '*' // protocol: what rrweb masks a character with
+
+function named(list) {
+  var names = Object.create(null) // with no name of its own: an attribute may be called constructor
+  list.forEach(function (name) {
+    names[name] = true
+  })
+  return names
+}
+
+var fields = named(CFG.privacy.field_tags)
+var captions = named(CFG.privacy.caption_input_types)
+var styles = named(CFG.privacy.style_tags)
+var unseen = named(CFG.privacy.unseen_tags)
+var looks = named(CFG.privacy.edited_kept_attributes)
+var address = new RegExp(CFG.privacy.style_address, 'i')
+
+var SOURCE = CFG.privacy.source
+var shown = named(SOURCE.shown_attributes)
+var metas = named(SOURCE.meta_kept)
+var media = named(SOURCE.media_tags)
+var links = named(SOURCE.link_tags)
+var codeAttribute = pattern('code_attribute')
+var codeAddress = pattern('code_address')
+var fileAddress = pattern('file_address')
+var shownFile = pattern('shown_file')
+var pageLink = pattern('page_link')
+var html = pattern('html')
+var json = pattern('json')
+var encodedJson = pattern('json_encoded')
+var jsonNamespace = pattern('json_namespace')
+var signedToken = pattern('token')
+var tokenAttribute = pattern('token_attribute')
+var tokenParameter = pattern('token_parameter')
+// How any of these starts, in one look: a page has tens of thousands of attributes, and next to none is source.
+var maybeSource = new RegExp(
+  [codeAddress, fileAddress, json, encodedJson, jsonNamespace, signedToken]
+    .map(function (each) {
+      return each.source
+    })
+    .join('|'),
+  'i'
+)
+
+function pattern(name) {
+  return new RegExp(SOURCE[name].pattern, SOURCE[name].flags)
+}
+
+// What an attribute's name says of it, worked out once for each name. A page of XML has it as the page writes it.
+var names = Object.create(null)
+
+function about(written) {
+  if (written in names) return names[written]
+  var name = written.toLowerCase()
+  names[written] = {
+    name: name,
+    isShown: name in shown,
+    isCode: codeAttribute.test(name),
+    isToken: tokenAttribute.test(name),
+    isForScripts: name.indexOf('data-') === 0
+  }
+  return names[written]
+}
+
+// A property as the browser defines it: a form gives its field of that name instead (form.parentNode), and a document
+// its form.
+function reader(type, name) {
+  var property = Object.getOwnPropertyDescriptor(type.prototype, name)
+  if (property && property.get) return property.get
+  return function () {
+    return this[name]
+  }
+}
+
+var typeOf = reader(Node, 'nodeType')
+var parentNodeOf = reader(Node, 'parentNode')
+var documentOf = reader(Node, 'ownerDocument')
+var viewOf = reader(Document, 'defaultView')
+var designModeOf = reader(Document, 'designMode')
+var slotOfElement = reader(Element, 'assignedSlot')
+
+function slotOf(node) {
+  var type = typeOf.call(node)
+  if (type === Node.ELEMENT_NODE) return slotOfElement.call(node)
+  return type === Node.TEXT_NODE || type === Node.CDATA_SECTION_NODE ? node.assignedSlot : null
+}
+
+// A framework's sandbox may give a stand-in for the document as the parent of the page's root element (qiankun), which
+// the browser refuses. Only then is the element asked for its document: that may be changed too (wujie).
+function parentOf(node) {
+  var parent = parentNodeOf.call(node)
+  try {
+    if (parent) typeOf.call(parent)
+    return parent
+  } catch (e) {
+    return documentOf.call(node)
+  }
+}
+
+// What is around a node where the page shows it: the slot its component shows it in, or its parent; around a shadow
+// root its component, around a document the frame that shows it. null around the page itself, and undefined around what
+// no page shows (any more).
+function around(node) {
+  var type = typeOf.call(node)
+  if (type === Node.DOCUMENT_NODE) return viewOf.call(node) ? viewOf.call(node).frameElement : undefined
+  if (type === Node.DOCUMENT_FRAGMENT_NODE) return node.host || undefined
+  return slotOf(node) || parentOf(node) || undefined
+}
+
+// The element a node stands in, as the replay has it: its parent, a shadow root's component, or a document's frame.
+function holderOf(node) {
+  var parent = typeOf.call(node) === Node.DOCUMENT_NODE ? around(node) : parentOf(node)
+  return parent && typeOf.call(parent) === Node.DOCUMENT_FRAGMENT_NODE ? around(parent) : parent || undefined
+}
+
+// Whether a node is a document all of which can be edited, an editor in a frame.
+function inDesignMode(node) {
+  return typeOf.call(node) === Node.DOCUMENT_NODE && designModeOf.call(node) === 'on'
+}
+
+/** Whether a node is an element the selector matches, or the page shows it inside one. Also yes when no page shows it,
+ *  as no one can tell any more. known, a Map, keeps the answers while the page stands still. */
+C.isInside = function (node, selector, known) {
+  var passed = new Set() // a page may have changed what is around a node: never go in a circle
+  var answer
+  if (node && node.window === node) node = node.document // a window, the page's or a frame's that a sandbox listens on
+  while (node && !passed.has(node)) {
+    answer = known ? known.get(node) : undefined
+    if (answer !== undefined) break
+    passed.add(node)
+    if (
+      typeOf.call(node) === Node.ELEMENT_NODE
+        ? Element.prototype.matches.call(node, selector)
+        : selector === C.editableSelector && inDesignMode(node)
+    ) {
+      answer = true
+      break
+    }
+    node = around(node)
+  }
+  if (answer === undefined) answer = node === undefined
+  if (known) {
+    passed.forEach(function (each) {
+      known.set(each, answer)
+    })
+  }
+  return answer
+}
+
+/** What the visitor may edit: text in there is what they typed, not the page's. An editable element says so itself; a
+ *  document in design mode has no attribute: inDesignMode() tells, and :read-write tells rrweb. A browser that doesn't
+ *  know :read-write goes without it: rrweb masks no text by a list it cannot read. */
+C.editableSelector = (function () {
+  var elements = CFG.privacy.mask_text_selector
+  try {
+    C.own(document, 'createDocumentFragment')().querySelector(CFG.privacy.editable_selector)
+    return elements + ',' + CFG.privacy.editable_selector
+  } catch (e) {
+    return elements
+  }
+})()
+
+function masked(text) {
+  return MASK.repeat(text.length)
+}
+
+function maskedWords(text) {
+  return text.replace(/\S/g, MASK)
+}
+
+// Whether an element's value is what someone put in: a field's, but not the words on a button, and a custom element's.
+function takesValue(tag, live) {
+  return tag in fields ? !(live && live.type in captions) : tag.indexOf('-') > 0
+}
+
+// Whether a text is JSON. It is read to tell it from a template ({name}) and from a script's own {a: 1}, but a long one
+// isn't, as it may change with each key typed: no style goes by a text that long, whatever it is.
+function isJson(text) {
+  if (encodedJson.test(text)) return true
+  text = text.replace(jsonNamespace, '')
+  if (!json.test(text)) return false
+  if (text.length > SOURCE.json_read_chars_max) return /[}\]]/.test(text.trim().slice(-1))
+  try {
+    return !!JSON.parse(text)
+  } catch (e) {
+    return false
+  }
+}
+
+function maskedParameter(all, name, value) {
+  return name + masked(value)
+}
+
+/** An address, or a part of one, without the secrets in it. The last one is remembered: each record asks for the
+ * page's. */
+C.withoutSecrets = (function () {
+  var last, kept
+  return function (address) {
+    if (address !== last) kept = address.replace(tokenParameter, maskedParameter)
+    last = address
+    return kept
+  }
+})()
+
+// Whether an attribute tells where someone goes from here, or what a frame shows: whoever has an address with a secret
+// in it gets in there too. Of the links in the head, those to other pages do: a site may not give a style sheet without
+// all that its address has.
+function isWay(name, tag, live) {
+  return tag in links || name === 'formaction' || (tag === 'link' && !!live && pageLink.test(live.rel))
+}
+
+// An attribute's text without what it holds for the page's scripts alone, and the address of a link, a form or a frame
+// without the secrets in it. The attribute stays, and of an address the scheme: styles go by these.
+function withoutSource(it, text, tag, live) {
+  if (tag === 'meta' && it.name === 'content') return live && String(live.name).toLowerCase() in metas ? text : ''
+  if (it.isShown) return text
+  if (it.isCode && /\W/.test(text)) return ''
+  if (it.isToken && text.length >= SOURCE.token_chars_min && !/\s/.test(text)) return ''
+  if (maybeSource.test(text)) {
+    if (codeAddress.test(text)) return 'javascript:'
+    if (fileAddress.test(text)) {
+      return !it.isForScripts && !(tag in links) && (tag in media || shownFile.test(text)) ? text : 'data:'
+    }
+    if (signedToken.test(text) || isJson(text)) return ''
+  }
+  if (text.indexOf('<') >= 0 && (it.isForScripts || /^\s*</.test(text)) && html.test(text)) return ''
+  // Last: JSON with a part masked is no JSON any more, and the address of a file can be as long as the file.
+  return isWay(it.name, tag, live) ? C.withoutSecrets(text) : text
+}
+
+// The attributes rrweb tells of an element, as the replay may hold them. `value`: what a field holds, where that is
+// not the attribute's own text.
+function cleanAttributes(attributes, tag, live, edited, value) {
+  var takes = takesValue(tag, live)
+  for (var written in attributes) {
+    var it = about(written)
+    var text = attributes[written]
+    var isText = typeof text === 'string'
+    if (takes && it.name === 'value') {
+      if (isText) attributes[written] = masked(typeof value === 'string' ? value : text)
+      continue
+    }
+    var isLost = it.name === 'srcdoc' || (it.name === 'selected' && tag === 'option') // the select's value tells it
+    if (edited && !(tag in styles) && !isLost) {
+      isLost = !(written in looks) || (it.name === 'style' && address.test(isText ? text : JSON.stringify(text)))
+    }
+    if (isLost) delete attributes[written]
+    else if (isText && text) attributes[written] = withoutSource(it, text, tag, live)
+  }
+}
+
+// A node shown inside a private element, as rrweb records one that is private itself: an empty box of its size.
+function empty(node, live) {
+  if (!node.attributes) {
+    node.textContent = ''
+    return
+  }
+  var box = Element.prototype.getBoundingClientRect.call(live)
+  node.attributes = { class: node.attributes.class, rr_width: box.width + 'px', rr_height: box.height + 'px' }
+  node.childNodes = []
+}
+
+// A CDATA section as the text that it is: in a page of XML, or in an SVG file that a script puts into any page. rrweb
+// tells of one without its text, and its player can't make one in a page: the replay didn't open, or lacked the file. A
+// style element's rules are told with the element.
+function asText(node, live, parent) {
+  node.type = TEXT
+  node.textContent = live && !(parent.tagName in styles) ? live.data : ''
+}
+
+/** An event of rrweb's as the replay may hold it, or null when there is nothing left to tell. */
+C.kept = function (event, mirror, blocked) {
+  var data = event.data
+  var known = { blocked: new Map(), editable: new Map() }
+  var isPrivate = function (node) {
+    return C.isInside(node, blocked, known.blocked)
+  }
+  var isEdited = function (node) {
+    return C.isInside(node, C.editableSelector, known.editable)
+  }
+  // Whether the replay may tell of a node. Not of one that rrweb's mirror has forgotten (see holderOfAdded): no one can
+  // ask where it stands, and the player doesn't find it either.
+  var isShown = function (id) {
+    var live = mirror.getNode(id)
+    return !!live && !isPrivate(live)
+  }
+  // A node of rrweb's, with all it holds. parent: the one around it (its tag, and whether it is a component); edited:
+  // whether it stands in what the visitor edits.
+  var clean = function (node, parent, edited) {
+    var live = mirror.getNode(node.id)
+    if (node.type === CDATA) asText(node, live, parent)
+    var slot = parent.isShadowHost && live ? slotOf(live) : null
+    if (slot && isPrivate(slot)) return empty(node, live)
+    edited = edited || (!!slot && isEdited(slot))
+    if (node.attributes) {
+      if ('rr_width' in node.attributes) return // private: rrweb has left its class and size
+      // rrweb can't tell of a form with a field named matches or classList, and shows it.
+      if (node.tagName === 'form' && live && isPrivate(live)) return empty(node, live)
+      cleanAttributes(node.attributes, node.tagName, live, edited, node.tagName in fields && live ? live.value : null)
+      edited = edited || ('contenteditable' in node.attributes && !/^false$/i.test(node.attributes.contenteditable))
+    } else if (node.childNodes) {
+      if (live && live !== document) C.frameAddress(C.own(live, 'URL'))
+      edited = edited || (!!live && inDesignMode(live))
+    } else if (node.type === COMMENT || parent.tagName === 'textarea' || parent.tagName in unseen) {
+      node.textContent = '' // a textarea's is told only when it is empty now: what it held before
+    } else if (edited && node.textContent && !(parent.tagName in styles)) {
+      node.textContent = maskedWords(node.textContent)
+    }
+    if (!node.childNodes) return
+    node.childNodes.forEach(function (child) {
+      clean(child, node, edited)
+    })
+  }
+  // The tag of a node the replay holds, and whether it is a component: what clean() asks of the node around.
+  var held = function (node) {
+    var meta = mirror.getMeta(node) || {}
+    return { tagName: meta.tagName || '', isShadowHost: !!node.shadowRoot }
+  }
+
+  if (isPrivate(document)) return null // this page is in a private frame
+  if (event.type === META) data.href = data.href.split('#')[0].replace(/\?[^]*/, C.withoutSecrets)
+  if (event.type === FULL_SNAPSHOT) clean(data.node, {}, false)
+  // A style sheet is kept whoever adopts it: rrweb sends its rules once, for all the components that share it.
+  if (event.type !== INCREMENTAL || data.source === ADOPTED_STYLES) return event
+  if (data.source !== MUTATION) {
+    if (data.id !== undefined && !isShown(data.id)) return null
+    if (data.source === INPUT && takesValue('input', mirror.getNode(data.id))) data.text = masked(data.text)
+    return event
+  }
+  // The node itself tells where it was added, not parentId: rrweb's mirror forgets an element that the page moves into
+  // a private one, or into or out of a component, yet rrweb goes on telling of what is added to it there.
+  var holderOfAdded = function (add) {
+    var live = mirror.getNode(add.node.id)
+    return live ? holderOf(live) : undefined
+  }
+  data.adds = data.adds.filter(function (add) {
+    return add.parentId !== NOT_HELD && !isPrivate(holderOfAdded(add))
+  })
+  data.adds.forEach(function (add) {
+    var holder = holderOfAdded(add)
+    clean(add.node, held(holder), isEdited(holder))
+  })
+  // Two ids and no more: told also where the mirror has forgotten the parent.
+  data.removes = data.removes.filter(function (gone) {
+    return gone.parentId !== NOT_HELD && !isPrivate(mirror.getNode(gone.parentId))
+  })
+  data.texts = data.texts.filter(function (change) {
+    return isShown(change.id)
+  })
+  data.texts.forEach(function (change) {
+    var live = mirror.getNode(change.id)
+    var parent = live && around(live)
+    if (!change.value || !parent) return
+    var tag = held(parent).tagName
+    if (tag in unseen || typeOf.call(live) === Node.COMMENT_NODE) change.value = ''
+    else if (tag === 'textarea') change.value = masked(change.value)
+    else if (!(tag in styles) && isEdited(parent)) change.value = maskedWords(change.value)
+  })
+  data.attributes = data.attributes.filter(function (change) {
+    var live = mirror.getNode(change.id)
+    if (!live || !isShown(change.id)) return false
+    var parent = around(live)
+    cleanAttributes(change.attributes, held(live).tagName, live, !!parent && isEdited(parent))
+    return Object.keys(change.attributes).length > 0
+  })
+  return data.adds.length || data.removes.length || data.texts.length || data.attributes.length ? event : null
 }
   }).call(SCOPE)
   // ---- static/src/session.js
@@ -1387,7 +2036,7 @@ function takeTab() {
   C.listen(window, 'pageshow', function (event) {
     if (event.persisted) holdTab() // back from the back-forward cache: the tab's live page again
   })
-  if (document.prerendering) {
+  if (C.own(document, 'prerendering')) {
     C.listen(document, 'prerenderingchange', function () {
       holdTab()
       setWindow(windowId)
@@ -1669,7 +2318,9 @@ C.identity = {
 //   rd    the referring domain: the host of document.referrer, never the address itself ("" when there is none,
 //         PostHog's $direct); PostHog's $referring_domain
 //   utm   the page address's campaign parameters that are there, each cut to CFG.source.max_chars: the five UTM
-//         parameters and gad_source (PostHog's CAMPAIGN_PARAMS that its channel rules read)
+//         parameters and gad_source (PostHog's CAMPAIGN_PARAMS that its channel rules read). Each value is then
+//         without the secrets in it (C.withoutSecrets), as another address in it may hold one: on its own, as the
+//         cleaning of what an older version stored masks it, which has only the value, decoded and cut
 //   ck    which ad-click parameters the address carries (PostHog's PERSONAL_DATA_CAMPAIGN_PARAMS: gclid, fbclid, …),
 //         only their names, never their values
 //   lang  navigator.language (PostHog's $browser_language)
@@ -1679,9 +2330,10 @@ C.identity = {
 // view, so a page left at once still has them.
 
 C.referringDomain = function () {
-  if (!document.referrer) return ''
+  var from = C.own(document, 'referrer')
+  if (!from) return ''
   try {
-    return new URL(document.referrer).host
+    return new URL(from).host
   } catch (e) {
     return ''
   }
@@ -1691,7 +2343,7 @@ function campaign(params) {
   var found = {}
   CFG.source.campaign.forEach(function (name) {
     var value = params.get(name)
-    if (value) found[name] = value.slice(0, CFG.source.max_chars)
+    if (value) found[name] = C.withoutSecrets(value.slice(0, CFG.source.max_chars))
   })
   return found
 }
@@ -1811,7 +2463,7 @@ function loaded() {
 C.schedule = {
   /** Starts the queue at the page's load event (at once if the page has loaded already). */
   start: function () {
-    if (document.readyState === 'complete') loaded()
+    if (C.own(document, 'readyState') === 'complete') loaded()
     else C.listen(window, 'load', loaded, { once: true })
   },
   /** Queues fn to run in an idle period after load, after the tasks queued before it. */
@@ -1949,8 +2601,11 @@ function emptyRecords() {
   return { e: [], r: [], x: [] }
 }
 
+// u: the page's address as the replay names it (privacy.js), without a name and a password (C.unsignedPage, as each
+// record); without its query string when the page broke what that uses
 function currentUrl() {
-  return location.origin + location.pathname + location.search
+  var page = location.origin + location.pathname
+  try { return C.unsignedPage(page + C.withoutSecrets(location.search)) } catch (e) { return page }
 }
 
 /** Adds one record to the buffer. Over the per-page limit or CFG.batch.max_record_bytes it is counted, not kept; a
@@ -1965,7 +2620,7 @@ C.push = function (stream, record) {
   }
   var text
   try {
-    text = JSON.stringify(record)
+    text = C.withoutOwnSecrets(C.unsigned(JSON.stringify(record)))
   } catch (e) {
     dropped[stream]++
     return
@@ -2334,15 +2989,17 @@ C.token = {
 // a private element on any other event.
 
 function selectorOf(el) {
-  if (!el || el.nodeType !== Node.ELEMENT_NODE) return null
-  if (el.id) return '#' + el.id
-  var holder = el.closest && el.closest('[id]')
-  return (holder ? '#' + holder.id + ' ' : '') + el.tagName.toLowerCase()
+  if (!el || C.own(el, 'nodeType') !== Node.ELEMENT_NODE) return null
+  var id = C.own(el, 'id')
+  if (id) return '#' + id
+  var holder = C.own(el, 'closest')('[id]')
+  return (holder ? '#' + C.own(holder, 'id') + ' ' : '') + C.own(el, 'tagName').toLowerCase()
 }
 
 function rectOf(el) {
-  if (!el || !el.getBoundingClientRect) return null
-  var r = el.getBoundingClientRect()
+  var box = el && C.own(el, 'getBoundingClientRect')
+  if (!box) return null
+  var r = box()
   return [C.round(r.left), C.round(r.top), C.round(r.width), C.round(r.height)]
 }
 
@@ -2371,7 +3028,7 @@ function keyClass(e) {
 function valueLength(el) {
   if (!el) return null
   if (typeof el.value === 'string') return el.value.length
-  if (el.isContentEditable) return (el.textContent || '').length
+  if (C.own(el, 'isContentEditable')) return (C.own(el, 'textContent') || '').length
   return null
 }
 
@@ -2380,8 +3037,27 @@ CFG.privacy.private_dropped_events.forEach(function (type) {
   droppedInPrivate[type] = true
 })
 
-function isPrivate(el) {
-  return !!(el && el.closest && el.closest(C.privateSelector))
+// Whether a key or a text that an element tells of may have gone to a private field inside it. A component tells in its
+// own name of what its parts take in, and what it keeps in a closed shadow root no script sees: a field in there may be
+// a password's. An element hides one when it takes a text, or has the focus, as nothing about itself allows; not when
+// the keys may scroll it, as browsers focus such an element too.
+var shadowHost = new RegExp(CFG.privacy.shadow_host)
+
+function scrolls(el) {
+  var style = getComputedStyle(el)
+  var may = CFG.privacy.scrolling.indexOf(style.overflowX) >= 0 || CFG.privacy.scrolling.indexOf(style.overflowY) >= 0
+  return may && (el.scrollHeight > el.clientHeight || el.scrollWidth > el.clientWidth)
+}
+
+function mayHidePrivate(el, e) {
+  if (!shadowHost.test(el.localName) || el.isContentEditable || C.own(document, 'designMode') === 'on') return false
+  var root = el.shadowRoot
+  var component = el.localName.indexOf('-') > 0
+  if (component && (el.querySelector(C.privateSelector) || (root && root.querySelector(C.privateSelector)))) return true
+  if (root) return false
+  if (e.type === 'input' && e.isTrusted) return true
+  if (scrolls(el)) return false
+  return (component && !!customElements.get(el.localName)) || (el.matches(':focus') && !el.hasAttribute('tabindex'))
 }
 
 var targetEvents = {}
@@ -2391,8 +3067,8 @@ CFG.raw.target_events.forEach(function (type) {
 
 function pageState() {
   return {
-    hf: document.hasFocus() ? 1 : 0,
-    vs: document.visibilityState === 'visible' ? 1 : 0
+    hf: C.own(document, 'hasFocus')() ? 1 : 0,
+    vs: C.own(document, 'visibilityState') === 'visible' ? 1 : 0
   }
 }
 
@@ -2427,8 +3103,8 @@ function inputRecord(e) {
     o.dm = e.deltaMode
   }
   if (e.type === 'scroll') {
-    o.y = Math.round(scrollY)
-    o.x = Math.round(scrollX)
+    o.y = Math.round(window.scrollY)
+    o.x = Math.round(window.scrollX)
   }
   if (e.type === 'keydown' || e.type === 'keyup') {
     o.kc = keyClass(e)
@@ -2443,7 +3119,8 @@ function inputRecord(e) {
   if (targetEvents[e.type]) {
     var target = e.target
     o.s = selectorOf(target)
-    o.r = rectOf(target && target.closest ? target.closest(CFG.raw.target_selector) || target : target)
+    var closest = target && C.own(target, 'closest')
+    o.r = rectOf((closest && closest(CFG.raw.target_selector)) || target)
   }
   return o
 }
@@ -2451,8 +3128,9 @@ function inputRecord(e) {
 function onInput(e) {
   // The innermost target, also inside an open shadow root (the window sees the shadow host).
   var origin = e.composedPath ? e.composedPath()[0] : e.target
-  var privateTarget = isPrivate(origin) || isPrivate(e.target)
-  if (privateTarget && droppedInPrivate[e.type]) return
+  var typed = droppedInPrivate[e.type]
+  var privateTarget = C.isInside(origin, C.privateSelector) || (typed && mayHidePrivate(origin, e))
+  if (privateTarget && typed) return
   var record = inputRecord(e)
   if (privateTarget) {
     CFG.privacy.private_dropped_fields.forEach(function (field) {
@@ -2473,9 +3151,10 @@ function stateRecord(type) {
 // closed shadow root there (the lab's bh-detect test 2). Only reads: never calls attachShadow on page elements.
 function watchDirectChildren() {
   var seen = new WeakSet()
+  var html = C.own(document, 'documentElement')
   var note = function (el, how) {
-    if (!el || el.nodeType !== Node.ELEMENT_NODE || seen.has(el) || el.tagName === 'SCRIPT') return
-    if (el.hasAttribute(CFG.env.probe_attr)) return // cake.js's own probe frame (env.js)
+    if (!el || C.own(el, 'nodeType') !== Node.ELEMENT_NODE || seen.has(el) || C.own(el, 'tagName') === 'SCRIPT') return
+    if (C.own(el, 'hasAttribute')(CFG.env.probe_attr)) return // cake.js's own probe frame (env.js)
     seen.add(el)
     var display = null
     try {
@@ -2484,20 +3163,22 @@ function watchDirectChildren() {
       display = null
     }
     var parent = 'other'
-    if (el.parentNode === document.body) parent = 'body'
-    else if (el.parentNode === document.documentElement) parent = 'html'
+    var around = C.own(el, 'parentNode')
+    if (around === C.own(document, 'body')) parent = 'body'
+    else if (around === html) parent = 'html'
+    var attributes = C.own(el, 'attributes')
     C.push('r', {
       t: C.now(),
       ty: 'dom_add',
       how: how,
-      tag: el.tagName,
-      nattr: el.attributes.length,
+      tag: C.own(el, 'tagName'),
+      nattr: attributes.length,
       attrs: Array.prototype.map
-        .call(el.attributes, function (a) {
+        .call(attributes, function (a) {
           return a.name
         })
         .slice(0, CFG.raw.dom_attr_names_max),
-      open_shadow: el.shadowRoot ? 1 : 0,
+      open_shadow: C.own(el, 'shadowRoot') ? 1 : 0,
       disp: display,
       parent: parent
     })
@@ -2509,26 +3190,33 @@ function watchDirectChildren() {
       })
     })
   })
-  observer.observe(document.documentElement, { childList: true })
-  if (document.body) observer.observe(document.body, { childList: true })
+  var body = C.own(document, 'body')
+  observer.observe(html, { childList: true })
+  if (body) observer.observe(body, { childList: true })
   C.onStop(function () {
     observer.disconnect()
   })
   // Elements already there when cake.js started are found by a later scan of attribute-less children.
   C.later(function () {
-    var kids = Array.prototype.slice.call(document.body ? document.body.children : [])
-    kids.concat(Array.prototype.slice.call(document.documentElement.children)).forEach(function (el) {
-      var skip = el.tagName === 'SCRIPT' || el.tagName === 'HEAD' || el.tagName === 'BODY'
-      if (!skip && el.attributes.length === 0) note(el, 'scan')
+    var bodyNow = C.own(document, 'body')
+    var kids = Array.prototype.slice.call(bodyNow ? bodyNow.children : [])
+    kids.concat(Array.prototype.slice.call(html.children)).forEach(function (el) {
+      var tag = C.own(el, 'tagName')
+      var skip = tag === 'SCRIPT' || tag === 'HEAD' || tag === 'BODY'
+      if (!skip && C.own(el, 'attributes').length === 0) note(el, 'scan')
     })
   }, CFG.raw.dom_scan_delay_ms)
 }
+
+var GEOMETRY = ['innerWidth', 'innerHeight', 'outerWidth', 'outerHeight', 'screenX', 'screenY', 'devicePixelRatio']
 
 // Window geometry, recorded whenever it changes (on resize and on a slow poll: moving a window fires no event).
 function watchGeometry() {
   var last = ''
   var check = function (why) {
-    var g = [innerWidth, innerHeight, outerWidth, outerHeight, screenX, screenY, devicePixelRatio]
+    var g = GEOMETRY.map(function (name) {
+      return window[name]
+    })
     g.push(screen.width, screen.height)
     var key = g.join(',')
     if (key === last) return
@@ -2578,7 +3266,7 @@ C.raw = {
 // rrweb's record (bundled into cake.js unchanged, see THIRD_PARTY.md) with the privacy rules of
 // agentcake/data/privacy.json: every input masked (the replay keeps its length), text typed into
 // editable elements masked, private elements (data-cake-private, passwords, payment card fields, and what the site
-// owner hides in AgentCake's settings) not recorded at all.
+// owner hides in AgentCake's settings) not recorded at all. What rrweb leaves in all the same, privacy.js takes out.
 // Each full snapshot is sent as soon as rrweb has emitted it (with the page record and whatever else is buffered), so
 // a page left within a second still has its snapshot in cake. rrweb takes the first one at once when the document is
 // already parsed (cake.js is loaded with defer), else at DOMContentLoaded.
@@ -2586,6 +3274,7 @@ C.raw = {
 var FULL_SNAPSHOT = 2 // protocol: rrweb EventType.FullSnapshot
 
 var recording = null // rrweb's record function once it records
+var failed = false // whether an event of rrweb's could not be checked
 
 C.replay = {
   start: function () {
@@ -2594,17 +3283,25 @@ C.replay = {
       C.fault('rrweb', 'rrweb record is missing')
       return
     }
+    // Private elements (and those the site owner hides, cake_main.js) become empty placeholders, as does cake.js's own
+    // probe frame (automation.js).
+    var blocked = C.privateSelector + ',[' + CFG.env.probe_attr + ']'
     var stopRecording = record({
       emit: function (event) {
-        C.push('e', event)
+        var kept = null
+        try {
+          kept = C.kept(event, record.mirror, blocked)
+        } catch (e) {
+          // What could not be checked is not sent, and the page goes on. The first one is told.
+          if (!failed) C.fault('rrweb_event', e)
+          failed = true
+        }
+        if (kept) C.push('e', kept)
         if (event.type === FULL_SNAPSHOT) C.flushSoon('snapshot')
       },
       maskAllInputs: CFG.privacy.mask_all_inputs,
-      // Text typed into editable elements is page text, not an input value: masked like an input.
-      maskTextSelector: CFG.privacy.mask_text_selector,
-      // Private elements (and those the site owner hides, cake_main.js) become empty placeholders, as does cake.js's
-      // own probe frame (automation.js).
-      blockSelector: C.privateSelector + ',[' + CFG.env.probe_attr + ']',
+      maskTextSelector: C.editableSelector,
+      blockSelector: blocked,
       sampling: CFG.rrweb.sampling
     })
     if (stopRecording) C.onStop(stopRecording)
@@ -2674,11 +3371,11 @@ function plainStack(error, callSites) {
 // Runs probe(window of a new hidden frame) and removes the frame, all in the caller's task; false when no frame could
 // be made or used (its error is kept in the record).
 function inFreshRealm(probe) {
-  var frame = document.createElement('iframe')
+  var frame = C.own(document, 'createElement')('iframe')
   frame.setAttribute(CFG.env.probe_attr, '')
   frame.style.display = 'none'
   try {
-    ;(document.body || document.documentElement).appendChild(frame)
+    ;(C.own(document, 'body') || C.own(document, 'documentElement')).appendChild(frame)
     probe(frame.contentWindow)
     return true
   } catch (e) {
@@ -2759,41 +3456,85 @@ function runsV8(realm) {
   }
 }
 
-// A burst of history writes makes Chrome's browser process queue them, and any synchronous call into it meanwhile
-// (navigator.plugins, Notification.permission, the site's own document.cookie) waits, ~0.1 s for 300 at once. So
-// the writes go in short bursts (CFG.env.frame_burst_writes every frame_burst_gap_ms), still well inside Chrome's
-// counting window, and cake_main.js runs this once per tab session, when idle. The frame is marked, so raw.js does not
-// report it and rrweb records only an empty placeholder for it; calls done(record) when finished.
+// A write that goes through is work for the main thread of Chrome's browser process: it updates the address bar and, on
+// a Mac, asks macOS about the camera and the microphone. Up to 0.6.8 the 200 that Chrome lets through held the whole
+// browser up, for 0.1 to 0.3 s on many computers. Now none goes through: Chrome counts a write against its limit, then
+// fires "navigate" in the frame, and when that is cancelled the write ends there. For a write beyond the limit it fires
+// none, so the events are the writes it would have let through. It fires none in a frame's first, empty document
+// either: the frame gets a second one, whose loading counts as a write. Without the event (Chrome before 102) the
+// writes do go through.
+//
+// Chrome counts for 10 seconds from the frame's making on, and then starts over: all the writes would go through in any
+// Chrome. So when the frame hasn't loaded within CFG.env.frame_window_ms, a little less, or the writes end later,
+// because the computer was slow or asleep, the question stays open: the record has no ipcFlooding. The writes go in
+// short bursts (CFG.env.frame_burst_writes every frame_burst_gap_ms), well inside that time, and cake_main.js runs this
+// once per tab session, when idle. The frame is marked, so raw.js does not report it and rrweb records only an empty
+// placeholder for it; calls done(record) when finished.
 //
 // Only Blink gets the writes, as the protection is its own. WebKit counts the writes of a page and of its frames
 // together and refuses more than 100 in 10 s: these would use up the site's own, and its router's next
 // history.pushState would throw. The engine is asked, not the user agent: on an iPhone, Chrome runs WebKit too.
 function frameChecks(done) {
-  var frame = document.createElement('iframe')
+  var frame = C.own(document, 'createElement')('iframe')
   frame.setAttribute(CFG.env.probe_attr, '')
   frame.style.display = 'none'
   var record = { ty: 'frames' }
+  var made = performance.now()
   var finish = function () {
+    if (performance.now() - made >= CFG.env.frame_window_ms) delete record.ipcFlooding
     frame.remove()
     record.t = C.now()
     done(record)
   }
   try {
-    ;(document.body || document.documentElement).appendChild(frame)
+    ;(C.own(document, 'body') || C.own(document, 'documentElement')).appendChild(frame)
     record.iframeSharesRealm = frame.contentWindow.Navigator === window.Navigator
   } catch (e) {
     record.error = String(e)
     finish()
     return
   }
+  C.onStop(function () {
+    frame.remove()
+  })
   if (!runsV8(frame.contentWindow)) {
     finish()
     return
   }
-  var frameHistory = frame.contentWindow.history
+  if (!frame.contentWindow.navigation) {
+    writeHistory(frame.contentWindow, record, finish)
+    return
+  }
+  var waiting = true
+  var loaded = function (inTime) {
+    if (!waiting) return
+    waiting = false
+    var realm = inTime && frame.contentWindow // null: a script of the page has just taken the frame out
+    if (realm) writeHistory(realm, record, finish)
+    else finish()
+  }
+  C.listen(frame, 'load', function () {
+    loaded(true)
+  })
+  C.later(function () {
+    loaded(false)
+  }, CFG.env.frame_window_ms)
+  frame.contentWindow.location.replace('about:blank')
+}
+
+// CFG.env.frame_history_writes writes in this frame's history: how many Chrome lets through goes into the record.
+function writeHistory(realm, record, finish) {
+  var frameHistory = realm.history
   var target = CFG.env.frame_history_writes
   var written = 0
+  var events = 0
   var stoppedBy = null
+  if (realm.navigation) {
+    realm.navigation.addEventListener('navigate', function (e) {
+      events++
+      e.preventDefault()
+    })
+  }
   record.longest_burst_ms = 0
   var burst = function () {
     var started = performance.now()
@@ -2811,8 +3552,10 @@ function frameChecks(done) {
       C.later(burst, CFG.env.frame_burst_gap_ms)
       return
     }
-    // A throttled write is dropped without an error: the state shows how many went through.
-    var applied = frameHistory.state ? frameHistory.state.n : null
+    // A throttled write is dropped without an error: the events show how many weren't, or without any the state. That
+    // can't be read any more when a script of the page has taken the frame out, which stopped the writes with an error.
+    var last = events || stoppedBy ? null : frameHistory.state
+    var applied = events || (last ? last.n : null)
     record.ipcFlooding = { applied: applied, error: stoppedBy, all300: applied === target }
     finish()
   }
@@ -2842,15 +3585,16 @@ function noteLookup(method, argument) {
   lookups.total++
   if (lookups.checked >= CFG.env.hook.checks_max || hookHits.length >= CFG.env.hook.hits_max) return
   lookups.checked++
-  var stack = String(new Error(CFG.env.cdp_message).stack || '')
-  var hit = { fn: method, arg: String(argument).slice(0, CFG.env.hook.arg_chars), t: C.now() }
+  var stack = C.unsigned(String(new Error(CFG.env.cdp_message).stack || '')) // a name in an address is no marker
+  var hit = { fn: method, arg: C.unsigned(String(argument)).slice(0, CFG.env.hook.arg_chars), t: C.now() }
   var found = false
   Object.keys(CFG.env.hook.markers).forEach(function (flag) {
     hit[flag] = stack.indexOf(CFG.env.hook.markers[flag]) >= 0
     found = found || hit[flag]
   })
   if (!found) return
-  hit.stack = stack.split('\n').slice(1, CFG.env.hook.stack_frames + 1).join(' | ').slice(0, CFG.env.stack_chars)
+  var frames = C.traced(stack).split('\n').slice(1, CFG.env.hook.stack_frames + 1)
+  hit.stack = frames.join(' | ').slice(0, CFG.env.stack_chars)
   hookHits.push(hit)
 }
 
@@ -2911,7 +3655,7 @@ function matching(names, pattern) {
 
 function webgl() {
   try {
-    var gl = document.createElement('canvas').getContext('webgl')
+    var gl = C.own(document, 'createElement')('canvas').getContext('webgl')
     if (!gl) return { vendor: null, renderer: null }
     var info = gl.getExtension('WEBGL_debug_renderer_info')
     var out = {
@@ -2935,6 +3679,7 @@ function mediaMatches(feature, values) {
 
 function environment() {
   var n = navigator
+  var html = C.own(document, 'documentElement')
   var wd = Object.getOwnPropertyDescriptor(Navigator.prototype, 'webdriver')
   return {
     webdriver: n.webdriver,
@@ -2962,9 +3707,16 @@ function environment() {
     doNotTrack: n.doNotTrack,
     maxTouchPoints: n.maxTouchPoints,
     screen: { w: screen.width, h: screen.height, aw: screen.availWidth, ah: screen.availHeight, cd: screen.colorDepth },
-    window: { iw: innerWidth, ih: innerHeight, ow: outerWidth, oh: outerHeight, sx: screenX, sy: screenY },
-    viewport: { cw: document.documentElement.clientWidth, ch: document.documentElement.clientHeight },
-    dpr: devicePixelRatio,
+    window: {
+      iw: window.innerWidth,
+      ih: window.innerHeight,
+      ow: window.outerWidth,
+      oh: window.outerHeight,
+      sx: window.screenX,
+      sy: window.screenY
+    },
+    viewport: { cw: html.clientWidth, ch: html.clientHeight },
+    dpr: window.devicePixelRatio,
     tzOffset: new Date().getTimezoneOffset(),
     notificationPermission: C.safe(function () {
       return window.Notification ? Notification.permission : 'no Notification'
@@ -2976,8 +3728,8 @@ function environment() {
     chromeKeys: C.safe(function () {
       return window.chrome ? Object.keys(window.chrome) : null
     }),
-    hasFocus: document.hasFocus(),
-    visibilityState: document.visibilityState,
+    hasFocus: C.own(document, 'hasFocus')(),
+    visibilityState: C.own(document, 'visibilityState'),
     historyLength: history.length,
     referringDomain: C.referringDomain(),
     anyPointer: mediaMatches('any-pointer', ['fine', 'coarse', 'none']),
@@ -3034,7 +3786,7 @@ function errorStack() {
   try {
     null[0]()
   } catch (e) {
-    return String(e.stack || '').slice(0, CFG.env.stack_chars)
+    return C.traced(e.stack).slice(0, CFG.env.stack_chars)
   }
   return null
 }
@@ -3107,8 +3859,10 @@ function withTimeout(promise) {
   })
 }
 
-// Read in the page and in a worker: automation that patches navigator in the page often forgets workers.
-function navigatorFacts() {
+// Read in the page and in a worker: automation that patches navigator in the page often forgets workers. The worker
+// runs this function's text, and knows no name of this script's, which the release's minifier makes short: the function
+// is given what it reads.
+function navigatorFacts(navigator) {
   return {
     userAgent: navigator.userAgent,
     platform: navigator.platform,
@@ -3131,7 +3885,7 @@ function comparable(key, value) {
 
 function workerConsistency() {
   return new Promise(function (resolve, reject) {
-    var source = 'var navigatorFacts = ' + navigatorFacts.toString() + '; postMessage(navigatorFacts())'
+    var source = 'postMessage((' + navigatorFacts.toString() + ')(navigator))'
     var url = URL.createObjectURL(new Blob([source], { type: 'text/javascript' }))
     var worker = new Worker(url)
     var finish = function () {
@@ -3140,7 +3894,7 @@ function workerConsistency() {
     }
     worker.onmessage = function (e) {
       finish()
-      var page = navigatorFacts()
+      var page = navigatorFacts(navigator)
       var differs = Object.keys(page).filter(function (key) {
         var mine = page[key]
         var theirs = e.data[key]
@@ -3242,7 +3996,7 @@ function resolves(context, family) {
 }
 
 function fonts() {
-  var context = document.createElement('canvas').getContext('2d')
+  var context = C.own(document, 'createElement')('canvas').getContext('2d')
   if (!context) return Promise.resolve(null)
   var found = {}
   CFG.probes.fonts.forEach(function (font) {
@@ -3261,7 +4015,7 @@ function systemFontNames() {
   var names = CFG.probes.system_font_names
   if (new RegExp(names.apple_claim).test(said)) return Promise.resolve('agree')
   if (!new RegExp(names.other_claim).test(said)) return Promise.resolve('unknown')
-  var context = document.createElement('canvas').getContext('2d')
+  var context = C.own(document, 'createElement')('canvas').getContext('2d')
   if (!context) return Promise.resolve('unknown')
   var apple = names.keywords.some(function (keyword) {
     return resolves(context, keyword)
@@ -3359,7 +4113,7 @@ var watching = false
 // parses it without a search.
 function parses(marker) {
   try {
-    document.createDocumentFragment().querySelector(marker.selector)
+    C.own(document, 'createDocumentFragment')().querySelector(marker.selector)
     return true
   } catch (e) {
     C.fault('markers', marker.id + ': ' + (e && e.message))
@@ -3369,19 +4123,22 @@ function parses(marker) {
 
 // The whole page: when the watch starts, and for the marks seen before whose element may have gone.
 function searchPage(marks) {
-  var any = marks.length > 0 && document.querySelector(anySelector) !== null
+  var find = C.own(document, 'querySelector')
+  var any = marks.length > 0 && find(anySelector) !== null
   marks.forEach(function (marker) {
-    selectorHit[marker.id] = any && document.querySelector(marker.selector) !== null
+    selectorHit[marker.id] = any && find(marker.selector) !== null
   })
+}
+
+function holds(el, selector) {
+  return C.own(el, 'matches')(selector) || C.own(el, 'querySelector')(selector) !== null
 }
 
 // An element that was added or whose watched attribute changed, with what it holds: a mark not yet there may be.
 function searchIn(node) {
-  if (node.nodeType !== Node.ELEMENT_NODE) return
-  if (!node.matches(anySelector) && !node.querySelector(anySelector)) return
+  if (C.own(node, 'nodeType') !== Node.ELEMENT_NODE || !holds(node, anySelector)) return
   bySelector.forEach(function (marker) {
-    if (selectorHit[marker.id]) return
-    selectorHit[marker.id] = node.matches(marker.selector) || node.querySelector(marker.selector) !== null
+    if (!selectorHit[marker.id]) selectorHit[marker.id] = holds(node, marker.selector)
   })
 }
 
@@ -3406,14 +4163,15 @@ function onMutations(mutations) {
 function present(marker) {
   if (selectorHit[marker.id]) return true
   return (marker.ids || []).some(function (id) {
-    return document.getElementById(id) !== null
+    return C.own(document, 'getElementById')(id) !== null
   })
 }
 
 // The viewport without its scroll bars, which is where position: fixed places a mark (in quirks mode, the body's).
 function viewport() {
-  var root = document.compatMode === 'BackCompat' ? document.body : document.documentElement
-  return root ? { width: root.clientWidth, height: root.clientHeight } : { width: innerWidth, height: innerHeight }
+  var root = C.own(document, C.own(document, 'compatMode') === 'BackCompat' ? 'body' : 'documentElement')
+  if (!root) return { width: window.innerWidth, height: window.innerHeight }
+  return { width: root.clientWidth, height: root.clientHeight }
 }
 
 function isHost(el) {
@@ -3424,7 +4182,7 @@ function isHost(el) {
 
 // The children of <body> and <html> that have the host's shape (none, on a page no such extension draws on).
 function hosts() {
-  var parents = { body: document.body, html: document.documentElement }
+  var parents = { body: C.own(document, 'body'), html: C.own(document, 'documentElement') }
   var found = []
   watch.host.parents.forEach(function (name) {
     var parent = parents[name]
@@ -3439,7 +4197,7 @@ function hosts() {
 function lit(marker, found, size) {
   return marker.spots.some(function (spot) {
     var y = 'top' in spot ? spot.top : size.height - spot.bottom
-    return found.indexOf(document.elementFromPoint(spot.x * size.width, y)) >= 0
+    return found.indexOf(C.own(document, 'elementFromPoint')(spot.x * size.width, y)) >= 0
   })
 }
 
@@ -3461,7 +4219,7 @@ function timed(fn) {
 }
 
 function look() {
-  if (document.visibilityState !== 'visible') return
+  if (C.own(document, 'visibilityState') !== 'visible') return
   looks++
   var t = C.now()
   if (recheck) {
@@ -3484,7 +4242,7 @@ function look() {
 
 function watchDom() {
   var observer = new MutationObserver(timed(onMutations))
-  observer.observe(document.documentElement, {
+  observer.observe(C.own(document, 'documentElement'), {
     childList: true,
     subtree: true,
     attributes: true,
@@ -3650,7 +4408,7 @@ Object.keys(CFG.defaults).forEach(function (key) {
 C.privateSelector = (function (owned) {
   if (!owned) return CFG.privacy.private_selector
   try {
-    document.createDocumentFragment().querySelector(owned)
+    C.own(document, 'createDocumentFragment')().querySelector(owned)
     return CFG.privacy.private_selector + ',' + owned
   } catch (e) {
     C.fault('hide_selectors', e)
@@ -3658,12 +4416,17 @@ C.privateSelector = (function (owned) {
   }
 })(settings.hide_selectors)
 
-var consentRequired = !!TAG && TAG.getAttribute(CFG.attr.consent) === CFG.consent.required
+// In any case of letters, as HTML reads its own attributes' words: a tag that asks for consent never records before.
+var consentRequired = !!TAG && (TAG.getAttribute(CFG.attr.consent) || '').trim().toLowerCase() === CFG.consent.required
 
 function collectUrl() {
   if (!TAG || !TAG.src) return null
   try {
-    return new URL(CFG.collect_path, TAG.src).href
+    var url = new URL(CFG.collect_path, TAG.src)
+    // Of a page opened as https://name:password@example.com/, a script loaded from a path on the site has both in its
+    // address, and fetch refuses such an address.
+    url.username = url.password = ''
+    return url.href
   } catch (e) {
     return null
   }
@@ -3693,9 +4456,9 @@ function pageRecord(now) {
     nav: nav && nav.type ? nav.type : null,
     t0: C.round(performance.timeOrigin),
     ran: C.round(performance.now()),
-    prerendering: document.prerendering === true,
-    vis: document.visibilityState,
-    hf: document.hasFocus(),
+    prerendering: C.own(document, 'prerendering') === true,
+    vis: C.own(document, 'visibilityState'),
+    hf: C.own(document, 'hasFocus')(),
     hist: history.length,
     hook_dom: settings.hook_dom,
     consent: consentRequired ? 'start' : 'load',
@@ -3732,8 +4495,8 @@ function framesThenReport() {
   })
 }
 
-// The detectors, one idle task each after load. The frame checks wait for the probes and BotD, whose synchronous
-// reads would otherwise wait behind the frame's history writes (automation.js).
+// The detectors, one idle task each after load. The frame checks wait for the probes and BotD: before Chrome 102, their
+// synchronous reads would otherwise wait behind the frame's history writes (automation.js).
 function queueDetectors() {
   var answers = []
   C.schedule.afterLoad('parked', C.transport.resendParked)
@@ -3791,6 +4554,8 @@ function begin() {
   var url = collectUrl()
   var key = siteKey()
   if (!url || !key) return
+  // A page in a private frame of its own site: none of it is recorded.
+  if (C.isInside(document, C.privateSelector)) return
   var now = C.now()
   var ids = C.session.begin(now)
   var header = {
@@ -3818,7 +4583,7 @@ function begin() {
     onLeave('pagehide')
   })
   C.listen(document, 'visibilitychange', function () {
-    if (document.visibilityState === 'hidden') onLeave('hidden')
+    if (C.own(document, 'visibilityState') === 'hidden') onLeave('hidden')
     else exited = left = false
   })
   C.listen(window, 'pageshow', function (e) {
@@ -3869,4 +4634,4 @@ window.cake = {
 queued.forEach(run)
 if (!consentRequired) start()
   }).call(SCOPE)
-})()
+})(document)

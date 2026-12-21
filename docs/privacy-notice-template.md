@@ -25,9 +25,9 @@ you are.
 
 **What is recorded during a visit** [after you agree to it in our cookie and consent settings]:
 
-- a replay of the pages you see and how they change while you use them. Everything typed into forms is hidden: only
-  the length of what was typed is kept. Password fields, payment card fields and other fields we mark as private are
-  not recorded at all;
+- a replay of the pages you see and how they change while you use them. The text in form fields is hidden: only its
+  length is kept. The replay shows which options and boxes you ticked. Password fields, payment card fields and other
+  fields we mark as private are not recorded at all;
 - how the mouse, finger or keyboard was used: positions and times of movements, clicks and scrolling, and for each
   key press only its time and its kind (letter, digit, space, …), never which key;
 - what your browser shows about itself: its name and version, screen and window size, time zone, language, graphics
@@ -49,21 +49,21 @@ you are.
 Our server also records the country, region, and city of your IP address. This location comes from a local copy of
 DB-IP's IP to City Lite database.
 
-**What is not recorded**: what you type, which keys you press, passwords, card numbers, the content of private fields,
-cookies, and your IP address. Our server checks your IP address against published network ranges, such as those of AI
-services. The server also looks up the country, region, and city of the address, and then discards the address. Only
-these results are kept, together with salted hashes of the address and its network. The hashes use a random key that
-is replaced every [30] days. The hashes show whether two requests came from the same address or network. A hash can't
-be reversed to reveal your IP address. AgentCake sets no cookies. It keeps random identifiers in your browser's storage.
-Two are for the tab and for its part of your visit, and are cleared when you close the tab. One is for the visit, which
-your tabs of our site share when your browser allows it. Another is a visitor identifier for this browser, which
-AgentCake uses to count how many visitors the site has. With them, it keeps when the visit began and was last active.
-Your browser may also keep part of the visit record in the tab until it has been sent. When no tab of our site has had
-activity for 30 minutes, or the visit began more than 24 hours ago, your next activity starts a new visit with a new
-identifier. If more than a year passes without a page view on our site in this browser, the next page view gets a new
-visitor identifier.[ If you sign in, AgentCake also keeps, with the visitor identifier, a code made from our identifier
-for your account. When you sign out, AgentCake deletes the code it keeps with your visitor identifier and gives you new
-visit and visitor identifiers. Visits recorded while you were signed in keep that code.]
+**What is not recorded**: the text you type into forms, which keys you press, passwords, card numbers, the content of
+private fields, cookies, and your IP address. Our server checks your IP address against published network ranges, such
+as those of AI services. The server also looks up the country, region, and city of the address, and then discards the
+address. Only these results are kept, together with salted hashes of the address and its network. The hashes use a
+random key that is replaced every [30] days. The hashes show whether two requests came from the same address or network.
+A hash can't be reversed to reveal your IP address. AgentCake sets no cookies. It keeps random identifiers in your
+browser's storage. Two are for the tab and for its part of your visit, and are cleared when you close the tab. One is
+for the visit, which your tabs of our site share when your browser allows it. Another is a visitor identifier for this
+browser, which AgentCake uses to count how many visitors the site has. With them, it keeps when the visit began and was
+last active. Your browser may also keep part of the visit record in the tab until it has been sent. When no tab of our
+site has had activity for 30 minutes, or the visit began more than 24 hours ago, your next activity starts a new visit
+with a new identifier. If more than a year passes without a page view on our site in this browser, the next page view
+gets a new visitor identifier.[ If you sign in, AgentCake also keeps, with the visitor identifier, a code made from our
+identifier for your account. When you sign out, AgentCake deletes the code it keeps with your visitor identifier and
+gives you new visit and visitor identifiers. Visits recorded while you were signed in keep that code.]
 
 **Where it is kept, and who receives it**: on [our server in [country or region] / describe where]. AgentCake does
 not send what it records about your visit to anyone else, including the makers of AgentCake: no website traffic,

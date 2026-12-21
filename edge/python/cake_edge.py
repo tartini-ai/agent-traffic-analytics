@@ -54,7 +54,6 @@ OPTION_KINDS = {  # what a value of the right kind is, for each option a site ma
     "secret_env": lambda value: isinstance(value, str) and value != "",
     "no_store": lambda value: isinstance(value, bool),
     "max_header_names": lambda value: _is_whole(value, 0),
-    "cut": lambda value: isinstance(value, dict) and all(k in OPTIONS["cut"] and _is_whole(n, 1) for k, n in value.items()),
     "skip_extensions": lambda value: isinstance(value, (list, tuple)) and all(isinstance(e, str) for e in value),
 }
 
@@ -67,7 +66,7 @@ def settings_from(options):
     """The values one mounting uses: the "options" of cake_edge.json with the site's choices on top. An option nobody
     knows, or a value of the wrong kind, is named in one warning and changes nothing: a mistake in the site's setup must
     cost the site its token, never its pages. None means "not given"."""
-    chosen = {**OPTIONS, "cut": dict(OPTIONS["cut"])}
+    chosen = dict(OPTIONS)
     unknown, invalid = [], []
     for name, value in options.items():
         if value is None:
@@ -76,8 +75,6 @@ def settings_from(options):
             unknown.append(name)
         elif not OPTION_KINDS[name](value):
             invalid.append(name)
-        elif name == "cut":
-            chosen["cut"].update(value)
         else:
             chosen[name] = value
     chosen["skip_extensions"] = tuple(extension.lower() for extension in chosen["skip_extensions"])
@@ -146,7 +143,7 @@ def _cut(value, length):
 def _facts(path, values, names, settings):
     """The payload's fields that describe the request, in the format's order: p, sf, sp, md, al, ch, ua, hn, sg. Headers
     the browser sends anyway, the header names (never their values), whether a Web Bot Auth signature came along."""
-    cut = settings["cut"]
+    cut = FIXED["cut"]  # cake cuts what it compares with these values to the same lengths
 
     def header(role, length):
         return _cut(values.get(HEADERS[role]), cut[length])
@@ -279,7 +276,7 @@ def head_with_entry(headers, token, no_store=False):
 class CakeEdge:
     """What both mountings share: settings, secret, the token for a request. Wiring: secret (default: the variable named by
     secret_env), client_ip(subject) (the visitor's address from the WSGI environ or ASGI scope, as the site knows it; without
-    it no network key), now / random_id for tests. Options: no_store, max_header_names, cut, skip_extensions, secret_env."""
+    it no network key), now / random_id for tests. Options: no_store, max_header_names, skip_extensions, secret_env."""
 
     def __init__(self, secret=None, client_ip=None, now=None, random_id=None, **options):
         self.settings = settings_from(options)

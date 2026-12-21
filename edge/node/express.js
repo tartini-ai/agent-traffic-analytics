@@ -37,17 +37,29 @@ function pageView(req, res, settings) {
   }
 }
 
-// The values of one header in writeHead's headers argument: an object, or a flat [name, value, ...] list.
-function valuesIn(head, name) {
-  const pairs = Array.isArray(head) ? head.flatMap((item, i) => (i % 2 ? [] : [[item, head[i + 1]]])) : Object.entries(head || {})
-  return pairs.filter(([key]) => String(key).toLowerCase() === name).flatMap(([, value]) => [].concat(value).map(String))
+// writeHead's headers argument as an object with each name once and all its values, which Node sends the same after a
+// setHeader, as cake's entry is set. After one, it takes no list of [name, value] pairs ([...response.headers]), and of
+// a name given more than once, as Set-Cookie is for two cookies, Node 20 sends only the last value.
+function asObject(head) {
+  if (!head) return head
+  const pairs = !Array.isArray(head) ? Object.entries(head)
+    : Array.isArray(head[0]) ? head
+    : head.flatMap((name, i) => (i % 2 ? [] : [[name, head[i + 1]]]))
+  const named = new Map()
+  for (const [name, value] of pairs) {
+    const key = String(name).toLowerCase()
+    const before = named.get(key)
+    named.set(key, before ? [before[0], [].concat(before[1], value)] : [name, value])
+  }
+  return Object.fromEntries(named.values())
 }
 
-function withoutHeader(head, name) {
-  if (Array.isArray(head)) return head.filter((item, i, all) => String(all[i - (i % 2)]).toLowerCase() !== name)
-  if (!head) return head
-  return Object.fromEntries(Object.entries(head).filter(([key]) => String(key).toLowerCase() !== name))
-}
+// The values of one header in writeHead's headers argument (asObject).
+const valuesIn = (head, name) =>
+  Object.entries(head || {}).filter(([key]) => key.toLowerCase() === name).flatMap(([, value]) => [].concat(value).map(String))
+
+const withoutHeader = (head, name) =>
+  head && Object.fromEntries(Object.entries(head).filter(([key]) => key.toLowerCase() !== name))
 
 /*
  * The head as it goes out: Server-Timing from setHeader and from writeHead's argument merged, with cake's entry; for
@@ -73,9 +85,11 @@ function attach(res, token, settings) {
   res.writeHead = function writeHeadWithCakeEntry(statusCode, ...rest) {
     if (!written) {
       written = true
-      const at = typeof rest[0] === "string" ? 1 : 0 // writeHead(status, [statusMessage], [headers])
+      // writeHead(status, [statusMessage], [headers]), as Node reads it: the headers come third after a message, and
+      // also after one left empty (undefined or null), as in writeHead(200, undefined, headers).
+      const at = typeof rest[0] === "string" || (rest[1] ?? null) !== null ? 1 : 0
       try {
-        rest[at] = headWithEntry(this, rest[at], token, settings)
+        rest[at] = headWithEntry(this, asObject(rest[at]), token, settings)
       } catch {
         // The server half must never break a page: the head goes out as the handler wrote it.
       }

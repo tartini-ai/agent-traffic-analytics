@@ -18,6 +18,12 @@ signals), in the order sent; a record that is not an object or has no time in ep
 counted (bad_records). A batch with more records than max_records, or one that cannot be read, raises
 Refused(reason, status, records); collect answers it with that status and counts it.
 
+well_formed(text) -> text with each lone surrogate as U+FFFD, as a browser shows it: half of a character beyond U+FFFF,
+where a script cut one (JSON.stringify writes it as an escape), or what any client sends. SQLite keeps no lone
+surrogate: such text in a column had the whole upload refused. So read_batch keeps the header's texts (the page's
+address `u`, the User-Agent `ua`, why it was sent `why`), and web_props.py and web_time.py what they copy of a record;
+a record itself keeps it as sent (record_text).
+
 The site key is not checked here: it is a setting, and collect compares it before the records are read.
 """
 from __future__ import annotations
@@ -31,6 +37,8 @@ from dataclasses import dataclass, field
 from http import HTTPStatus
 from typing import Optional
 
+from agentcake import replay_rules
+from agentcake.addresses import UTF16
 from agentcake.datafiles import load
 
 GZIP_MAGIC = b"\x1f\x8b"  # every gzip stream starts with these two bytes; JSON never does
@@ -120,7 +128,7 @@ def read_batch(data, caps, max_records):
     if sent > max_records:
         raise Refused("post_limit", HTTPStatus.REQUEST_ENTITY_TOO_LARGE, sent)
     batch = Batch(session=session, page_view=page_view, seq=seq, made_ms=_number(data.get("t")),
-                  url=_text(data.get("u"), caps["url"]), user_agent=_text(data.get("ua"), caps["user_agent"]),
+                  url=_address(data.get("u"), caps["url"]), user_agent=_text(data.get("ua"), caps["user_agent"]),
                   webdriver=bool(data.get("wd")), why=_text(data.get("why"), caps["batch_why"]),
                   token=data.get("st") if isinstance(data.get("st"), str) else None,
                   dropped=_drop_counts(data.get("dr"), caps["drop_counts"]), test=bool(data.get("test")),
@@ -159,7 +167,19 @@ def _id(value, cap):
 
 
 def _text(value, cap):
-    return value[:cap] if isinstance(value, str) else None
+    return well_formed(value[:cap]) if isinstance(value, str) else None
+
+
+def well_formed(text):
+    """text with each lone surrogate as U+FFFD (see the module docstring)."""
+    return text.encode(UTF16, "surrogatepass").decode(UTF16, "replace")
+
+
+def _address(value, cap):
+    """The page's address without the secrets in it, as cake.js sends it since 0.6.9: a page opened before the upgrade
+    goes on with the older one."""
+    address = _text(value, cap)
+    return address and replay_rules.page_as_sent(address)
 
 
 def _is_count(value):

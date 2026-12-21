@@ -8,6 +8,10 @@ its frames together: 100 history writes in 10 seconds. For 10 seconds each pushS
 SecurityError there, and a Next.js website showed its error page in place of the page the visitor had chosen.
 tests/browser/test_frames_logic.py runs the checks on their own.
 
+The browser's own work: in Chromium the same checks write 300 history entries, to see whether the browser limits them.
+Up to 0.6.8 each that went through was work for the main thread of the browser's own process, and the whole browser
+stood still meanwhile, for 0.1 to 0.3 seconds on many computers. Now none goes through, and the answer is the same.
+
 Its uploads: while AgentCake takes uploads and doesn't answer, the page sends 20,000 bytes of its own in a fetch with
 keepalive. In 0.6.7 and before, cake.js could hold 60,000 of the 65,536 bytes that browsers let a page send so that they
 outlive it, and they refused the website's for as long as AgentCake didn't answer. Now cake.js holds half at most until
@@ -37,6 +41,7 @@ NAMED = os.environ.get("CAKE_SITE_BROWSERS")
 BROWSERS = (NAMED or "chromium,webkit,firefox").split(",")
 KEEPALIVE_BYTES = 65536  # what the Fetch spec gives a page for uploads that outlive it
 OWN_BYTES = 20000
+MOVES = 12  # cake.js makes a few hidden frames, each with a document or two; with 0.6.8 it was 303 in Chromium
 with open(os.path.join(harness.HERE, "..", "..", "agentcake", "data", "cakejs.json"), encoding="utf-8") as settings:
     BORROWED_MS = json.load(settings)["script"]["batch"]["keepalive_borrow_ms"]
 
@@ -70,6 +75,15 @@ class OwnSite(unittest.TestCase):
             self.assertTrue(run["started_up"], "cake.js never reported the end of its start-up")
             self.assertEqual([], run["failed"])
             self.assertGreater(run["changed"], 5)
+        self.in_each_browser("routes", check)
+
+    def test_the_frame_checks_give_the_browser_no_history_to_write(self):
+        def check(run):
+            self.assertLess(run["moved"], MOVES, "times the browser gave a frame of the page a document or an address")
+            self.assertFalse(run["frames"]["iframeSharesRealm"])
+            # Playwright starts Chromium without its limit, so all 300 would have gone through
+            none_stopped = {"applied": 300, "error": None, "all300": True}
+            self.assertEqual(none_stopped if run["browser"] == "chromium" else None, run["frames"].get("ipcFlooding"))
         self.in_each_browser("routes", check)
 
     def assert_goes_through(self, own, at_once):

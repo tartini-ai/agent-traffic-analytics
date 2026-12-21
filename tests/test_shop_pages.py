@@ -69,6 +69,17 @@ class PageType(unittest.TestCase):
         parts = shop_pages.parts(settings(shop_order_paths="/注文完了"))
         self.assertEqual(shop_pages.page_type("/%E6%B3%A8%E6%96%87%E5%AE%8C%E4%BA%86/", parts), "order")
         self.assertEqual(shop_pages.opened("/50%off/ü"), "/50%off/%C3%BC")
+        # what Firefox 157 and WebKit 27.2 write; Chromium 149 the same, but | as %7C
+        self.assertEqual(shop_pages.opened("""/!"$&'()*+,-.:;<=>@[]^_`{|}~ """),
+                         "/!%22$&'()*+,-.:;%3C=%3E@[]%5E_%60%7B|%7D~%20")
+
+    def test_a_part_with_a_bar_is_matched_in_every_browser(self):
+        """The URL standard leaves a | in a path as it is, and Firefox and Safari do; Chromium writes it as %7C."""
+        for part in ("/buy|now", "/buy%7Cnow"):
+            found = shop_pages.parts({"shop_checkout_paths": part})
+            for path in ("/en/buy|now/2", "/en/buy%7Cnow/2"):
+                self.assertEqual(shop_pages.page_type(path, found), "checkout", (part, path))
+            self.assertIsNone(shop_pages.page_type("/en/buynow", found))
 
 
 class Setting(unittest.TestCase):

@@ -33,8 +33,8 @@ from agentcake.wording import text  # noqa: E402
 WAIT_S = 10  # how long a test waits for the upkeep thread
 UPGRADE, NIGHT = "agentcake.visit_upgrade.step", "agentcake.recompress.run"
 WATCH_S = 5  # the most a test runs the watch's loop: two rounds take milliseconds
-HEAVY = (UPGRADE, "agentcake.target_details.step", "agentcake.judging.tick", "agentcake.visit_intent.refresh",
-         "agentcake.visit_time.refresh", NIGHT)
+HEAVY = (UPGRADE, "agentcake.target_details.step", "agentcake.replay_cleanup.Cleanup.step", "agentcake.judging.tick",
+         "agentcake.visit_intent.refresh", "agentcake.visit_time.refresh", NIGHT)
 LIGHT = ("agentcake.streams.seal", "agentcake.chunk_erase.note_round", "agentcake.space.reclaim_if_due",
          "agentcake.store.checkpoint_if_due")
 ZONES = ({"timezone": "UTC"}, {"timezone": "Asia/Kathmandu"})

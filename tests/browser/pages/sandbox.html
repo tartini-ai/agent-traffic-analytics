@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>A page that runs scripts in a sandbox</title>
+<style>button { position: fixed; left: 0; top: 0; width: 200px; height: 40px; }</style>
+</head>
+<body>
+<p>[public text]</p>
+<p data-cake-private>[private text]</p>
+<form id="order"><button type="button" onclick="change()">[public button]</button></form>
+<img id="said" alt="">
+<script>
+  // Frameworks for micro-frontends load an app into a page: they fetch its scripts and run their text with a window that
+  // stands in for the browser's own. ?in= says what runs cake.js:
+  // - stand-in: such a sandbox, whose document is a stand-in too, which the browser's own functions refuse. The page's
+  //   root element has it for a parent (as with qiankun), and it alone tells the script's tag as its currentScript (as
+  //   with Garfish);
+  // - window: one that leaves the document as it is, and has that tell the tag (qiankun without speedy);
+  // - frame: the page once more, in a frame that has what listens on its own window hear the page's (wujie);
+  // - page: the page itself, next to the first one. It tells one of its own elements as the frame that it stands in, so
+  //   that the way out of the page leads back into it.
+  var asked = new URLSearchParams(location.search).get('in')
+
+  function standIn(real, more) {
+    return new Proxy(real, { get: function (target, name) {
+      if (Object.prototype.hasOwnProperty.call(more, name)) return more[name]
+      var value = target[name]
+      return typeof value === 'function' && !value.prototype ? value.bind(target) : value
+    } })
+  }
+
+  var tag = document.createElement('script')
+  tag.src = '/cake.js'
+  tag.setAttribute('data-site', '{{SITE_KEY}}')
+  var given = { document: asked === 'window' ? document : standIn(document, { currentScript: tag }) }
+  given.window = given.self = standIn(window, given)
+  var parentNode = Object.getOwnPropertyDescriptor(Node.prototype, 'parentNode')
+  Object.defineProperty(Node.prototype, 'parentNode', { configurable: true, enumerable: true, get: function () {
+    var parent = parentNode.get.call(this)
+    return parent instanceof Document ? given.document : parent
+  } })
+  if (asked === 'page') {
+    Object.defineProperty(window, 'frameElement', { value: document.getElementById('order') })
+    document.head.append(tag)
+  } else if (asked === 'frame') {
+    document.body.append(Object.assign(document.createElement('iframe'), { src: '?in=framed' }))
+  } else if (asked === 'framed') {
+    window.addEventListener = parent.addEventListener.bind(parent)
+    document.head.append(tag)
+  } else fetch(tag.src).then(function (answer) { return answer.text() }).then(function (text) {
+    if (asked === 'window') Object.defineProperty(document, 'currentScript', { configurable: true, value: tag })
+    new Function('window', 'self', 'document', text).call(given.window, given.window, given.window, given.document)
+    if (asked === 'window') delete document.currentScript
+  })
+
+  function change() {
+    window.dispatchEvent(new Event('blur')) // as when the visitor goes to another tab
+    if (asked === 'frame') return frames[0].change()
+    document.querySelector('p').textContent = '[public later]'
+    window.dispatchEvent(new Event('scroll')) // as scripts do to have the page laid out anew
+    document.getElementById('said').src = '/said-' + typeof (window.cake || {}).identify
+  }
+</script>
+</body>
+</html>

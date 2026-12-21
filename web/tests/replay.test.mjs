@@ -259,6 +259,53 @@ test("a chunk that doesn't come shows what happened and Try again, which then pl
   } finally { await tab.close() }
 })
 
+/** What a script put into a page, as cake.js kept it before 0.6.9: an SVG file with its styles in a CDATA section, which
+ *  rrweb tells of as a node of type 4 without its text and its player can't make in a page, and then a paragraph. */
+const ADDED = [
+  { in: "body", node: { type: 2, tagName: "svg", isSVG: true, id: 900001, attributes: { width: "200", height: "40" }, childNodes: [] } },
+  { in: 900001, node: { type: 2, tagName: "style", isSVG: true, id: 900002, attributes: { _cssText: ".in-file { fill: rgb(1, 2, 3); }" }, childNodes: [] } },
+  { in: 900002, node: { type: 4, textContent: "", id: 900003 } },
+  { in: 900001, node: { type: 2, tagName: "rect", isSVG: true, id: 900004, attributes: { class: "in-file", width: "200", height: "40" }, childNodes: [] } },
+  { in: "body", node: { type: 2, tagName: "p", id: 900005, attributes: { class: "after-file" }, childNodes: [] } },
+  { in: 900005, node: { type: 3, textContent: "Put there after the file", id: 900006 } },
+]
+const isSnapshot = (event) => event.type === 2
+const bodyOf = (snapshot) => snapshot.data.node.childNodes.find((n) => n.tagName === "html").childNodes.find((n) => n.tagName === "body")
+
+for (const [when, put] of [
+  // a full snapshot has a page's nodes inside one another
+  ["from its start", (events, added) => {
+    const body = bodyOf(events.find(isSnapshot)), all = new Map([["body", body], ...added.map(({ node }) => [node.id, node])])
+    for (const { in: parent, node } of added) all.get(parent).childNodes.push(node)
+  }],
+  // what comes later is told one node at a time
+  ["later", (events, added) => {
+    const at = events.findIndex(isSnapshot) + 1, snapshot = events[at - 1]
+    const adds = added.map(({ in: parent, node }) => ({ parentId: parent === "body" ? bodyOf(snapshot).id : parent, nextId: null, node }))
+    events.splice(at, 0, { type: 3, timestamp: snapshot.timestamp + 1, data: { source: 0, texts: [], attributes: [], removes: [], adds } })
+  }],
+]) {
+  test(`a replay recorded before 0.6.9 plays with an SVG file in the page ${when}, its CDATA sections as text`, async () => {
+    const d = sessionSample(AGENT)
+    const tab = await open(AGENT, { chunk: (n, body) => { if (n === 0) put(body.events, structuredClone(ADDED)); return body } })
+    try {
+      const inPage = tab.page.frameLocator(".cake-replay iframe")
+      const shown = async (moment) => {
+        assert.equal(await tab.page.getAttribute("[data-replay]", "data-replay"), "ready", moment)
+        await inPage.locator("p.after-file").waitFor({ state: "attached", timeout: WAIT_MS })
+        assert.equal(await inPage.locator("p.after-file").innerText(), "Put there after the file", moment)
+        assert.equal(await inPage.locator("rect.in-file").evaluate((el) => getComputedStyle(el).fill), "rgb(1, 2, 3)", moment)
+        assert.match(await inPage.locator("body").innerText(), /Demo shop/, moment)
+      }
+      await clickTimelineAt(tab.page, d.replay.chunks[0].end_ms + 1000, d.timeline.duration_ms)
+      await shown("jumped there")
+      await clickTimelineAt(tab.page, d.replay.chunks[3].end_ms, d.timeline.duration_ms) // a later page of the same session
+      await clickTimelineAt(tab.page, d.replay.chunks[0].end_ms + 1000, d.timeline.duration_ms)
+      await shown("back from a later page")
+    } finally { await tab.close() }
+  })
+}
+
 test("playing a replay asks nothing of any address but the page's own", async () => {
   const tab = await open(MIXED)
   try {

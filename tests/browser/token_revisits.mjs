@@ -228,6 +228,7 @@ async function n2(cake, token) {
   const post = async (st, visit) => {
     const body = { v: 1, k: cake.siteKey, s: visit, pv: PAGE_VIEW_ID, seq: 0, t: Date.now(), u: cake.base + "/", why: "timer", ua: "n2", wd: false, e: [], r: [], x: [], st }
     const response = await fetch(cake.base + "/collect", { method: "POST", body: JSON.stringify(body), headers: { "Content-Type": "text/plain" } })
+    await response.arrayBuffer()
     return { status: response.status, answer: response.headers.get("x-cake-token") }
   }
   const visit = (letter) => letter.repeat(PAGE_VIEW_ID.length) // a visit id of its own for each check

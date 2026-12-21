@@ -52,17 +52,25 @@ class Settings(unittest.TestCase):
             self.assertEqual(value, node["options"][key], key)
 
     def test_a_site_can_change_the_options(self):
-        middleware = mount_wsgi(cut={"user_agent": 10}, max_header_names=2, skip_extensions=[".html"])
+        middleware = mount_wsgi(max_header_names=2, skip_extensions=[".html"])
         payload = payload_of(token_in(values_of(call_wsgi(middleware, wsgi_environ("/about"))[1], "server-timing")[0]))
-        self.assertEqual((len(payload["ua"]), payload["hn"]), (10, ["host", "connection"]))
+        self.assertEqual(payload["hn"], ["host", "connection"])
         self.assertEqual(call_wsgi(middleware, wsgi_environ("/about.HTML"))[1], [("Content-Type", HTML)])
+
+    def test_no_option_changes_how_long_a_value_is_as_cake_cuts_what_it_compares_with_it_alike(self):
+        lines = [(name, "en-US,en;q=0.9,zh-CN;q=0.8,zh;q=0.7,ja;q=0.6" if name.lower() == "accept-language" else value)
+                 for name, value in CHROME_PAGE]
+        minted = [payload_of(cake_edge.mint_token(SECRET, "GET", "/", lines, NOW, "id-1", **options))
+                  for options in ({}, {"cut": {"user_agent": 10, "accept_language": 100}})]
+        self.assertEqual(len(minted[0]["al"]), edge_token.EDGE["cut"]["accept_language"])
+        self.assertEqual(minted[0], minted[1])
 
     def test_unknown_options_and_values_of_the_wrong_kind_are_named_once_and_the_defaults_kept(self):
         with self.assertLogs("cake_edge", "WARNING") as logs:
-            middleware = mount_wsgi(nostore=True, max_header_names="40", cut={"user_agent": -1})
+            middleware = mount_wsgi(nostore=True, max_header_names="40", cut={"user_agent": 10}, skip_extensions=".html")
         self.assertEqual(len(logs.output), 2)
-        self.assertIn("nostore", logs.output[0])
-        self.assertIn("max_header_names, cut", logs.output[1], "named in the order given")
+        self.assertIn("nostore, cut", logs.output[0], "named in the order given")
+        self.assertIn("max_header_names, skip_extensions", logs.output[1])
         payload = payload_of(token_in(values_of(call_wsgi(middleware, wsgi_environ())[1], "server-timing")[0]))
         self.assertEqual(len(payload["hn"]), len(CHROME_PAGE))
 

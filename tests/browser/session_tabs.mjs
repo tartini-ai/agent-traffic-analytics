@@ -22,7 +22,11 @@ const here = path.dirname(fileURLToPath(import.meta.url))
 const repo = path.resolve(here, '..', '..')
 const require = createRequire(import.meta.url)
 const { chromium } = require(process.env.CAKE_PLAYWRIGHT || path.join(repo, 'web', 'node_modules', 'playwright-core'))
-const CFG = JSON.parse(readFileSync(path.join(repo, 'agentcake', 'data', 'cakejs.json'), 'utf8')).script
+const CONFIG = JSON.parse(readFileSync(path.join(repo, 'agentcake', 'data', 'cakejs.json'), 'utf8'))
+const CFG = CONFIG.script // as tools/build_js.py makes it: with each data file under "build" "data"
+for (const [name, { file, key }] of Object.entries(CONFIG.build.data)) {
+  CFG[name] = JSON.parse(readFileSync(path.join(repo, 'agentcake', file), 'utf8'))[key]
+}
 const part = (name) => readFileSync(path.join(repo, 'agentcake', 'static', 'src', name), 'utf8')
 const SOURCES = { util: part('util.js'), visitor: part('visitor.js'), session: part('session.js'), cfg: CFG }
 

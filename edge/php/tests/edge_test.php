@@ -156,15 +156,19 @@ function test_a_line_break_after_the_secret_in_the_environment_variable_is_not_p
 
 function test_a_site_can_change_the_options_and_a_mistake_is_named_once_and_ignored(): void
 {
-    $edge = edge(['cut' => ['user_agent' => 10], 'maxHeaderNames' => 2, 'skipExtensions' => ['.html']]);
+    $edge = edge(['maxHeaderNames' => 2, 'skipExtensions' => ['.html']]);
     $payload = payload_of((string) $edge->tokenForRequest(server_vars('/about')));
-    same([10, ['host', 'connection']], [strlen($payload['ua']), $payload['hn']]);
+    same(['host', 'connection'], $payload['hn']);
     same(null, $edge->tokenForRequest(server_vars('/about.HTML')));
     $warnings = [];
-    $mistaken = edge(['nostore' => true, 'maxHeaderNames' => '40', 'cut' => ['user_agent' => -1], 'warn' => collect_warnings($warnings)]);
+    $mistaken = edge(['nostore' => true, 'maxHeaderNames' => '40', 'cut' => ['user_agent' => 10], 'skipExtensions' => '.html',
+        'warn' => collect_warnings($warnings)]);
     same(2, count($warnings));
-    check(strpos($warnings[0], 'nostore') !== false && strpos($warnings[1], 'maxHeaderNames, cut') !== false, implode(' | ', $warnings));
-    same(count(chrome_page()), count(payload_of((string) $mistaken->tokenForRequest(server_vars()))['hn']), 'the default kept');
+    check(strpos($warnings[0], 'nostore, cut') !== false && strpos($warnings[1], 'maxHeaderNames, skipExtensions') !== false,
+        implode(' | ', $warnings));
+    $payload = payload_of((string) $mistaken->tokenForRequest(server_vars()));
+    same(count(chrome_page()), count($payload['hn']), 'the default kept');
+    same(payload_of((string) edge()->tokenForRequest(server_vars()))['ua'], $payload['ua'], 'as long as AgentCake compares it');
 }
 
 function test_a_client_ip_that_fails_costs_the_network_key_never_the_token(): void

@@ -42,7 +42,7 @@ from agentcake.edge_signature import HEADER, sign
 from agentcake.edge_token import skipped_path
 from agentcake.ping import HTTP, local
 from agentcake.responses import JSON
-from agentcake.site_origin import LOOPBACK_NAMES
+from agentcake.site_origin import is_loopback
 from agentcake.storage_config import now_ms as clock_ms
 from agentcake.units import MS_PER_S
 from agentcake.wording import text
@@ -162,7 +162,7 @@ def _given_format(given):
 def import_file(path, log_format, since_ms, sender):
     """Read one log and send its page requests; the summary to print. ImportStopped when it cannot go on."""
     try:
-        with open(path, encoding="utf-8", errors="replace") as log:
+        with open(path, encoding="utf-8-sig", errors="surrogateescape") as log:  # any bytes; a byte order mark, too
             head = list(itertools.islice(log, SPEC["detect"]["sample_lines"]))
             log_format = log_format or log_formats.detect(head)
             if log_format is None:
@@ -345,7 +345,7 @@ class Sender:
         (--to https://...) with one of its own, made here as its HTTPS handler loads the TLS settings; a server (--to)
         as the system's settings say."""
         address = urllib.parse.urlsplit(self.url)
-        if address.hostname not in LOOPBACK_NAMES:
+        if not is_loopback(address.hostname):
             return urllib.request.urlopen
         if address.scheme == HTTP:
             return local().open

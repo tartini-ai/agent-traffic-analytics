@@ -156,7 +156,8 @@ if (!\class_exists(EdgeFormat::class, false)) {
         private static function facts(array $request, array $chosen): array
         {
             [, $path, $values, $names] = $request;
-            [$fixed, $headers, $cut] = [self::settings()['fixed'], self::settings()['headers'], $chosen['cut']];
+            [$fixed, $headers] = [self::settings()['fixed'], self::settings()['headers']];
+            $cut = $fixed['cut']; // cake cuts what it compares with these values to the same lengths
             $header = function (string $role, string $length) use ($values, $headers, $cut): ?string {
                 return self::cut($values[$headers[$role]] ?? null, $cut[$length]);
             };

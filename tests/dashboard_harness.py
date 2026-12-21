@@ -149,8 +149,8 @@ class Running:
             response = connection.getresponse()
             raw = response.read()
             kind = response.headers.get("Content-Type") or ""
-            return Answer(response.status, response.headers, json.loads(raw) if kind.startswith("application/json")
-                          else raw)
+            as_json = kind.startswith("application/json") and method != "HEAD"  # whose answer has no body
+            return Answer(response.status, response.headers, json.loads(raw) if as_json else raw)
         finally:
             connection.close()
 

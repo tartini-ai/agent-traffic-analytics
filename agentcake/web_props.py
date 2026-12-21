@@ -8,7 +8,11 @@ from what cake.js records (static/src/source.js, visitor.js) and what the collec
                        first one a session sent stays, as for the visitor id (api/web.py counts visitors by it)
     entry source       from the session's first page record or session record (cake.js's): the referring domain ('' for
                        none), the campaign parameters, the ad-click parameters that were there (names only), and the
-                       channel PostHog's default rules give them (web_channel.py); entry_t: when that record was made
+                       channel PostHog's default rules give them (web_channel.py); entry_t: when that record was made.
+                       Each campaign value as cake.js sends it since 0.6.9 (campaign.py), as a page that still runs an
+                       earlier cake.js sends it as it was. Of what is copied of a record (the referring domain, the
+                       campaign values, the language), half of a character beyond U+FFFF, as where cake.js cut a value,
+                       is U+FFFD, as a browser shows it (upload.well_formed: SQLite keeps no lone surrogate)
     browser, os, device_type   web_device.describe() of the User-Agent, with the environment record once it arrives;
                                a session cake.js began on an open page takes those of the page's session before it
     country, subdivision, city the city database's for the visitor's address, on a server with trust_lb (netfacts.py,
@@ -29,16 +33,30 @@ from what cake.js records (static/src/source.js, visitor.js) and what the collec
                                was written of it undone, with one line in the log, and the next call tries it again;
                                the others are filled. A value of another shape than cake.js sends (an upload holds
                                whatever was sent) is taken as not sent, as keep() takes it.
+    cleaned(con, session_id, changed)   the cleaning of stored data (replay_cleanup.py) changed these environment
+                               records of the session, [(text, as kept)]: what the tables copied of them becomes what
+                               they copy of them now, as of a page with this version's cake.js: a page or path record's
+                               page view moves to the path it holds now (web_time.cleaned), and the campaign values that
+                               a page or session record gave the entry source become those it gives now, with their
+                               channel. A copy that isn't that record's (another's, or made since) stays as it is, and
+                               so does all of it the second time
+    addresses_cleaned(con, table, changed)   url_cleanup.py changed these addresses of table (sessions or batches), its
+                               rows [(address as kept, session id, ..., address as it was)]: alike, the page views of
+                               an address's path (web_time.address_cleaned), and the campaign values that a session's
+                               landing address gave the entry source of a session recorded before cake.js sent one:
+                               each read from the address as it was and masked on its own, as this version's cake.js
+                               sends it, so that they are the same as those of the page record that the cleaning masks,
+                               whichever it reads first
 """
 import json
 import sys
 from collections import namedtuple
 from urllib.parse import parse_qs
 
-from agentcake import addresses, streams, web_channel, web_device, web_time
-from agentcake.datafiles import load
+from agentcake import addresses, campaign, replay_rules, streams, web_channel, web_device, web_time
+from agentcake.datafiles import load, sizes
 from agentcake.detect.shapes import list_of, object_of
-from agentcake.upload import MAX_SAFE_INTEGER
+from agentcake.upload import MAX_SAFE_INTEGER, well_formed
 from agentcake.wording import error_line, text
 
 SCRIPT = load("data/cakejs.json")["script"]
@@ -53,6 +71,8 @@ CLICK_SEPARATOR = " "
 GEO = ("country", "subdivision", "city")  # the place kept with the session (netfacts.net_facts)
 Entry = namedtuple("Entry", "t referring_domain utm_source utm_medium utm_campaign utm_content utm_term gad_source "
                             "click_ids has_gclid has_fbclid language tz_offset")
+COPIED = (MARKS[PAGE], MARKS[SESSION], web_time.MARKS[web_time.PATH])  # the records the tables copy values of
+LANDING = "sessions"  # the table of url_cleanup.py whose address is a session's landing address
 
 
 def keep(con, batch, visit):
@@ -77,22 +97,25 @@ def keep(con, batch, visit):
     web_time.keep(con, batch)
 
 
-def from_record(record):
+def from_record(record, mask=campaign.as_sent):
     """The Entry of a page record or session record; None for a record of an older cake.js, which sent no source
-    (its referrer, when it sent one, whole: fill() takes only the domain of it)."""
+    (its referrer, when it sent one, whole: fill() takes only the domain of it). mask: see _make_entry."""
     if not isinstance(record.get("utm"), dict) or "rd" not in record:
         return None
     clicks = [name for name in SOURCE["click_ids"] if name in list_of(record.get("ck"))]
     domain = record.get("rd")
     return _make_entry(record.get("t"), domain if isinstance(domain, str) else "", record["utm"], clicks,
-                       record.get("lang"), record.get("tzo"))
+                       record.get("lang"), record.get("tzo"), mask)
 
 
-def _make_entry(t, referring_domain, utm, clicks, language, tz_offset):
+def _make_entry(t, referring_domain, utm, clicks, language, tz_offset, mask=campaign.as_sent):
+    """An Entry, each campaign value cut and then masked as cake.js sends it since 0.6.9; mask=str: as an AgentCake
+    before 0.6.9 copied it (see the module docstring)."""
     cap = SOURCE["max_chars"]
     values = {name: (utm.get(name) or None) for name in SOURCE["campaign"]}
-    values = {name: value[:cap] if isinstance(value, str) else None for name, value in values.items()}
-    return Entry(t=t, referring_domain=referring_domain[:cap], utm_source=values["utm_source"],
+    values = {name: well_formed(mask(value[:cap])) if isinstance(value, str) else None
+              for name, value in values.items()}
+    return Entry(t=t, referring_domain=well_formed(referring_domain[:cap]), utm_source=values["utm_source"],
                  utm_medium=values["utm_medium"], utm_campaign=values["utm_campaign"],
                  utm_content=values["utm_content"], utm_term=values["utm_term"], gad_source=values[AD_SOURCE],
                  click_ids=CLICK_SEPARATOR.join(clicks) or None, has_gclid=GCLID in clicks, has_fbclid=FBCLID in clicks,
@@ -138,7 +161,7 @@ def _device_of_page(con, session, page_view):
 
 def _language(con, session, language, tz_offset):
     con.execute("UPDATE session_web SET language=COALESCE(language, ?), tz_offset=COALESCE(tz_offset, ?) "
-                "WHERE session_id=?", (language, tz_offset, session))
+                "WHERE session_id=?", (language if language is None else well_formed(language), tz_offset, session))
 
 
 def _environment(con, session, user_agent, env):
@@ -205,16 +228,79 @@ def _stored_records(con, session_id):
     return found
 
 
-def _old_entry(record, url, start_ms):
+def _old_entry(record, url, start_ms, mask=campaign.as_sent):
     """The Entry of a session recorded before cake.js sent its source: the domain of the referrer its page record
     sent whole, and the campaign parameters and click ids of its landing address (none when the address cannot be
-    read); made at its page record's time, or at the session's start without one."""
+    read); made at its page record's time, or at the session's start without one. mask: see _make_entry."""
     record = record or {}
     query = _query(url)
     utm = {name: values[0] for name, values in query.items() if name in SOURCE["campaign"] and values}
     clicks = [name for name in SOURCE["click_ids"] if name in query]
     t = record.get("t") if isinstance(record.get("t"), (int, float)) else start_ms
-    return _make_entry(t, _domain(record.get("ref")), utm, clicks, None, None)
+    return _make_entry(t, _domain(record.get("ref")), utm, clicks, None, None, mask)
+
+
+def cleaned(con, session_id, changed):
+    """What the tables copied of the environment records that the cleaning of stored data changed, as they copy them
+    now (see the module docstring)."""
+    records = [pair for pair in ((streams.stored_record(text), streams.stored_record(kept)) for text, kept in changed
+                                 if any(mark in text for mark in COPIED))
+               if all(isinstance(record, dict) for record in pair)]
+    for record, now in records:
+        if record.get("ty") in (PAGE, SESSION):
+            made = (from_record(record, str), from_record(record))  # as a version before 0.6.9 copied it, or this one
+            _campaign(con, session_id, made, from_record(now), ("t", "referring_domain", "click_ids"))
+    web_time.cleaned(con, session_id, records)
+
+
+def addresses_cleaned(con, table, changed):
+    """What the tables copied of the addresses that url_cleanup.py changed, as they copy them now (see the module
+    docstring)."""
+    for row in changed:
+        kept, session_id, url = row[0], row[1], row[-1]
+        web_time.address_cleaned(con, session_id, url, kept)
+        if table == LANDING:
+            made = (_old_entry(None, url, 0, str), _old_entry(None, url, 0))
+            _campaign(con, session_id, made, _old_entry(None, url, 0, _sent_of(url)), ("click_ids",))
+
+
+def _sent_of(url):
+    """The mask that gives a campaign value of an address as this version's cake.js sends it: without the secrets in it
+    (campaign.py), then without a name and a password in front of the address's host, as C.push takes them out of each
+    record. Not one read from the address as kept: its query string is masked whole (url_cleanup.py), where a secret
+    counts its characters as they were percent-encoded and runs on past an encoded & or #."""
+    found = replay_rules.SITE.match(url)
+    if not found:
+        return campaign.as_sent
+    return lambda value: replay_rules.without_sign_in(campaign.as_sent(value), found[1])[0]
+
+
+def _campaign(con, session_id, made, now, same):
+    """Give the session's entry source the campaign values of now, and the channel they give, where it is one of the
+    entries made in them and in its fields named in same: where they came from."""
+    names = SOURCE["campaign"]
+    row = con.execute("SELECT entry_t, referring_domain, utm_source, utm_medium, utm_campaign, utm_content, utm_term, "
+                      "gad_source, click_ids, language, tz_offset FROM session_web WHERE session_id=?",
+                      (session_id,)).fetchone()
+    stored = _entry_of(row) if row and row[0] is not None and now is not None else None
+    if stored is None or not any(entry and all(getattr(stored, name) == getattr(entry, name)
+                                               for name in (*names, *same)) for entry in made):
+        return
+    kept = stored._replace(**{name: getattr(now, name) for name in names})
+    if kept != stored:
+        con.execute("UPDATE session_web SET utm_source=?, utm_medium=?, utm_campaign=?, utm_content=?, utm_term=?, "
+                    "gad_source=?, channel=? WHERE session_id=?",
+                    (kept.utm_source, kept.utm_medium, kept.utm_campaign, kept.utm_content, kept.utm_term,
+                     kept.gad_source, web_channel.channel(kept), session_id))
+
+
+def _entry_of(row):
+    """The Entry that a session_web row's columns of the entry source hold, in _campaign's order."""
+    t, domain, source, medium, name, content, term, ad_source, clicks, language, offset = row
+    found = (clicks or "").split(CLICK_SEPARATOR)
+    return Entry(t=t, referring_domain=domain, utm_source=source, utm_medium=medium, utm_campaign=name,
+                 utm_content=content, utm_term=term, gad_source=ad_source, click_ids=clicks, has_gclid=GCLID in found,
+                 has_fbclid=FBCLID in found, language=language, tz_offset=offset)
 
 
 def _query(address):
@@ -226,6 +312,7 @@ def _query(address):
 
 def _domain(address):
     """The host (and port) of an address, lower case, as the browser's URL.host gives it; '' for none or for one
-    that cannot be read."""
-    parts = addresses.split(address) if isinstance(address, str) else None
+    that cannot be read. An address is read as far as a batch keeps its page's (a referrer may be any text: on Windows
+    Python takes seconds to split off a long host beyond ASCII)."""
+    parts = addresses.split(address[:sizes()["max_chars"]["url"]]) if isinstance(address, str) else None
     return parts.netloc.rpartition("@")[-1].lower() if parts else ""

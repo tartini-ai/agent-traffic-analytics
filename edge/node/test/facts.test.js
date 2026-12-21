@@ -7,11 +7,12 @@
  */
 const test = require("node:test")
 const assert = require("node:assert/strict")
-const { options } = require("../defaults.json")
+const { fixed, options } = require("../defaults.json")
 const { mintToken, isPageRequest } = require("..")
 const { SECRET, NOW, CLIENT_IP, CHROME_PAGE, withHeaders, plainRequest, fetchRequest, payloadOf } = require("./helpers")
 
 const { trimmed } = require("../lib/request")
+const { settingsFrom } = require("../lib/settings")
 
 const facts = async (request, extra = {}) => payloadOf(await mintToken(SECRET, request, { nowMs: NOW, id: "id-1", ip: CLIENT_IP, ...extra }))
 const NO_FETCH_METADATA = { "sec-fetch-site": null, "sec-fetch-mode": null, "sec-fetch-user": null, "sec-fetch-dest": null }
@@ -87,10 +88,20 @@ test("a Fetch Request does not keep the order of its headers, so its names are n
 test("long and control-character values are cut, never passed whole", async () => {
   const noisy = withHeaders(CHROME_PAGE, { "user-agent": "A".repeat(5000), "accept-language": "en\u0007-US,".repeat(30) })
   const payload = await facts(plainRequest(`/${"p".repeat(500)}`, noisy))
-  assert.equal(payload.ua.length, options.cut.user_agent)
-  assert.ok(payload.al.length <= options.cut.accept_language)
+  assert.equal(payload.ua.length, fixed.cut.user_agent)
+  assert.ok(payload.al.length <= fixed.cut.accept_language)
   assert.doesNotMatch(payload.al, /[\u0000-\u001f]/)
-  assert.equal(payload.p.length, options.cut.path)
+  assert.equal(payload.p.length, fixed.cut.path)
+})
+
+test("no option changes how long a value is: AgentCake cuts what it compares with it to the same length", async () => {
+  const languages = "en-US,en;q=0.9,zh-CN;q=0.8,zh;q=0.7,ja;q=0.6,ko;q=0.5"
+  const request = plainRequest("/", withHeaders(CHROME_PAGE, { "accept-language": languages }))
+  const payload = await facts(request)
+  assert.equal(payload.al.length, fixed.cut.accept_language)
+  assert.deepEqual(await facts(request, { cut: { user_agent: 10, accept_language: 100 } }), payload)
+  const { unknown, invalid } = settingsFrom({ cut: { user_agent: 10 } })
+  assert.deepEqual([unknown, invalid], [["cut"], []], "named as an option nobody knows")
 })
 
 test("header names: names only, in the order sent, at most the configured number", async () => {
@@ -153,5 +164,5 @@ test("a token is minted in bounded time on long input", async () => {
   const payload = payloadOf(await mintToken(SECRET, request, { nowMs: NOW, id: "id-1", ip: CLIENT_IP }))
   const elapsed = performance.now() - start
   assert.ok(elapsed < LONG_INPUT_MS, `${elapsed} ms`)
-  assert.equal(payload.ua, long.replace(/\t/g, "").slice(0, options.cut.user_agent), "without its tabs, cut")
+  assert.equal(payload.ua, long.replace(/\t/g, "").slice(0, fixed.cut.user_agent), "without its tabs, cut")
 })

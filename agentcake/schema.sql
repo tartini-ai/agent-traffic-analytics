@@ -83,6 +83,11 @@ CREATE TRIGGER IF NOT EXISTS chunk_dropped AFTER DELETE ON chunks BEGIN
 CREATE TRIGGER IF NOT EXISTS chunk_moved AFTER UPDATE OF file, byte_offset, byte_length ON chunks BEGIN
     INSERT OR IGNORE INTO dead_bytes(file) VALUES (OLD.file); END;
 
+-- The sessions whose stored replay was read for what an AgentCake before 0.6.9 should not have recorded, as it was when
+-- they ended at end_ms (replay_cleanup.py): whether it ever held some (masked), and whether reading it failed.
+CREATE TABLE IF NOT EXISTS replays_read(session_id TEXT PRIMARY KEY, end_ms INT, masked INT NOT NULL,
+    failed INT NOT NULL) WITHOUT ROWID;
+
 -- The 10-second windows still being filled, uncompressed (one JSON line per event), until they are sealed.
 CREATE TABLE IF NOT EXISTS open_chunks(session_id TEXT NOT NULL, stream TEXT NOT NULL, window_ms INT NOT NULL,
     t_start INT NOT NULL, t_end INT NOT NULL, n_events INT NOT NULL, lines TEXT NOT NULL, updated_ms INT NOT NULL,

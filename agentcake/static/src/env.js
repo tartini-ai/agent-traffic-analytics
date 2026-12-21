@@ -24,7 +24,7 @@ function matching(names, pattern) {
 
 function webgl() {
   try {
-    var gl = document.createElement('canvas').getContext('webgl')
+    var gl = C.own(document, 'createElement')('canvas').getContext('webgl')
     if (!gl) return { vendor: null, renderer: null }
     var info = gl.getExtension('WEBGL_debug_renderer_info')
     var out = {
@@ -48,6 +48,7 @@ function mediaMatches(feature, values) {
 
 function environment() {
   var n = navigator
+  var html = C.own(document, 'documentElement')
   var wd = Object.getOwnPropertyDescriptor(Navigator.prototype, 'webdriver')
   return {
     webdriver: n.webdriver,
@@ -75,9 +76,16 @@ function environment() {
     doNotTrack: n.doNotTrack,
     maxTouchPoints: n.maxTouchPoints,
     screen: { w: screen.width, h: screen.height, aw: screen.availWidth, ah: screen.availHeight, cd: screen.colorDepth },
-    window: { iw: innerWidth, ih: innerHeight, ow: outerWidth, oh: outerHeight, sx: screenX, sy: screenY },
-    viewport: { cw: document.documentElement.clientWidth, ch: document.documentElement.clientHeight },
-    dpr: devicePixelRatio,
+    window: {
+      iw: window.innerWidth,
+      ih: window.innerHeight,
+      ow: window.outerWidth,
+      oh: window.outerHeight,
+      sx: window.screenX,
+      sy: window.screenY
+    },
+    viewport: { cw: html.clientWidth, ch: html.clientHeight },
+    dpr: window.devicePixelRatio,
     tzOffset: new Date().getTimezoneOffset(),
     notificationPermission: C.safe(function () {
       return window.Notification ? Notification.permission : 'no Notification'
@@ -89,8 +97,8 @@ function environment() {
     chromeKeys: C.safe(function () {
       return window.chrome ? Object.keys(window.chrome) : null
     }),
-    hasFocus: document.hasFocus(),
-    visibilityState: document.visibilityState,
+    hasFocus: C.own(document, 'hasFocus')(),
+    visibilityState: C.own(document, 'visibilityState'),
     historyLength: history.length,
     referringDomain: C.referringDomain(),
     anyPointer: mediaMatches('any-pointer', ['fine', 'coarse', 'none']),
@@ -147,7 +155,7 @@ function errorStack() {
   try {
     null[0]()
   } catch (e) {
-    return String(e.stack || '').slice(0, CFG.env.stack_chars)
+    return C.traced(e.stack).slice(0, CFG.env.stack_chars)
   }
   return null
 }

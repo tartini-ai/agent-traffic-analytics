@@ -109,7 +109,6 @@ values are the Node middleware's (`edge/node/defaults.json`, `headers.json`), an
 | `client_ip` | none | A function of the WSGI environ or the ASGI scope returning the visitor's address as your app knows it. Without it the token has no network key (`ik`). Never use the leftmost `X-Forwarded-For` entry: anyone can write it. |
 | `no_store` | `False` | `True` sets `Cache-Control: private, no-store` on HTML responses to page requests. See "Caching and 304". |
 | `max_header_names` | `40` | How many header names `hn` keeps. |
-| `cut` | see `cake_edge.json` | The longest each value may be, by field (`user_agent`, `accept_language`, ...). |
 | `skip_extensions` | see `cake_edge.json` | Paths ending in these never get a token. |
 | `secret_env` | `CAKE_SERVER_TIMING_SECRET` | The environment variable the secret is read from. |
 

@@ -28,7 +28,7 @@ Object.keys(CFG.defaults).forEach(function (key) {
 C.privateSelector = (function (owned) {
   if (!owned) return CFG.privacy.private_selector
   try {
-    document.createDocumentFragment().querySelector(owned)
+    C.own(document, 'createDocumentFragment')().querySelector(owned)
     return CFG.privacy.private_selector + ',' + owned
   } catch (e) {
     C.fault('hide_selectors', e)
@@ -36,12 +36,17 @@ C.privateSelector = (function (owned) {
   }
 })(settings.hide_selectors)
 
-var consentRequired = !!TAG && TAG.getAttribute(CFG.attr.consent) === CFG.consent.required
+// In any case of letters, as HTML reads its own attributes' words: a tag that asks for consent never records before.
+var consentRequired = !!TAG && (TAG.getAttribute(CFG.attr.consent) || '').trim().toLowerCase() === CFG.consent.required
 
 function collectUrl() {
   if (!TAG || !TAG.src) return null
   try {
-    return new URL(CFG.collect_path, TAG.src).href
+    var url = new URL(CFG.collect_path, TAG.src)
+    // Of a page opened as https://name:password@example.com/, a script loaded from a path on the site has both in its
+    // address, and fetch refuses such an address.
+    url.username = url.password = ''
+    return url.href
   } catch (e) {
     return null
   }
@@ -71,9 +76,9 @@ function pageRecord(now) {
     nav: nav && nav.type ? nav.type : null,
     t0: C.round(performance.timeOrigin),
     ran: C.round(performance.now()),
-    prerendering: document.prerendering === true,
-    vis: document.visibilityState,
-    hf: document.hasFocus(),
+    prerendering: C.own(document, 'prerendering') === true,
+    vis: C.own(document, 'visibilityState'),
+    hf: C.own(document, 'hasFocus')(),
     hist: history.length,
     hook_dom: settings.hook_dom,
     consent: consentRequired ? 'start' : 'load',
@@ -110,8 +115,8 @@ function framesThenReport() {
   })
 }
 
-// The detectors, one idle task each after load. The frame checks wait for the probes and BotD, whose synchronous
-// reads would otherwise wait behind the frame's history writes (automation.js).
+// The detectors, one idle task each after load. The frame checks wait for the probes and BotD: before Chrome 102, their
+// synchronous reads would otherwise wait behind the frame's history writes (automation.js).
 function queueDetectors() {
   var answers = []
   C.schedule.afterLoad('parked', C.transport.resendParked)
@@ -169,6 +174,8 @@ function begin() {
   var url = collectUrl()
   var key = siteKey()
   if (!url || !key) return
+  // A page in a private frame of its own site: none of it is recorded.
+  if (C.isInside(document, C.privateSelector)) return
   var now = C.now()
   var ids = C.session.begin(now)
   var header = {
@@ -196,7 +203,7 @@ function begin() {
     onLeave('pagehide')
   })
   C.listen(document, 'visibilitychange', function () {
-    if (document.visibilityState === 'hidden') onLeave('hidden')
+    if (C.own(document, 'visibilityState') === 'hidden') onLeave('hidden')
     else exited = left = false
   })
   C.listen(window, 'pageshow', function (e) {

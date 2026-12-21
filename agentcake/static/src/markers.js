@@ -38,7 +38,7 @@ var watching = false
 // parses it without a search.
 function parses(marker) {
   try {
-    document.createDocumentFragment().querySelector(marker.selector)
+    C.own(document, 'createDocumentFragment')().querySelector(marker.selector)
     return true
   } catch (e) {
     C.fault('markers', marker.id + ': ' + (e && e.message))
@@ -48,19 +48,22 @@ function parses(marker) {
 
 // The whole page: when the watch starts, and for the marks seen before whose element may have gone.
 function searchPage(marks) {
-  var any = marks.length > 0 && document.querySelector(anySelector) !== null
+  var find = C.own(document, 'querySelector')
+  var any = marks.length > 0 && find(anySelector) !== null
   marks.forEach(function (marker) {
-    selectorHit[marker.id] = any && document.querySelector(marker.selector) !== null
+    selectorHit[marker.id] = any && find(marker.selector) !== null
   })
+}
+
+function holds(el, selector) {
+  return C.own(el, 'matches')(selector) || C.own(el, 'querySelector')(selector) !== null
 }
 
 // An element that was added or whose watched attribute changed, with what it holds: a mark not yet there may be.
 function searchIn(node) {
-  if (node.nodeType !== Node.ELEMENT_NODE) return
-  if (!node.matches(anySelector) && !node.querySelector(anySelector)) return
+  if (C.own(node, 'nodeType') !== Node.ELEMENT_NODE || !holds(node, anySelector)) return
   bySelector.forEach(function (marker) {
-    if (selectorHit[marker.id]) return
-    selectorHit[marker.id] = node.matches(marker.selector) || node.querySelector(marker.selector) !== null
+    if (!selectorHit[marker.id]) selectorHit[marker.id] = holds(node, marker.selector)
   })
 }
 
@@ -85,14 +88,15 @@ function onMutations(mutations) {
 function present(marker) {
   if (selectorHit[marker.id]) return true
   return (marker.ids || []).some(function (id) {
-    return document.getElementById(id) !== null
+    return C.own(document, 'getElementById')(id) !== null
   })
 }
 
 // The viewport without its scroll bars, which is where position: fixed places a mark (in quirks mode, the body's).
 function viewport() {
-  var root = document.compatMode === 'BackCompat' ? document.body : document.documentElement
-  return root ? { width: root.clientWidth, height: root.clientHeight } : { width: innerWidth, height: innerHeight }
+  var root = C.own(document, C.own(document, 'compatMode') === 'BackCompat' ? 'body' : 'documentElement')
+  if (!root) return { width: window.innerWidth, height: window.innerHeight }
+  return { width: root.clientWidth, height: root.clientHeight }
 }
 
 function isHost(el) {
@@ -103,7 +107,7 @@ function isHost(el) {
 
 // The children of <body> and <html> that have the host's shape (none, on a page no such extension draws on).
 function hosts() {
-  var parents = { body: document.body, html: document.documentElement }
+  var parents = { body: C.own(document, 'body'), html: C.own(document, 'documentElement') }
   var found = []
   watch.host.parents.forEach(function (name) {
     var parent = parents[name]
@@ -118,7 +122,7 @@ function hosts() {
 function lit(marker, found, size) {
   return marker.spots.some(function (spot) {
     var y = 'top' in spot ? spot.top : size.height - spot.bottom
-    return found.indexOf(document.elementFromPoint(spot.x * size.width, y)) >= 0
+    return found.indexOf(C.own(document, 'elementFromPoint')(spot.x * size.width, y)) >= 0
   })
 }
 
@@ -140,7 +144,7 @@ function timed(fn) {
 }
 
 function look() {
-  if (document.visibilityState !== 'visible') return
+  if (C.own(document, 'visibilityState') !== 'visible') return
   looks++
   var t = C.now()
   if (recheck) {
@@ -163,7 +167,7 @@ function look() {
 
 function watchDom() {
   var observer = new MutationObserver(timed(onMutations))
-  observer.observe(document.documentElement, {
+  observer.observe(C.own(document, 'documentElement'), {
     childList: true,
     subtree: true,
     attributes: true,

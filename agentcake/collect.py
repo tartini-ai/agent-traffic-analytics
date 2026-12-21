@@ -196,7 +196,7 @@ def site_authorities(c):
     """The names an agent may have signed a request to the site for: its site_domain with and without
     www., then the host of public_url (the subdomain route's address, cake.example.com), each once; none unset."""
     names = []
-    domain = (c.get("site_domain") or "").strip().lower()
+    domain = site_origin.as_sent(c.get("site_domain") or "").strip().lower()
     if domain:
         www = site_origin.WWW  # the label a site's main name is also served under (www.example.com)
         names += [domain, domain[len(www):] if domain.startswith(www) else www + domain]
