@@ -31,8 +31,8 @@ class AFailingView(unittest.TestCase):
     """A view that raises (none is known to: a body json cannot read is refused 400, test_server_mode.py), a
     TimeoutError of its own too (a call that waited too long on something else: only a client too slow is dropped
     without a word, server.py), or whose answer cannot be written as UTF-8 or has a header Latin-1 cannot hold, is
-    answered 500 and its connection closed, GET or POST, on both listeners, with one line in the log, at most so long
-    whatever the error says, instead of a traceback; and the next request is answered. A GET used to go unanswered,
+    answered 500 and its connection closed, GET, HEAD or POST, on both listeners, with one line in the log, at most so
+    long whatever the error says, instead of a traceback; and the next request is answered. A GET used to go unanswered,
     with the traceback in the log."""
 
     def setUp(self):
@@ -50,11 +50,13 @@ class AFailingView(unittest.TestCase):
                 timed_out: "TimeoutError: a call of the view's own timed out. "}
         for handler, health in ((server.LocalHandler, "/api/health"), (server.PublicHandler, "/healthz")):
             base = self.listen(handler)
-            for (view, shown), (method, sent) in itertools.product(said.items(), (("POST", b"{}"), ("GET", None))):
+            for (view, shown), (method, sent) in itertools.product(
+                    said.items(), (("POST", b"{}"), ("GET", None), ("HEAD", None))):
                 log = io.StringIO()
                 with mock.patch.object(routes, "resolve", return_value=view), contextlib.redirect_stderr(log):
                     status, _, body = http(base + routes.COLLECT, sent, {"Content-Type": "text/plain"}, method)
-                self.assertEqual((status, body), (500, b"server error"), (handler.__name__, method))
+                self.assertEqual((status, body), (500, b"" if method == "HEAD" else b"server error"),
+                                 (handler.__name__, method))
                 self.assertEqual(len(log.getvalue().splitlines()), 1, log.getvalue())
                 self.assertIn(shown, log.getvalue())
                 self.assertNotIn("Traceback", log.getvalue())

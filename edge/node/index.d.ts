@@ -6,10 +6,6 @@ export type Verdict = { type: "agent" | "human"; agent_name?: string; reasons: r
 /** botscent's server module (botscent/server), or anything with the same inspect(). */
 export type Botscent = { inspect(request: unknown): Verdict | Promise<Verdict>; VERSION?: string }
 
-export type CutField =
-  | "path" | "sec_fetch" | "sec_fetch_user" | "sec_purpose" | "accept_language" | "sec_ch_ua" | "sec_ch_ua_platform"
-  | "sec_ch_ua_mobile" | "user_agent" | "signature_agent" | "header_name"
-
 export type CakeOptions = {
   /** The shared secret, at least 32 bytes. Default: the CAKE_SERVER_TIMING_SECRET environment variable. */
   secret?: string | Uint8Array
@@ -23,8 +19,8 @@ export type CakeOptions = {
   verdictWaitMs?: number
   /** How many header names the token keeps. Default 40. */
   maxHeaderNames?: number
-  /** The longest each value may be, by field. */
-  cut?: Partial<Record<CutField, number>>
+  /** @deprecated Since 0.6.9 it changes nothing: AgentCake cuts what it compares with these values to the same lengths. */
+  cut?: object
   /** Paths ending in these never get a token. */
   skipExtensions?: string[]
   /** For tests: the clock, the token id, and where the one-time warnings go. */

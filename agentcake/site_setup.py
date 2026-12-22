@@ -25,7 +25,7 @@ import re
 import sys
 from urllib.parse import urlsplit
 
-from agentcake import __version__, paths
+from agentcake import __version__, paths, site_origin
 from agentcake.config import base_url, ensure_cfg
 from agentcake.datafiles import load
 from agentcake.site_code import SiteCode
@@ -82,13 +82,14 @@ def next_tag(c):
 
 def plugin_address(c):
     """The WordPress plugin's "AgentCake address", to which it adds /cake.js: a full URL, so on the same-site path the
-    site's domain (or what to fill in, while site_domain is not set)."""
+    site's domain as browsers send it (or what to fill in, while site_domain is not set)."""
     if not same_site_path(c):
         return cake_root(c)
     prefix = c.get("path_prefix") or ""
     if not c.get("site_domain"):
         return text("setup_site_address_unknown", prefix=prefix)
-    return load("data/frameworks.json")["public_address"].format(domain=c["site_domain"], prefix=prefix)
+    domain = site_origin.as_sent(c["site_domain"])
+    return load("data/frameworks.json")["public_address"].format(domain=domain, prefix=prefix)
 
 
 def edge_dir():

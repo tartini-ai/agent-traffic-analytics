@@ -1,7 +1,7 @@
 """Requests to this computer's AgentCake (config.base_url, 127.0.0.1) go to it directly, never through a proxy: ping's
 request for the page script and its upload, doctor's requests to the local page (ping.http_get), the self-check's
-registration upload, and the log importer when it sends to this computer (by default, or --to with localhost). Where
-it sends to a server (logs import --to), the proxy is used as before.
+registration upload, and the log importer when it sends to this computer (by default, or --to with any of its
+addresses). Where it sends to a server (logs import --to), the proxy is used as before.
 
     python3 -I -m unittest discover -s tests -p test_local_requests.py -v      (from the AgentCake folder)
 
@@ -23,7 +23,9 @@ import sys
 import tempfile
 import threading
 import unittest
+import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
@@ -123,6 +125,23 @@ sys.path.insert(0, sys.argv[1])
 import agentcake.doctor, agentcake.logs, agentcake.ping
 print("imported")
 """
+
+
+class ThisComputersAddresses(unittest.TestCase):
+    def test_none_goes_through_a_proxy(self):
+        proxied = dict.fromkeys(("http_proxy", "https_proxy"), "http://127.0.0.1:9")
+        with mock.patch.dict(os.environ, {**proxied, "no_proxy": ""}):
+            for host in ("127.0.0.1", "127.0.0.2", "0.0.0.0", "[::1]", "[::]", "LOCALHOST", "cake.localhost"):
+                for scheme in ("http", "https"):
+                    with self.subTest(host=host, scheme=scheme):
+                        self.assertIsNot(urllib.request.urlopen, self.opener(f"{scheme}://{host}:7878/edge"),
+                                         "which takes the system's proxy")
+            for host in ("cake.example", "10.0.0.2", "localhost.example"):
+                self.assertIs(urllib.request.urlopen, self.opener(f"http://{host}/edge"), host)
+
+    @staticmethod
+    def opener(url):
+        return logs.Sender(url, b"secret", {"public_max_body_bytes": 1}).opener()
 
 
 class WhereRequestsCannotBeMade(LocalServer):

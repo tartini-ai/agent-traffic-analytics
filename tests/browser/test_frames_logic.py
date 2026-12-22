@@ -9,6 +9,9 @@ SecurityError, and a link of a single-page app failed. Now only Blink, whose pro
 engine says which it is, not the user agent; every other browser's record has no ipcFlooding. A script that a Chrome's
 driver puts into every frame, to hide that Chrome is driven, may lock Error.prepareStackTrace: the check still runs.
 
+Up to 0.6.8 each write that Chrome let through was work for its browser process, 200 in a row, and the whole browser
+stood still meanwhile. Now the check counts the "navigate" events of the writes and cancels them, so none gets there.
+
 Skipped without node.
 """
 import json
@@ -24,6 +27,12 @@ NOT_BLINK = ["Safari on an iPhone", "Chrome on an iPhone", "Safari on a Mac", "S
              "a Safari to come that asks Error.prepareStackTrace", "a Safari to come that writes functions as V8 does",
              "Firefox"]
 PROTECTED = 200  # writes a frame has in 10 seconds in Blink, its protection on
+NO_DOCUMENT = {"Chrome whose frame never loads", "Chrome whose frame a script of the page takes out"}
+COUNTED_ANEW = {"Chrome whose frame loads so late that the count starts over",
+                "Chrome on a computer that stops for a while between the writes",
+                "Chrome 101 on a computer that stops for a while between the writes"}
+TAKEN_BETWEEN = {"Chrome whose frame a script takes out between the writes": PROTECTED - 51,  # its document counts too
+                 "Chrome 101 whose frame a script takes out between the writes": None}
 
 
 class FramesLogic(unittest.TestCase):
@@ -50,12 +59,40 @@ class FramesLogic(unittest.TestCase):
     def test_blink_is_checked_as_before_whatever_it_says_it_is(self):
         with open(os.path.join(harness.ROOT, "agentcake", "data", "cakejs.json"), encoding="utf-8") as f:
             asked = json.load(f)["script"]["env"]["frame_history_writes"]
-        for name in sorted(set(self.browsers) - set(NOT_BLINK)):
+        for name in sorted(set(self.browsers) - set(NOT_BLINK) - NO_DOCUMENT - COUNTED_ANEW - set(TAKEN_BETWEEN)):
             with self.subTest(browser=name):
-                applied = asked if "without its limit" in name else PROTECTED
+                old = "101" in name  # before the event: no second document, whose loading counts as a write
+                applied = asked if "without its limit" in name else PROTECTED - (not old)
                 self.assertEqual(asked, self.browsers[name]["writes"])
                 self.assertEqual({"applied": applied, "error": None, "all300": applied == asked},
                                  self.browsers[name]["record"]["ipcFlooding"])
+                self.assertEqual(applied if old else 0, self.browsers[name]["given"], "writes the browser had to make")
+
+    def test_a_count_that_chrome_may_have_started_anew_says_nothing(self):
+        """Chrome counts for 10 seconds from the frame's making on. After that the count starts over, so that all 300
+        writes go through in a person's browser too."""
+        for name in sorted(COUNTED_ANEW):
+            with self.subTest(browser=name):
+                self.assertNotIn("ipcFlooding", self.browsers[name]["record"])
+
+    def test_a_frame_taken_out_between_the_writes_ends_the_check_without_an_error_in_the_page(self):
+        """The history of a frame that has left the page throws, whether it is written or read. Up to 0.6.8 the check
+        read it all the same: the website got the error, and the end of cake.js's start-up was never sent."""
+        for name, applied in sorted(TAKEN_BETWEEN.items()):
+            with self.subTest(browser=name):
+                self.assertEqual([], self.browsers[name]["thrown"])
+                self.assertEqual({"applied": applied, "error": "SecurityError", "all300": False},
+                                 self.browsers[name].get("record", {}).get("ipcFlooding"))
+
+    def test_there_is_one_record_and_no_error(self):
+        self.assertEqual({name: (1, []) for name in self.browsers},
+                         {name: (browser["records"], browser["thrown"]) for name, browser in self.browsers.items()})
+
+    def test_a_frame_without_its_second_document_leaves_the_question_open(self):
+        for name in sorted(NO_DOCUMENT):
+            with self.subTest(browser=name):
+                self.assertEqual((0, 0), (self.browsers[name]["writes"], self.browsers[name]["given"]))
+                self.assertEqual({"ty": "frames", "t": 1, "iframeSharesRealm": False}, self.browsers[name]["record"])
 
     def test_no_frame_stays_on_the_page(self):
         self.assertEqual({name: (1, 0) for name in self.browsers},

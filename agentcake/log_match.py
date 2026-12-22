@@ -72,8 +72,9 @@ from agentcake.datafiles import load, sizes
 from agentcake.edge_token import ABSOLUTE_FORM
 from agentcake.detect import httpsig, lists, webbotauth
 from agentcake.evidence import VERIFICATION_FIELDS, WEB_BOT_AUTH, WEB_BOT_AUTH_ELSEWHERE, WEB_BOT_AUTH_OWN
-from agentcake.log_formats import LogRecord, logged_headers
+from agentcake.log_formats import LogRecord, as_bytes, logged_headers
 from agentcake.units import MS_PER_S
+from agentcake.upload import MAX_SAFE_INTEGER
 from agentcake.wording import text
 
 SPEC = load("data/logs.json")
@@ -252,13 +253,15 @@ def _same(scheme, host, view):
 
 
 def _well_formed(raw):
-    """A LogRecord from a record as logs.to_json() writes it ({t, ip, m, u, s, h, sc, hd}), or None."""
+    """A LogRecord from a record as logs.to_json() writes it ({t, ip, m, u, s, h, sc, hd}), or None. Its headers come as
+    the listener reads an upload's (http.server: one character for each byte), so that a User-Agent beyond ASCII is the
+    same here: the import sends UTF-8 as text, and a byte that is none as a surrogate (surrogateescape)."""
     caps = SPEC["edge"]["max_chars"]
     if not isinstance(raw, dict):
         return None
     t_ms, ip, method, target, status = raw.get("t"), raw.get("ip"), raw.get("m"), raw.get("u"), raw.get("s")
     host, scheme, headers = raw.get("h"), raw.get("sc"), raw.get("hd")
-    ok = (type(t_ms) is int and t_ms >= 0 and type(status) is int and short_text(ip, caps["ip"])
+    ok = (type(t_ms) is int and 0 <= t_ms <= MAX_SAFE_INTEGER and type(status) is int and short_text(ip, caps["ip"])
           and short_text(method, caps["method"]) and short_text(target, caps["target"])
           and (host is None or short_text(host, caps["host"]))
           and (scheme is None or short_text(scheme, caps["scheme"]))
@@ -267,8 +270,9 @@ def _well_formed(raw):
                   for name, value in headers.items()))
     if not ok:
         return None
+    target, host = (value and as_bytes(value).decode("utf-8", "replace") for value in (target, host))
     return LogRecord(t_ms, ip, method, target, None, status, host, scheme,
-                     {name.lower(): value for name, value in headers.items()})
+                     {name.lower(): as_bytes(value).decode("latin-1") for name, value in headers.items()})
 
 
 def short_text(value, cap):

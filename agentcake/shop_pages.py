@@ -8,14 +8,14 @@ table and the Path funnel show. Likely intent reads them (intent.py): a session 
 order page is Shopping. When parts of more than one kind are in a path, the longest part names the page, so
 /checkout/success is the order page and not checkout; between parts of the same length, the later step does. A part is
 matched as the browser writes a path (opened): /café, as the address bar shows it, is the /caf%C3%A9 a page view's path
-holds.
+holds. A | is one part in both its forms: Chromium writes it as %7C, and Firefox and Safari leave it.
 
     STEPS                               the kinds, in the order a shopper reaches them
     SETTINGS                            {kind: the setting that names it}
     parts(c) -> {kind: (part, ...)}     the kinds the settings c name, in STEPS order, each part opened; a kind without
                                         parts is left out
     page_type(path, parts) -> kind or None
-    opened(path) -> the path as the browser writes it: controls, the space, " < > ` { } and every character beyond
+    opened(path) -> the path as the browser writes it: controls, the space, " < > ^ ` { } and every character beyond
                     ASCII as %XX of their UTF-8 bytes, as the URL standard's path percent-encode set does; anything
                     else, a % escape included, as it is
 
@@ -29,13 +29,14 @@ from agentcake.config import split_parts
 
 STEPS = ("product", "cart", "checkout", "order")
 SETTINGS = {step: f"shop_{step}_paths" for step in STEPS}
-# The marks opened() keeps as they are (and letters and digits): all but " < > ` { }, which the URL standard's path
+# The marks opened() keeps as they are (and letters and digits): all but " < > ^ ` { }, which the URL standard's path
 # percent-encode set writes as %XX in a path, as it does controls, the space and every character beyond ASCII
-KEPT = "".join(mark for mark in string.punctuation if mark not in '"<>`{}')  # protocol: the URL standard's path set
+KEPT = "".join(mark for mark in string.punctuation if mark not in '"<>^`{}')  # protocol: the URL standard's path set
+BAR = ("|", "%7C")  # protocol: the one mark that Chromium escapes in a path and the URL standard does not
 
 
 def parts(c):
-    found = {step: tuple(opened(part) for part in split_parts(c.get(SETTINGS[step]))) for step in STEPS}
+    found = {step: tuple(opened(part).replace(*BAR) for part in split_parts(c.get(SETTINGS[step]))) for step in STEPS}
     return {step: found[step] for step in STEPS if found[step]}
 
 
@@ -45,7 +46,7 @@ def opened(path):
 
 def page_type(path, kinds):
     """The kind whose longest part the path contains (the later step between parts of one length), or None."""
-    best, best_length = None, 0
+    path, best, best_length = path.replace(*BAR), None, 0
     for step in STEPS:
         for part in kinds.get(step, ()):
             if part in path and len(part) >= best_length:

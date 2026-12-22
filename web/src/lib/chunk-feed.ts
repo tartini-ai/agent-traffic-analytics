@@ -3,6 +3,7 @@
 // 0 … n-1. Chunks can be asked for together (a jump far ahead asks for all the chunks before it at once); each is
 // asked for once, and one that failed is asked for again next time.
 import type { ReplayChunk, ReplayEvent } from "@/data/types"
+import { cdataAsText } from "./replay-cdata"
 
 export type FetchChunk = (n: number) => Promise<ReplayChunk>
 export type TakeEvents = (events: ReplayEvent[]) => void
@@ -44,7 +45,7 @@ export class ChunkFeed {
       let wait = this.asked.get(n)
       if (!wait) {
         wait = this.fetchChunk(n).then(
-          (chunk) => { this.arrived.set(n, chunk.events); this.handOver() },
+          (chunk) => { this.arrived.set(n, cdataAsText(chunk.events)); this.handOver() },
           (error: unknown) => { this.asked.delete(n); throw error },
         )
         this.asked.set(n, wait)

@@ -192,7 +192,7 @@ class OlderZstd(unittest.TestCase):
 
     def test_without_zstd_a_visit_that_sends_a_zstd_stylesheet_again_lets_the_sessions_that_use_it_be_judged_again(
             self):
-        """On Python 3.11-3.13 a visit that sends such a stylesheet again keeps it again, with lzma (styles._keep): the
+        """On Python 3.11-3.13 a visit that sends such a stylesheet again keeps it again, with lzma (styles.keep): the
         sessions that refer to it can be read now, and any judge may try again those it failed on."""
         record(self.con, "own", BASE - DAY)
         self.con.execute("UPDATE styles SET body=?, codec='zstd'", (frame(CSS.encode()),))

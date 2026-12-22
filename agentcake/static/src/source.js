@@ -5,7 +5,9 @@
 //   rd    the referring domain: the host of document.referrer, never the address itself ("" when there is none,
 //         PostHog's $direct); PostHog's $referring_domain
 //   utm   the page address's campaign parameters that are there, each cut to CFG.source.max_chars: the five UTM
-//         parameters and gad_source (PostHog's CAMPAIGN_PARAMS that its channel rules read)
+//         parameters and gad_source (PostHog's CAMPAIGN_PARAMS that its channel rules read). Each value is then
+//         without the secrets in it (C.withoutSecrets), as another address in it may hold one: on its own, as the
+//         cleaning of what an older version stored masks it, which has only the value, decoded and cut
 //   ck    which ad-click parameters the address carries (PostHog's PERSONAL_DATA_CAMPAIGN_PARAMS: gclid, fbclid, …),
 //         only their names, never their values
 //   lang  navigator.language (PostHog's $browser_language)
@@ -15,9 +17,10 @@
 // view, so a page left at once still has them.
 
 C.referringDomain = function () {
-  if (!document.referrer) return ''
+  var from = C.own(document, 'referrer')
+  if (!from) return ''
   try {
-    return new URL(document.referrer).host
+    return new URL(from).host
   } catch (e) {
     return ''
   }
@@ -27,7 +30,7 @@ function campaign(params) {
   var found = {}
   CFG.source.campaign.forEach(function (name) {
     var value = params.get(name)
-    if (value) found[name] = value.slice(0, CFG.source.max_chars)
+    if (value) found[name] = C.withoutSecrets(value.slice(0, CFG.source.max_chars))
   })
   return found
 }

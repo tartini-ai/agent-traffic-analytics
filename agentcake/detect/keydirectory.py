@@ -29,7 +29,7 @@ from agentcake.detect.httpsig import DEFAULT_PORTS
 # the members a thumbprint hashes, per key type (RFC 7638 3.2; RFC 8037 2 for OKP)
 THUMBPRINT_MEMBERS = {"OKP": ("crv", "kty", "x"), "EC": ("crv", "kty", "x", "y"), "RSA": ("e", "kty", "n")}
 MAX_PORT, MAX_PORT_DIGITS = 65535, 5  # protocol: a TCP port, as an URL writes it (RFC 3986 allows leading zeros)
-URL = re.compile(r"(?P<scheme>[A-Za-z][A-Za-z0-9+.-]*)://(?P<host>[A-Za-z0-9.-]+)(?::(?P<port>[0-9]+))?"
+URL = re.compile(r"(?P<scheme>[A-Za-z][A-Za-z0-9+.-]*)://(?P<host>[A-Za-z0-9.-]+)(?::(?P<port>[0-9]*))?"
                  r"(?P<path>/[^?#]*)?(?:\?[^#]*)?")
 HOST = re.compile(r"[a-z0-9.-]+(?::[0-9]+)?")
 PATH = re.compile(r"(?:[A-Za-z0-9\-._~!$&'()*+,;=:@/]|%[0-9A-Fa-f]{2})*")
@@ -100,7 +100,7 @@ def signer_identifier(value, settings):
     path = match["path"] or "/"
     if not PATH.fullmatch(path):
         return None
-    scheme, host, port = match["scheme"].lower(), match["host"].lower(), match["port"]
+    scheme, host, port = match["scheme"].lower(), match["host"].lower(), match["port"] or None  # an empty port is none
     if port is not None and (len(port) > MAX_PORT_DIGITS or int(port) > MAX_PORT):
         return None  # no port (a decimal string too long for int() raised)
     authority = host if port is None or int(port) == DEFAULT_PORTS.get(scheme) else f"{host}:{int(port)}"

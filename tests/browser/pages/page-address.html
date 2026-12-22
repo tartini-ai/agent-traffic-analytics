@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>A page with tokens in its own address</title>
+<!-- The driver (tests/browser/page_address.mjs) opens it with tokens in its address, as a link in an e-mail or a
+     sign-in elsewhere does, and then goes on to another address without loading a page, as a single-page app does.
+     Where the page writes only # or a relative address, a replay tells the whole: of a picture that is yet to
+     come, of the colors that a gradient takes from another, and in a style; and so in a frame, whose address has a
+     token too. A picture that tells an ad network of the visit carries the page's address in its own, as its
+     script writes it: with encodeURIComponent, or escape() in older ones. And a page may keep the address that it
+     was opened with: as it goes on, or, opened with #clean, when it has taken the tokens out of its address before
+     the page script runs. The first script wraps the timers, as that of a monitoring service does that a site
+     writes into its pages: a stack trace of what a timer runs names this page.
+     -->
+<script>
+  for (const name of ['setTimeout', 'requestIdleCallback']) {
+    const original = window[name]
+    if (original) window[name] = (run, ...rest) => original(function watched(...given) { run(...given) }, ...rest)
+  }
+  const opened = location.href
+  const visit = new Image()
+  visit.src = `/none.gif?p=${encodeURIComponent(opened)}&size=1x1`
+  const counted = new Image()
+  counted.src = `/none-counted.gif?u=${escape(opened)}&size=1x1`
+  if (location.hash === '#clean') history.replaceState(null, '', location.pathname)
+</script>
+<script src="/cake.js" data-site="{{SITE_KEY}}" defer></script>
+</head>
+<body>
+<h1>Welcome back</h1>
+<form method="post"><button>Save</button></form>
+<img src="#" alt="">
+<p style="background-image: url(images/paper.png)">Your orders</p>
+<svg width="9" height="9"><linearGradient id="red" href="#colors"/></svg>
+<iframe></iframe>
+<script>
+  document.querySelector('form').setAttribute('action', location.href) // as servers write the form of such a page
+  document.body.append(visit, counted)
+  function picture(page) {
+    page.body.append(Object.assign(page.createElement('img'), { src: '#', alt: '' }))
+  }
+  document.querySelector('iframe').onload = (event) => picture(event.target.contentDocument)
+  document.querySelector('iframe').src = '/none' + location.search
+  function go(address) {
+    document.querySelector('h1').textContent = 'Your account'
+    history.pushState(null, '', address)
+    document.querySelector('h1').dataset.from = opened
+    picture(document)
+  }
+</script>
+</body>
+</html>

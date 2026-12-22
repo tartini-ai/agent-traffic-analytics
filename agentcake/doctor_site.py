@@ -20,17 +20,16 @@ from agentcake.wording import text
 
 
 def own_domain_roots(c):
-    """With site_domain set, the site's own full-URL roots on the same-site path (with and without www., as written
-    and lower-case): what the WordPress plugin's "AgentCake address" (site_setup.plugin_address) puts into its script
-    tag. script_addresses() reads them on the server and on the same-site path only."""
+    """With site_domain set, the site's own full-URL roots on the same-site path (with and without www., as written,
+    in lower case and as browsers send it): what the WordPress plugin's "AgentCake address"
+    (site_setup.plugin_address) puts into its script tag. script_addresses() reads them on the server and on the
+    same-site path only."""
     raw = (c.get("site_domain") or "").strip()
-    domain = raw.lower()
     www = site_origin.WWW
-    if not domain or domain == www:
+    if not raw or raw.lower() == www:
         return []
-    names = [domain, domain[len(www):] if domain.startswith(www) else www + domain]
-    if raw != domain:
-        names = [raw, raw[len(www):] if domain.startswith(www) else www + raw, *names]
+    names = [name for written in (raw, raw.lower(), site_origin.as_sent(raw).lower())
+             for name in (written, written[len(www):] if written.lower().startswith(www) else www + written)]
     template, prefix = load("data/frameworks.json")["public_address"], c.get("path_prefix") or ""
     return [template.format(domain=name, prefix=prefix) for name in dict.fromkeys(names)]
 

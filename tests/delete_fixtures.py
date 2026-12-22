@@ -71,6 +71,7 @@ def plant(con, sid, canary, sealed_at, padding):
     con.execute("INSERT INTO session_web(session_id, tab_id, visitor, referring_domain, utm_campaign, city) "
                 "VALUES(?,?,?,?,?,?)", (sid, sid, canary, f"{canary}.example", canary, canary))
     con.execute("INSERT INTO web_paths(session_id, path, views) VALUES(?,?,?)", (sid, f"/{canary}", 1))
+    con.execute("INSERT INTO replays_read(session_id, end_ms, masked, failed) VALUES(?,?,?,?)", (sid, NOW, 1, 0))
     for n, at in enumerate(sealed_at):
         ts = t0 + n * SETTINGS["chunk_ms"]
         pad = canary + secrets.token_hex(padding)  # random: compression cannot shrink it

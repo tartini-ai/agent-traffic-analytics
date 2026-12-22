@@ -233,7 +233,7 @@ function takeTab() {
   C.listen(window, 'pageshow', function (event) {
     if (event.persisted) holdTab() // back from the back-forward cache: the tab's live page again
   })
-  if (document.prerendering) {
+  if (C.own(document, 'prerendering')) {
     C.listen(document, 'prerenderingchange', function () {
       holdTab()
       setWindow(windowId)

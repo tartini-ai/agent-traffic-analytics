@@ -127,7 +127,6 @@ Every default is in `defaults.json`, and the request header names are in `header
 | `botscent` | none | botscent's server module (`import("botscent/server")`, or the module itself): its verdict on the request rides the token. |
 | `verdictWaitMs` | `150` | The longest the page waits for botscent's verdict. A slow or failing botscent costs the verdict, never the page. |
 | `maxHeaderNames` | `40` | How many header names `hn` keeps. |
-| `cut` | see `defaults.json` | The longest each value may be, by field (`user_agent`, `accept_language`, ...). |
 | `skipExtensions` | see `defaults.json` | Paths ending in these never get a token. |
 | `secretEnv` | `CAKE_SERVER_TIMING_SECRET` | The variable (or Workers binding) the secret is read from. |
 

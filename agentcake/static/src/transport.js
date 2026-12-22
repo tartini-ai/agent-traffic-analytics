@@ -62,8 +62,11 @@ function emptyRecords() {
   return { e: [], r: [], x: [] }
 }
 
+// u: the page's address as the replay names it (privacy.js), without a name and a password (C.unsignedPage, as each
+// record); without its query string when the page broke what that uses
 function currentUrl() {
-  return location.origin + location.pathname + location.search
+  var page = location.origin + location.pathname
+  try { return C.unsignedPage(page + C.withoutSecrets(location.search)) } catch (e) { return page }
 }
 
 /** Adds one record to the buffer. Over the per-page limit or CFG.batch.max_record_bytes it is counted, not kept; a
@@ -78,7 +81,7 @@ C.push = function (stream, record) {
   }
   var text
   try {
-    text = JSON.stringify(record)
+    text = C.withoutOwnSecrets(C.unsigned(JSON.stringify(record)))
   } catch (e) {
     dropped[stream]++
     return

@@ -27,8 +27,9 @@ named.
 - **The local page:** the dashboard, sessions, replay, settings and their JSON API, which listen on 127.0.0.1 only.
 - **The dashboard at a web address:** its login, its password and the dashboard listener that Caddy reaches on
   127.0.0.1 or [::1], when you turn it on ([`SERVER.md`](SERVER.md#at-a-web-address)).
-- **What it promises not to keep:** anything [`PRIVACY.md`](PRIVACY.md) says is never recorded (what visitors type,
-  passwords, card numbers, cookies, IP addresses) that ends up in the data folder anyway.
+- **What it promises not to keep:** anything [`PRIVACY.md`](PRIVACY.md) says is never recorded (the text typed into
+  fields, passwords, card numbers, the content of private elements, cookies, IP addresses) that ends up in the data
+  folder anyway.
 - **The site middleware and the install:** the middleware `agentcake setup --print --site` prints, the release files and
   their checksums, and the steps of [`INSTALL.md`](INSTALL.md).
 

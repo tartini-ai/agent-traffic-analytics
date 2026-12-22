@@ -1,4 +1,5 @@
 """Check the questions, accounts, deployment details and costs in INSTALL.md."""
+import re
 import unittest
 from decimal import Decimal
 
@@ -171,6 +172,24 @@ class BenchRunCorrections(unittest.TestCase):
                       "The site owner's approval of your plan covers the new key. Don't ask about it separately."):
             self.assertIn(words, server)
         self.assertLess(server.index("For other providers"), server.index("checkip.amazonaws.com"))
+
+    def test_an_existing_servers_name_comes_from_the_site_owner_not_from_their_ssh_files(self):
+        """On the bench Claude opened ~/.ssh/config in nine runs, most often in one command with its other checks of
+        this computer, to find the server by itself. That file and known_hosts list every server of the owner's."""
+        connect = flat(part(self.install, "Set up the server"))
+        for words in ("For an existing server, ask the site owner for its name or address, and use only that server.",
+                      "`ssh -G <server>` shows the SSH settings of that server alone.",
+                      "Don't open `~/.ssh/config` or `~/.ssh/known_hosts`. They list all of the site owner's servers,",
+                      "Before the first connection, ask the site owner to confirm the host and the user that "
+                      "`ssh -G <server>` shows."):
+            self.assertIn(words, connect)
+        self.assertIn("Don't look for a server in `~/.ssh/config` or `~/.ssh/known_hosts`. You ask for its name in "
+                      "step 3.", flat(section(self.install, STEP_1)))
+        self.assertIn(("Open `~/.ssh/config` or `~/.ssh/known_hosts`",
+                       "Ask the site owner for the server's name, then run `ssh -G <server>`"),
+                      table(section(self.install, "Never"), ("Never", "Instead")))
+        told = [words for words in re.split(r"(?<=[.:|]) ", flat(self.install)) if re.search(r"\.ssh/(con|kno)", words)]
+        self.assertEqual([], [words for words in told if not re.match(r"Don't (open|look)|Open ", words)])
 
     def test_installing_a_tool_waits_for_an_explicit_yes_to_that_install(self):
         """On the bench an agent read 'you decide' as leave to `brew install hcloud` on the owner's computer."""

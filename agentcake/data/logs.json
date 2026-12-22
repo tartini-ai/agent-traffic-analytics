@@ -5,7 +5,8 @@
     "caddy-json": {
       "server": "caddy",
       "about": "Caddy's access log in its default JSON encoding: every request header is in it.",
-      "json": {"ip": ["request.client_ip", "request.remote_ip"], "time": "ts", "method": "request.method",
+      "json": {"ip": ["request.client_ip", "request.remote_ip", "request.remote_addr"], "time": "ts",
+               "method": "request.method",
                "target": "request.uri", "protocol": "request.proto", "host": "request.host", "status": "status",
                "headers": "request.headers", "tls": "request.tls"},
       "schemes": {"tls": "https", "plain": "http"},
@@ -56,26 +57,36 @@
              "nginx": "nginx-custom", "apache": "apache-custom"},
 
   "nginx": {
-    "about": "nginx log_format variables (nginx.org/en/docs/http/ngx_http_log_module.html) that carry a field AgentCake reads; $http_<name> is the request header <name>, with _ for -. Other variables are matched and left out.",
+    "about": "nginx log_format variables (nginx.org/en/docs/http/ngx_http_log_module.html) that carry a field AgentCake reads; $http_<name> is the request header <name>, with _ for -. Other variables are matched and left out; numbers holds those that write a number (or - or nothing), words the others that never hold a space.",
     "header_prefix": "http_",
-    "roles": {"remote_addr": "ip", "realip_remote_addr": "ip", "msec": "time_s", "time_local": "time_clf",
+    "roles": {"remote_addr": "ip", "realip_remote_addr": "peer_ip", "msec": "time_s", "time_local": "time_clf",
               "time_iso8601": "time_iso", "request": "request", "request_method": "method", "request_uri": "target",
-              "uri": "path", "args": "query", "server_protocol": "protocol", "status": "status", "http_host": "host",
-              "host": "server_name", "scheme": "scheme"}
+              "uri": "path", "document_uri": "path", "args": "query", "query_string": "query", "is_args": "question_mark",
+              "server_protocol": "protocol", "status": "status", "http_host": "host", "host": "server_name",
+              "scheme": "scheme"},
+    "numbers": ["body_bytes_sent", "bytes_sent", "request_length", "request_time", "connection", "connection_requests",
+                "connection_time", "gzip_ratio", "pid", "remote_port", "realip_remote_port", "server_port"],
+    "words": ["realip_remote_addr", "server_addr", "server_name", "hostname", "https", "pipe", "request_id", "ssl_protocol",
+              "ssl_cipher", "ssl_session_reused", "upstream_cache_status", "limit_req_status", "limit_conn_status",
+              "request_completion", "http2", "http3", "nginx_version"]
   },
   "apache": {
-    "about": "mod_log_config directives (httpd.apache.org/docs/2.4/mod/mod_log_config.html) that carry a field AgentCake reads; %{Name}i is the request header Name. %t without an argument is written in brackets. Other directives are matched and left out.",
+    "about": "mod_log_config directives (httpd.apache.org/docs/2.4/mod/mod_log_config.html) that carry a field AgentCake reads; %{Name}i is the request header Name. %t without an argument is written in brackets. %{c}a and %{c}h are the connection's other end, a load balancer where there is one. Other directives are matched and left out; numbers holds those that write a number (or -), words the others that never hold a space.",
     "header_letter": "i",
-    "roles": {"a": "ip", "h": "ip", "t": "time_clf_bracketed", "r": "request", "m": "method", "U": "path", "q": "query_marked",
-              "H": "protocol", "s": "status", "V": "server_name"},
-    "time_arguments": {"msec": "time_ms", "begin:msec": "time_ms", "end:msec": "time_ms", "sec": "time_sec",
-                       "begin:sec": "time_sec", "end:sec": "time_sec", "usec": "time_us", "begin:usec": "time_us",
-                       "end:usec": "time_us"}
+    "roles": {"a": "ip", "h": "host_or_ip", "t": "time_clf_bracketed", "r": "request", "m": "method", "U": "path",
+              "q": "query_marked", "H": "protocol", "s": "status", "V": "server_name"},
+    "arguments": {"t": {"msec": "time_ms", "begin:msec": "time_ms", "end:msec": "time_ms", "sec": "time_sec",
+                        "begin:sec": "time_sec", "end:sec": "time_sec", "usec": "time_us", "begin:usec": "time_us",
+                        "end:usec": "time_us"},
+                  "a": {"c": "peer_ip"}, "h": {"c": "peer_ip"}},
+    "numbers": ["B", "b", "D", "I", "k", "O", "p", "S", "T", "^FB"],
+    "words": ["A", "a", "h", "L", "P", "v", "X"]
   },
 
   "empty_values": ["-", ""],
   "default_scheme": "https",
-  "max_line_chars": 16384,
+  "max_line_chars": 1048576,
+  "most_places": 50,
 
   "page": {
     "about": "Which log lines are page requests, the only ones sent: a GET that is not a redirect, not a static file (data/edge.json's skip_extensions, the middleware's rule) and not a dot-file; when the log has Sec-Fetch-Dest, a document.",
@@ -105,7 +116,7 @@
   },
 
   "edge": {
-    "about": "POST /edge (route): log records from the web server, signed with the server half's secret (srv_secret). The header holds <prefix>.<time in ms>.<base64url HMAC-SHA256 of '<prefix>.<time>.' and the body>; a request outside the page tokens' age window (token_max_age_ms, token_max_future_ms) or with another MAC is refused (403). batch_records is how many records `logs import` sends per request, max_records how many one request may hold, timeout_s how long it waits for one answer (matching a batch reads the visits of its minutes).",
+    "about": "POST /edge (route): log records from the web server, signed with the server half's secret (srv_secret). The header holds <prefix>.<time in ms>.<base64url HMAC-SHA256 of '<prefix>.<time>.' and the body>; a request outside the page tokens' age window (token_max_age_ms, token_max_future_ms) or with another MAC is refused (403). batch_records is how many records `logs import` sends per request, max_records how many one request may hold, timeout_s how long it waits for one answer (matching a batch reads the visits of its minutes). max_chars is how long a record's texts may be: a target or a header of one line as AgentCake's own listener reads it at most (65,536 bytes: Python's http.client), a host of a name's 253 characters with a final dot and a port.",
     "route": "/edge",
     "header": "Cake-Edge-Signature",
     "prefix": "e1",
@@ -114,7 +125,7 @@
     "max_records": 5000,
     "run_id_bytes": 6,
     "timeout_s": 60,
-    "max_chars": {"ip": 64, "method": 16, "target": 2000, "host": 255, "scheme": 8, "header": 2000, "format": 40,
+    "max_chars": {"ip": 64, "method": 16, "target": 65536, "host": 260, "scheme": 8, "header": 65536, "format": 40,
                   "run": 32, "field": 32}
   },
 

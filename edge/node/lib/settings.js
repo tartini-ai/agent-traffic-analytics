@@ -4,10 +4,11 @@
  * the secret.
  *
  * A site changes the values under "options" when it mounts the middleware, by their camelCase names (secretEnv, noStore,
- * verdictWaitMs, maxHeaderNames, cut, skipExtensions). The values under "fixed" belong to the token's format and meaning,
- * which cake's verifier and the shared vectors (tests/vectors/edge_token.json) hold too, so no option changes them. An
- * option of the wrong kind keeps its default and is named in one warning, as is an option nobody knows: a mistake in the
- * site's setup must cost the site its token, never its pages.
+ * verdictWaitMs, maxHeaderNames, skipExtensions). The values under "fixed" belong to the token's format and meaning,
+ * which cake's verifier and the shared vectors (tests/vectors/edge_token.json) hold too, so no option changes them, nor
+ * how long a value may be: cake cuts what it compares with the token's to the same lengths. An option of the wrong kind
+ * keeps its default and is named in one warning, as is an option nobody knows: a mistake in the site's setup must cost
+ * the site its token, never its pages.
  */
 const DEFAULTS = require("../defaults.json")
 const HEADERS = require("../headers.json")
@@ -18,7 +19,6 @@ const OPTIONS = {
   noStore: ["no_store", (value) => typeof value === "boolean"],
   verdictWaitMs: ["verdict_wait_ms", (value) => Number.isFinite(value) && value >= 0],
   maxHeaderNames: ["max_header_names", (value) => Number.isInteger(value) && value >= 0],
-  cut: ["cut", (value) => isPlainObject(value) && Object.entries(value).every(([key, length]) => key in DEFAULTS.options.cut && Number.isInteger(length) && length > 0)],
   skipExtensions: ["skip_extensions", (value) => Array.isArray(value) && value.every((extension) => typeof extension === "string")],
 }
 // Options that wire the middleware to the site rather than tune it; now, randomId and warn let tests pin the clock, the
@@ -27,16 +27,12 @@ const WIRING = new Set(["secret", "clientIp", "botscent", "now", "randomId", "wa
 
 const encoder = new TextEncoder()
 
-function isPlainObject(value) {
-  return value !== null && typeof value === "object" && !Array.isArray(value)
-}
-
 /*
  * The settings of one mounting: the "options" values as chosen, `fixed`, `headers` (the header names), `messages`, and
  * the options that were not known (`unknown`) or not of the right kind (`invalid`).
  */
 function settingsFrom(options = {}) {
-  const chosen = { ...DEFAULTS.options, cut: { ...DEFAULTS.options.cut } }
+  const chosen = { ...DEFAULTS.options }
   const unknown = []
   const invalid = []
   for (const [name, value] of Object.entries(options)) {
@@ -47,7 +43,6 @@ function settingsFrom(options = {}) {
     }
     const [key, isRightKind] = OPTIONS[name]
     if (!isRightKind(value)) invalid.push(name)
-    else if (key === "cut") Object.assign(chosen.cut, value)
     else chosen[key] = value
   }
   return Object.freeze({

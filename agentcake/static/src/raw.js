@@ -10,15 +10,17 @@
 // a private element on any other event.
 
 function selectorOf(el) {
-  if (!el || el.nodeType !== Node.ELEMENT_NODE) return null
-  if (el.id) return '#' + el.id
-  var holder = el.closest && el.closest('[id]')
-  return (holder ? '#' + holder.id + ' ' : '') + el.tagName.toLowerCase()
+  if (!el || C.own(el, 'nodeType') !== Node.ELEMENT_NODE) return null
+  var id = C.own(el, 'id')
+  if (id) return '#' + id
+  var holder = C.own(el, 'closest')('[id]')
+  return (holder ? '#' + C.own(holder, 'id') + ' ' : '') + C.own(el, 'tagName').toLowerCase()
 }
 
 function rectOf(el) {
-  if (!el || !el.getBoundingClientRect) return null
-  var r = el.getBoundingClientRect()
+  var box = el && C.own(el, 'getBoundingClientRect')
+  if (!box) return null
+  var r = box()
   return [C.round(r.left), C.round(r.top), C.round(r.width), C.round(r.height)]
 }
 
@@ -47,7 +49,7 @@ function keyClass(e) {
 function valueLength(el) {
   if (!el) return null
   if (typeof el.value === 'string') return el.value.length
-  if (el.isContentEditable) return (el.textContent || '').length
+  if (C.own(el, 'isContentEditable')) return (C.own(el, 'textContent') || '').length
   return null
 }
 
@@ -56,8 +58,27 @@ CFG.privacy.private_dropped_events.forEach(function (type) {
   droppedInPrivate[type] = true
 })
 
-function isPrivate(el) {
-  return !!(el && el.closest && el.closest(C.privateSelector))
+// Whether a key or a text that an element tells of may have gone to a private field inside it. A component tells in its
+// own name of what its parts take in, and what it keeps in a closed shadow root no script sees: a field in there may be
+// a password's. An element hides one when it takes a text, or has the focus, as nothing about itself allows; not when
+// the keys may scroll it, as browsers focus such an element too.
+var shadowHost = new RegExp(CFG.privacy.shadow_host)
+
+function scrolls(el) {
+  var style = getComputedStyle(el)
+  var may = CFG.privacy.scrolling.indexOf(style.overflowX) >= 0 || CFG.privacy.scrolling.indexOf(style.overflowY) >= 0
+  return may && (el.scrollHeight > el.clientHeight || el.scrollWidth > el.clientWidth)
+}
+
+function mayHidePrivate(el, e) {
+  if (!shadowHost.test(el.localName) || el.isContentEditable || C.own(document, 'designMode') === 'on') return false
+  var root = el.shadowRoot
+  var component = el.localName.indexOf('-') > 0
+  if (component && (el.querySelector(C.privateSelector) || (root && root.querySelector(C.privateSelector)))) return true
+  if (root) return false
+  if (e.type === 'input' && e.isTrusted) return true
+  if (scrolls(el)) return false
+  return (component && !!customElements.get(el.localName)) || (el.matches(':focus') && !el.hasAttribute('tabindex'))
 }
 
 var targetEvents = {}
@@ -67,8 +88,8 @@ CFG.raw.target_events.forEach(function (type) {
 
 function pageState() {
   return {
-    hf: document.hasFocus() ? 1 : 0,
-    vs: document.visibilityState === 'visible' ? 1 : 0
+    hf: C.own(document, 'hasFocus')() ? 1 : 0,
+    vs: C.own(document, 'visibilityState') === 'visible' ? 1 : 0
   }
 }
 
@@ -103,8 +124,8 @@ function inputRecord(e) {
     o.dm = e.deltaMode
   }
   if (e.type === 'scroll') {
-    o.y = Math.round(scrollY)
-    o.x = Math.round(scrollX)
+    o.y = Math.round(window.scrollY)
+    o.x = Math.round(window.scrollX)
   }
   if (e.type === 'keydown' || e.type === 'keyup') {
     o.kc = keyClass(e)
@@ -119,7 +140,8 @@ function inputRecord(e) {
   if (targetEvents[e.type]) {
     var target = e.target
     o.s = selectorOf(target)
-    o.r = rectOf(target && target.closest ? target.closest(CFG.raw.target_selector) || target : target)
+    var closest = target && C.own(target, 'closest')
+    o.r = rectOf((closest && closest(CFG.raw.target_selector)) || target)
   }
   return o
 }
@@ -127,8 +149,9 @@ function inputRecord(e) {
 function onInput(e) {
   // The innermost target, also inside an open shadow root (the window sees the shadow host).
   var origin = e.composedPath ? e.composedPath()[0] : e.target
-  var privateTarget = isPrivate(origin) || isPrivate(e.target)
-  if (privateTarget && droppedInPrivate[e.type]) return
+  var typed = droppedInPrivate[e.type]
+  var privateTarget = C.isInside(origin, C.privateSelector) || (typed && mayHidePrivate(origin, e))
+  if (privateTarget && typed) return
   var record = inputRecord(e)
   if (privateTarget) {
     CFG.privacy.private_dropped_fields.forEach(function (field) {
@@ -149,9 +172,10 @@ function stateRecord(type) {
 // closed shadow root there (the lab's bh-detect test 2). Only reads: never calls attachShadow on page elements.
 function watchDirectChildren() {
   var seen = new WeakSet()
+  var html = C.own(document, 'documentElement')
   var note = function (el, how) {
-    if (!el || el.nodeType !== Node.ELEMENT_NODE || seen.has(el) || el.tagName === 'SCRIPT') return
-    if (el.hasAttribute(CFG.env.probe_attr)) return // cake.js's own probe frame (env.js)
+    if (!el || C.own(el, 'nodeType') !== Node.ELEMENT_NODE || seen.has(el) || C.own(el, 'tagName') === 'SCRIPT') return
+    if (C.own(el, 'hasAttribute')(CFG.env.probe_attr)) return // cake.js's own probe frame (env.js)
     seen.add(el)
     var display = null
     try {
@@ -160,20 +184,22 @@ function watchDirectChildren() {
       display = null
     }
     var parent = 'other'
-    if (el.parentNode === document.body) parent = 'body'
-    else if (el.parentNode === document.documentElement) parent = 'html'
+    var around = C.own(el, 'parentNode')
+    if (around === C.own(document, 'body')) parent = 'body'
+    else if (around === html) parent = 'html'
+    var attributes = C.own(el, 'attributes')
     C.push('r', {
       t: C.now(),
       ty: 'dom_add',
       how: how,
-      tag: el.tagName,
-      nattr: el.attributes.length,
+      tag: C.own(el, 'tagName'),
+      nattr: attributes.length,
       attrs: Array.prototype.map
-        .call(el.attributes, function (a) {
+        .call(attributes, function (a) {
           return a.name
         })
         .slice(0, CFG.raw.dom_attr_names_max),
-      open_shadow: el.shadowRoot ? 1 : 0,
+      open_shadow: C.own(el, 'shadowRoot') ? 1 : 0,
       disp: display,
       parent: parent
     })
@@ -185,26 +211,33 @@ function watchDirectChildren() {
       })
     })
   })
-  observer.observe(document.documentElement, { childList: true })
-  if (document.body) observer.observe(document.body, { childList: true })
+  var body = C.own(document, 'body')
+  observer.observe(html, { childList: true })
+  if (body) observer.observe(body, { childList: true })
   C.onStop(function () {
     observer.disconnect()
   })
   // Elements already there when cake.js started are found by a later scan of attribute-less children.
   C.later(function () {
-    var kids = Array.prototype.slice.call(document.body ? document.body.children : [])
-    kids.concat(Array.prototype.slice.call(document.documentElement.children)).forEach(function (el) {
-      var skip = el.tagName === 'SCRIPT' || el.tagName === 'HEAD' || el.tagName === 'BODY'
-      if (!skip && el.attributes.length === 0) note(el, 'scan')
+    var bodyNow = C.own(document, 'body')
+    var kids = Array.prototype.slice.call(bodyNow ? bodyNow.children : [])
+    kids.concat(Array.prototype.slice.call(html.children)).forEach(function (el) {
+      var tag = C.own(el, 'tagName')
+      var skip = tag === 'SCRIPT' || tag === 'HEAD' || tag === 'BODY'
+      if (!skip && C.own(el, 'attributes').length === 0) note(el, 'scan')
     })
   }, CFG.raw.dom_scan_delay_ms)
 }
+
+var GEOMETRY = ['innerWidth', 'innerHeight', 'outerWidth', 'outerHeight', 'screenX', 'screenY', 'devicePixelRatio']
 
 // Window geometry, recorded whenever it changes (on resize and on a slow poll: moving a window fires no event).
 function watchGeometry() {
   var last = ''
   var check = function (why) {
-    var g = [innerWidth, innerHeight, outerWidth, outerHeight, screenX, screenY, devicePixelRatio]
+    var g = GEOMETRY.map(function (name) {
+      return window[name]
+    })
     g.push(screen.width, screen.height)
     var key = g.join(',')
     if (key === last) return

@@ -82,6 +82,17 @@ class Site(unittest.TestCase):
             self.assertEqual(classify(domain="example.com", Origin=origin), SITE, origin)
             self.assertEqual(classify(domain="example.com", public=True, Origin=origin), OTHER, origin)
 
+    def test_every_address_of_this_computer_counts_as_localhost_does(self):
+        # All of 127.0.0.0/8 is this computer (RFC 6890 2.2.2), and dev servers that listen on every address print
+        # 0.0.0.0 as theirs; a browser opens each here.
+        for origin in ("http://127.0.0.2:3000", "http://127.0.1.1:8000", "http://0.0.0.0:3000", "http://[::]:3000",
+                       "http://[::ffff:7f00:1]:3000"):
+            self.assertEqual(classify(domain="example.com", Origin=origin), SITE, origin)
+            self.assertEqual(classify(domain="example.com", public=True, Origin=origin), OTHER, origin)
+        for origin in ("http://192.168.1.20:3000", "http://[fe80::1]:3000", "http://0.0.0.1:3000",
+                       "http://127.0.0.1.example.net", "http://127.example.net"):
+            self.assertEqual(classify(domain="example.com", Origin=origin), OTHER, origin)
+
     def test_a_url_with_a_broken_port_is_just_another_site(self):
         self.assertEqual(classify("http://127.0.0.1:99999/demo", domain="example.com"), OTHER)
         self.assertEqual(classify("http://[::1", domain="example.com"), OTHER)

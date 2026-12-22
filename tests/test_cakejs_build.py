@@ -155,6 +155,13 @@ class Build(unittest.TestCase):
         self.assertEqual(hardcoded_numbers("var wait = 2000\nvar re = /[0-9]{3}/\n'99'\n// 77\n"), [(1, "2000")])
         self.assertEqual(hardcoded_numbers("var FULL = 2 // protocol: rrweb EventType\n"), [])
 
+    def test_our_sources_read_the_document_as_the_browser_defines_it(self):
+        """document.body is the page's picture, form or frame named body where it has one: C.own(document, "body")."""
+        for part in our_parts(self.config):
+            with self.subTest(part=part["file"]):
+                code = code_without_comments_and_strings(read(os.path.join(PACKAGE, part["file"])))
+                self.assertEqual([], re.findall(r"\bdocument\.\w+", code))
+
     def test_our_sources_stay_under_the_line_limit(self):
         limits_path = os.path.join(ROOT, "tools", "limits.json")
         limit = LINE_LIMIT_DEFAULT

@@ -2,8 +2,8 @@
 its server takes (tests/browser/dashboard_matrix.py). browsers: in Chromium, Firefox and WebKit, at a desktop's size and
 as phones show it, on GitHub's Linux, macOS and Windows; it downloads the browsers web/'s locked playwright-core names,
 with the system packages they need, and opens websites with AgentCake's page script on them too
-(tests/browser/test_own_site.py). android: in Chrome on the Android emulator, on a Linux machine; the phone's image
-comes with its Chrome, from Google's Android repository.
+(tests/browser/test_own_site*.py), one with the script minified by esbuild, as a release ships it. android: in Chrome on
+the Android emulator, on a Linux machine; the phone's image comes with its Chrome, from Google's Android repository.
 
 Both take the release's Python and Node, install web/'s packages and build the pages as the release does. A run whose
 browsers or phone could not be set up fails at that step; the runner itself fails when one row fails or does not run.
@@ -25,7 +25,7 @@ AFTER_BROWSERS = "if: ${{ !cancelled() && steps.browsers.outcome == 'success' }}
 AFTER_PHONE = "if: ${{ !cancelled() && steps.phone.outcome == 'success' }}"
 ROWS = "dashboard-matrix.json"
 RUN = f"python -I tests/browser/dashboard_matrix.py --start agentcake/__main__.py --json {ROWS}"
-OWN_SITE = f"python -I {' '.join(ENCODING_ERRORS)} -m unittest discover -s tests -p test_own_site.py -v"
+OWN_SITE = f"python -I {' '.join(ENCODING_ERRORS)} -m unittest discover -s tests -p \"test_own_site*.py\" -v"
 
 
 def engines():
@@ -68,7 +68,10 @@ class Job(unittest.TestCase):
                                                        f"        os: [{LINUX}, {MACOS}, {X64}]"])
 
     def test_every_browser_the_runner_opens_is_installed_then_every_row_runs_and_is_printed_then_the_page_script(self):
+        cakejs = settings()["cakejs"]
         self.assertEqual(self.after_the_built_pages(self.job("browsers")), [
+            ["      - name: esbuild, for cake.js", f"        {AFTER_NODE}",
+             f"        working-directory: {cakejs['tools_folder']}", f"        run: {' '.join(cakejs['install'])}"],
             ["      - name: Chromium, Firefox and WebKit", f"        {AFTER_NODE}", "        id: browsers",
              "        working-directory: web",
              f"        run: npx --no-install playwright-core install --with-deps {' '.join(engines())}"],

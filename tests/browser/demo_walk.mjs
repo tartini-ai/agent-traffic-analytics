@@ -131,7 +131,9 @@ async function startCake() {
   const deadline = Date.now() + START_TIMEOUT_MS
   while (Date.now() < deadline && child.exitCode === null) {
     try {
-      if ((await fetch(`${cake.base}/api/health`)).ok) return cake
+      const answer = await fetch(`${cake.base}/api/health`)
+      await answer.arrayBuffer() // left unread, it can end Node.js once the server closes the connection
+      if (answer.ok) return cake
     } catch {
       // not listening yet
     }

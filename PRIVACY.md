@@ -16,18 +16,51 @@ the site's own id for the visitor, never the id ("Counting a signed-in visitor o
 
 The page script, `cake.js`, is the one line a site adds. It records:
 
-- **The session replay** (rrweb): the page and how it changes. Every form input is masked: only its length is kept.
-  Text typed into editable elements (`contenteditable`) is masked the same way. Elements marked `data-cake-private`,
-  password fields and payment card fields (`autocomplete="cc-…"`) are not recorded at all: the replay shows an empty
-  box of their size. So are the parts of your pages you list on the settings page ("Mask elements",
-  the `hide_selectors` setting, CSS selectors). All other text on your pages is recorded, including personal details,
-  such as the e-mail address on an account page. To keep this text out of replays, mark its element with
-  `data-cake-private` or add the element to Mask elements.
+- **The session replay** (rrweb): the page and how it changes.
+  - **Masked, so that only the length is kept**: the text in every form field, whether the visitor or your page filled
+    it in, the values of hidden fields, the names of chosen files, and text typed into editable elements
+    (`contenteditable`). A link or a picture in an editable element is recorded without its address.
+  - **Left out, so that the replay shows an empty box of their size**: elements marked `data-cake-private`, the parts of
+    your pages you list on the settings page ("Mask elements", the `hide_selectors` setting, CSS selectors), password
+    fields (also while your page shows the password) and payment card fields (`autocomplete="cc-…"`). The box keeps the
+    element's `class`, so keep personal details out of class names.
+  - **Left out, as visitors don't see it on the page**: comments, scripts, `noscript` elements, what `meta` tags say,
+    what attributes hold for your scripts (data as JSON, HTML, code and tokens), and the pages and files that an address
+    holds itself (`data:`). Pictures, sounds and films that an address holds stay, but not in the address of a link or
+    a frame.
+  - **Recorded**: all other text on your pages, including personal details, such as the e-mail address on an account
+    page. This includes what your page itself shows or copies of a visitor's typing, such as search words in a heading,
+    a copy of the text that a component keeps beside its field, or a preview of a picture that the visitor chose.
+    Ordinary text in an attribute, such as `data-name="…"`, is recorded too. So are the addresses of links, pictures,
+    frames and forms. In the address of a link, a form, a frame and the page itself, the script masks the value of each
+    parameter with the name of a secret, such as `token`, `key`, `code`, `signature`, `session` or `password` (the whole
+    list is `token_parameter` in `agentcake/data/privacy.json`). It masks the page's own address wherever a replay holds
+    it, such as in the address of a picture that tells an ad network of the visit. It can't recognize a secret under
+    another name or in the path of an address (`/reset/4f2a9c`), nor the page's own address where a script writes it in
+    another form: in base64, percent-encoded more than 5 times, with its domain in letters beyond ASCII
+    (`bücher.example`, which browsers send as `xn--bcher-kva.example`), or with a port other than the page's, which
+    makes it another website's address. An address ends at a space, also one that a script made by decoding it (`%20` as
+    written doesn't end it), and at a quote mark, `"` or `'`. Outside quotes, it also ends at a `(` or `)`, unless they
+    make a pair with no other parenthesis inside, as in `?q=(tea)`. A secret after that point, or the rest of one,
+    stays. It masks nothing in other addresses, such as that of a picture, a video or a style sheet, or one that your
+    page shows as text, unless the address begins as the page's own does, up to its `?` or `#`: on the page
+    `/view?token=…`, a picture at `/view?image=5&key=…` loses its `key` too, and the replay may not show it. To keep any
+    of this out of replays, mark its element with `data-cake-private` or add the element to Mask elements. Radio buttons
+    and checkboxes are recorded as they look: the replay shows which ones are checked. Style sheets are recorded as they
+    are, so keep personal details out of them.
+  - **Mark these yourself**, as the script can't tell that they are private: a field that shows a password from the
+    start, unless its `autocomplete` is `current-password` or `new-password`, and the private parts of a page in a frame
+    from another domain or subdomain, if that page has the page script. Marking the frame doesn't reach into it.
+  - **Replays that AgentCake 0.6.8 or earlier recorded** could hold some of what is masked or left out now. After the
+    upgrade, AgentCake masks it in them, as far as it can recognize it. The [release notes of 0.6.9](CHANGELOG.md#069)
+    say what it can't recognize, and how to delete that.
 - **Raw input events**: where the mouse, pointer or finger was and when, wheel and scroll movements, and whether each
   event came from the device (the browser's `isTrusted`). A key press is kept only as its time and its class (letter,
-  digit, space, symbol, delete, enter, tab, modifier, arrow, unidentified, other), never which key. An input is kept only as the
-  kind of input (typed, pasted, deleted, …) and the field's length, never the text. Nothing typed into a private
-  element is kept, not even its timing.
+  digit, space, symbol, delete, enter, tab, modifier, arrow, unidentified, other), never which key. An input is kept
+  only as the kind of input (typed, pasted, deleted, …) and the field's length, never the text. Nothing typed into a
+  private element is kept, not even its timing. The same goes for a component that hides its fields from scripts (a
+  closed shadow root), as cake.js can't see whether one is private. If such a component takes the keyboard focus itself
+  (`tabindex`), mark it private.
 - **What the browser shows about itself**: user agent and client hints, screen and window sizes, time zone, the
   graphics renderer, traces automation tools leave, the results of the bundled BotD and botscent checks, how many
   media devices of each kind exist (no names), whether a few fonts are installed, whether the browser recognises a system
@@ -35,13 +68,15 @@ The page script, `cake.js`, is the one line a site adds. It records:
   font names or sizes leave the page), and when an agent product's own
   marks (such as Claude in Chrome's "working" tag) appeared on the page and went away: which mark and when, nothing
   else of the page.
-- **Where the visit came from**: the domain of the page that linked to yours (the host of `document.referrer`, such
-  as `www.google.com`, never that page's address), the campaign parameters in the address of the page the visitor
-  arrived on (`utm_source`, `utm_medium`, `utm_campaign`, `utm_content`, `utm_term` and `gad_source`, each cut to 200
-  characters), and which ad-click parameters that address carries (`gclid`, `fbclid`, `msclkid` and the others listed
-  in `agentcake/data/cakejs.json`): their names only. (The page's address, which every upload carries, still holds
-  its whole query string, values included, as it always has.) With them, the browser's language and its time zone offset, which the
-  environment record above also holds.
+- **Where the visit came from**: the domain of the page that linked to yours (the host of `document.referrer`, such as
+  `www.google.com`, never that page's address), the campaign parameters in the address of the page the visitor arrived
+  on (`utm_source`, `utm_medium`, `utm_campaign`, `utm_content`, `utm_term` and `gad_source`, each cut to 200
+  characters, with the secrets in it masked as in a link's address, above), and which ad-click parameters that address
+  carries (`gclid`, `fbclid`, `msclkid` and the others listed in `agentcake/data/cakejs.json`): their names only. (The
+  page's address, which every upload and the replay carry, keeps its query string, but not what follows a `#`, nor a
+  name and a password in front of the domain. The script masks the secrets in it that it recognizes by the parameter's
+  name, as in a link's address, above. All other values stay, such as search words.) With them, the browser's language
+  and its time zone offset, which the environment record above also holds.
 - **A visitor id**: a random id the script keeps in the visitor's browser (localStorage) and sends with each upload,
   so that AgentCake can count visitors. It is made from nothing about the device or the visitor, and it expires a
   year after the visitor's last page view on your site ("What the script keeps in the visitor's browser", below).
@@ -182,10 +217,14 @@ never stores the address, the query, cookies, or credentials. For details, see "
 
 ## What it never records
 
-What is typed, which keys are pressed, passwords, card numbers, the content of private elements, cookies (the script
-reads none, sets none and sends its uploads without credentials, and the collector reads no cookie header),
-authorization headers, the visitor's IP address, the address of the page the visitor came from (only its domain), the
-id your site gives `window.cake.identify()` (only its hash), and anything the site stores in the visitor's browser.
+The text typed into form fields and editable elements, which keys are pressed, passwords, card numbers, the content of
+private elements, cookies (the script reads none, sets none and sends its uploads without credentials, and the
+collector reads no cookie header), authorization headers, the visitor's IP address, the address of the page the visitor
+came from (only its domain), the id your site gives `window.cake.identify()` (only its hash), and anything the site
+stores in the visitor's browser.
+
+When your page shows or copies what a visitor typed, such as search words in a heading or in the page's address
+(`?q=…`), they are recorded as part of the page.
 
 With the dashboard at a web address, AgentCake doesn't keep the dashboard's password or the values of its login cookies
 either. It keeps only their hashes ("Opening the dashboard at a web address", below).
@@ -307,7 +346,8 @@ the settings that decide what new recordings hold, such as **Mask elements**.
 - **Who can see what**: anyone with the password, or with a login that hasn't ended, sees all that the local page shows.
   They can also change settings, such as **Mask elements**, and delete data. Replays show what your pages showed, such
   as names and addresses on an order page. To hide those parts in new recordings, use **Mask elements** in Settings.
-  Page addresses keep their query strings. Use a password that you don't use anywhere else.
+  Page addresses keep their query strings, apart from the secrets that AgentCake recognizes by the parameter's name
+  and a name and a password in front of your domain. Use a password that you don't use anywhere else.
 - **Ending every login**: set the password again on the server. Changing it in Settings ends every login except
   yours.
 - **Turning it off**: empty `dashboard_listen` and `dashboard_url`, and restart AgentCake. This deletes the account

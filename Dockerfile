@@ -31,7 +31,7 @@
 # Modelled on PostHog 1.0.0's production.Dockerfile and .dockerignore (github.com/PostHog/posthog, tag 1.0.0, commit
 # ab887730, MIT): a python -slim image, one process, one exposed port, an allow-listed build context.
 
-ARG PYTHON_IMAGE=python:3.14-slim@sha256:03d49e06b761277805c529646a538515c22d7b1e2240fc62b704b0e027a2ae2e
+ARG PYTHON_IMAGE=python:3.14-slim@sha256:f184ac0582d6fbb935f7398493e0e2dc0a378afb0ee0ce9fe9cf42529e419f76
 
 # The wheel is installed in a stage of its own, so the final image does not carry the wheel file. It is installed by
 # its file name: the file, checked against SHA256SUMS, is the version pin, and pip refuses two versions at once.

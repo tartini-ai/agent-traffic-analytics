@@ -49,6 +49,11 @@ function start(storage, browser) {
     randomId: () => `id${++ids}`,
     safe: (fn) => { try { return fn() } catch (e) { return String(e) } },
     fault: (where, error) => pushed.push(['fault', where, String((error && error.message) || error)]),
+    unsigned: (text) => text,
+    unsignedPage: (text) => text,
+    withoutSecrets: (text) => text,
+    withoutOwnSecrets: (text) => text,
+    own: (node, name) => (typeof node[name] === 'function' ? node[name].bind(node) : node[name]),
     store: fakeStore(store),
     shared: fakeStore(new Map(Object.entries(browser))),
     source: { fields: () => ({ rd: '', utm: {}, ck: [], lang: 'en-US', tzo: 0 }) }

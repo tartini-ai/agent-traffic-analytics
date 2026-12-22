@@ -13,42 +13,44 @@ request target, protocol, status, Host, scheme and every logged request header (
 the header as sent (nginx's $http_host, Apache's %{Host}i), the @authority a signature covers; the name the server gives
 the host (nginx's $host, Apache's %V) only when a line has no header. nginx reads a variable's name in any case, and so
 does from_nginx. nginx's and Apache's escapes (\\xHH, \\", \\\\, \\n...) and nginx's escape=json are undone, and their
-"-" for an empty value is no value. A line that is not in the format is None, never an error that repeats it: log lines
-hold visitors' addresses. LogFormat.missing() lists the recommended fields (data/logs.json "recommended") the format
-does not log, and LogFormat.headers_sent() the headers `logs import` sends (data/logs.json "send_headers") that it logs,
-which the import tells AgentCake. A format string without what matching a line to a visit needs (time, address, request,
-status, User-Agent) raises FormatError naming what it lacks.
+"-" for an empty value is no value; a byte that is no UTF-8 stays itself (surrogateescape), as headers may hold any. A
+line that is not in the format is None, never an error that repeats it: log lines hold visitors' addresses. A request
+line is read as RFC 9112 3 lets a recipient read one (request_line()); one that cannot be read leaves a record without a
+method, target and protocol, which is no page request. A path logged with its escapes undone ($uri, %U) is written with
+them again, as a page's address has them. LogFormat.missing() lists the recommended fields (data/logs.json
+"recommended") the format does not log, and LogFormat.headers_sent() the headers `logs import` sends (data/logs.json
+"send_headers") that it logs, which the import tells AgentCake. A format string without what matching a line to a visit
+needs (time, address, request, status, User-Agent) raises FormatError naming what it lacks.
 
 Describing a format by the server's own format string and compiling that into a parser is the idea GoAccess uses
-(github.com/allinurl/goaccess, MIT); no GoAccess code is used, this is written anew.
+(github.com/allinurl/goaccess, MIT); no GoAccess code is used, this is written anew. log_templates.py reads the string
+as its server does, and log_patterns.py makes the patterns of its lines.
 """
 import functools
 import ipaddress
 import json
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Optional
+from urllib.parse import quote
 
+from agentcake import log_templates
 from agentcake.datafiles import load
 from agentcake.edge_token import request_path
+from agentcake.log_patterns import ONE_FORM, Reader
+from agentcake.log_templates import HOST, MARKED_QUERY, PATH, PROTOCOL, QUERY, SERVER_NAME, TARGET
 from agentcake.log_times import json_ms, line_ms
 from agentcake.wording import text
 
 SPEC = load("data/logs.json")
 REQUIRED = ("time", "ip", "request", "status", "user-agent")  # what matching a line to a visit reads
-HOST, SERVER_NAME = "host", "server_name"  # the Host as sent ($http_host, %{Host}i); the server's name ($host, %V)
 TIME_ROLES = {"time_s", "time_ms", "time_sec", "time_us", "time_clf", "time_clf_bracketed", "time_iso"}
-NGINX_VARIABLE = re.compile(r"\$(?:\{([A-Za-z0-9_]+)\}|([A-Za-z0-9_]+))")
-APACHE_DIRECTIVE = re.compile(r"%([<>!0-9,]*)(?:\{([^}]*)\})?([A-Za-z%])")  # modifiers, {argument}, letter
-SINGLE_QUOTED = re.compile(r"'([^']*)'")
-DOUBLE_QUOTED = re.compile(r'"((?:[^"\\]|\\.)*)"')
-QUOTED, BRACKETED, BARE = r'(?:[^"\\]|\\.)*', r"[^\]]*", r"\S*"
-SHAPES = {"ip": r"[0-9A-Fa-f:.]+", "status": r"[0-9]{3}", "time_s": r"[0-9]+\.[0-9]+", "time_ms": r"[0-9]+",
-          "time_sec": r"[0-9]+", "time_us": r"[0-9]+",
-          "time_clf": r"[0-9]{2}/[A-Za-z]{3}/[0-9]{4}:[0-9]{2}:[0-9]{2}:[0-9]{2} [+-][0-9]{4}",
-          "time_clf_bracketed": r"\[([^\]]+)\]", "time_iso": r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.]+(?:Z|[+-][0-9:]+)",
-          "path": r'[^?\s"]*', "query_marked": r'(?:\?[^\s"]*)?'}
-REQUEST_LINE = re.compile(r"([!#$%&'*+\-.^_`|~0-9A-Za-z]+) (\S+)(?: (HTTP/[0-9.]+))?")  # protocol: method = token (RFC 9110 9.1, tchar in 5.6.2: M-SEARCH, not letters only)
+TOKEN = re.compile(r"[!#$%&'*+\-.^_`|~0-9A-Za-z]+")  # protocol: a method (RFC 9110 9.1, tchar in 5.6.2: M-SEARCH)
+VERSION = re.compile(r"HTTP/[0-9.]+", re.IGNORECASE)  # protocol: HTTP-version (RFC 9112 2.3); Apache can take http/1.1
+SPACES = " \t\v\f\r"  # protocol: what may part a request line's words (RFC 9112 3)
+# protocol: the marks browsers send as they are in a path (the URL standard's path percent-encode set leaves | so too,
+# which Chromium writes as %7C); a %, a ?, a # and a \ in a path with its escapes undone were escapes
+DECODED = "!$&'()*+,-./:;=@[]_~"
 ESCAPE = re.compile(r"\\(?:x([0-9A-Fa-f]{2})|u([0-9A-Fa-f]{4})|(.))", re.S)
 ESCAPED_CHARACTERS = {'"': b'"', "\\": b"\\", "/": b"/", "n": b"\n", "r": b"\r", "t": b"\t", "b": b"\b", "f": b"\f",
                       "v": b"\v"}  # nginx escape=json and Apache's ap_escape_logitem
@@ -101,31 +103,22 @@ class LogFormat:
 
 
 class TemplateFormat(LogFormat):
-    """A format string compiled into one regular expression; fields: (group, role or None, header name or None);
-    logged: the headers (or host) it logs on every line (_compile: not one whose fields are all for some statuses only,
-    as Apache's %!200{...}i is, so a line without it says nothing about it)."""
+    """A format string's lines (template: log_templates.Template); logged: the headers (or host) it logs on every line,
+    not one whose fields are all for some statuses only, as Apache's %!200{...}i is, so that a line without it says
+    nothing about it."""
 
-    def __init__(self, name, server, pattern, fields, logged):
-        super().__init__(name, server, logged)
-        self.regex, self.fields = re.compile(pattern), fields
+    def __init__(self, name, server, template):
+        super().__init__(name, server, {each.header or HOST for each in template.fields if each.every_line
+                                        and (each.header or each.role in (HOST, SERVER_NAME))})
+        _require(template)
+        self.template, self.reader, self.addresses = template, Reader(template), _address_reader(template)
 
     def parse(self, line):
         line = line.rstrip("\r\n")
-        found = self.regex.fullmatch(line) if len(line) <= SPEC["max_line_chars"] else None
-        if found is None:
+        values = self.reader.read(line)
+        if values is None or self.addresses and self.addresses.read(line) is None:
             return None
-        roles, headers, hosts = {}, {}, {HOST: [], SERVER_NAME: []}
-        for group, role, header in self.fields:
-            value = _value(found.group(group))
-            if header:
-                if value is not None:
-                    headers[header] = value
-            elif role in hosts:
-                hosts[role] += [] if value is None else [value]
-            elif role and roles.get(role) is None:
-                roles[role] = value
-        roles[HOST] = next(iter(hosts[HOST] + hosts[SERVER_NAME]), None)  # the first header, else the server's name
-        return _record(roles, headers)
+        return _record(self.template, values)
 
 
 class JsonFormat(LogFormat):
@@ -140,12 +133,12 @@ class JsonFormat(LogFormat):
             return None
         try:
             entry = json.loads(line)
-        except ValueError:
+        except (ValueError, RecursionError):  # RecursionError: nested deeper than json reads
             return None
         if not isinstance(entry, dict):
             return None
         get = functools.partial(_dig, entry)
-        ip = next((v for v in map(get, self.paths["ip"]) if isinstance(v, str) and _is_address(v)), None)
+        ip = next((ip for ip in (_address(get(path)) for path in self.paths["ip"]) if ip), None)
         status = get(self.paths["status"])
         t_ms = json_ms(get(self.paths["time"]))
         if ip is None or t_ms is None or type(status) is not int:
@@ -166,7 +159,9 @@ def named(name):
     spec = SPEC["formats"][name]  # KeyError: no such format
     if "json" in spec:
         return JsonFormat(name, spec)
-    return {"nginx": from_nginx, "apache": from_apache}[spec["server"]](spec["template"], name)
+    if "apache_template" in spec:  # both servers' format: Apache's has an identity (%l) where nginx writes -
+        return TemplateFormat(name, spec["server"], log_templates.apache(spec["apache_template"]))
+    return TemplateFormat(name, spec["server"], getattr(log_templates, spec["server"])(spec["template"]))
 
 
 def logged_headers(format_name, missing=None):
@@ -206,92 +201,89 @@ def detect(lines):
     return best
 
 
-def from_nginx(given, name=None):
-    template, spec, parts = _nginx_template(given), SPEC["nginx"], []
-    for found in NGINX_VARIABLE.finditer(template):
-        braced, bare = found.groups()  # ${name} or $name
-        variable = (braced or bare).lower()  # nginx reads a variable's name in any case
-        role = spec["roles"].get(variable)
-        header = variable[len(spec["header_prefix"]):].replace("_", "-") \
-            if role is None and variable.startswith(spec["header_prefix"]) else None
-        parts.append((found.start(), found.end(), role, header, False))
-    return _compile(template, parts, name or SPEC["custom"]["nginx"], "nginx")
+def from_nginx(given):
+    return TemplateFormat(SPEC["custom"]["nginx"], "nginx", log_templates.nginx(given))
 
 
-def from_apache(given, name=None):
-    template, spec, parts = _apache_template(given), SPEC["apache"], []
-    for found in APACHE_DIRECTIVE.finditer(template):
-        modifiers, argument, letter = found.groups()
-        role, header = None, None
-        if letter == "%":
-            role = "%"
-        elif letter == spec["header_letter"] and argument:
-            role, header = ("host", None) if argument.lower() == "host" else (None, argument.lower())
-        elif letter == "t" and argument:
-            role = spec["time_arguments"].get(argument)
-        else:
-            role = spec["roles"].get(letter)
-        conditional = any(character.isdigit() for character in modifiers)  # %!200{...}i, %400,501{...}i: some statuses
-        parts.append((found.start(), found.end(), role, header, conditional))
-    return _compile(template, parts, name or SPEC["custom"]["apache"], "apache")
+def from_apache(given):
+    return TemplateFormat(SPEC["custom"]["apache"], "apache", log_templates.apache(given))
 
 
-# ---------------------------------------------------------------- compiling
-def _nginx_template(given):
-    """The format string: given as it is, or the single-quoted parts of a pasted log_format directive, joined."""
-    quoted = SINGLE_QUOTED.findall(given)
-    return "".join(quoted) if quoted else given.strip()
-
-
-def _apache_template(given):
-    """The format string: given as it is, or the first double-quoted string of a pasted LogFormat directive."""
-    stripped = given.strip()
-    if stripped.startswith('"') or stripped.split(" ", 1)[0].lower() == "logformat":
-        found = DOUBLE_QUOTED.search(stripped)
-        if found:
-            return re.sub(r'\\(["\\])', r"\1", found.group(1))
-    return stripped
-
-
-def _compile(template, parts, name, server):
-    pattern, fields, always, at = [], [], {}, 0  # always: {header or host: whether a field logs it on every line}
-    for start, end, role, header, conditional in parts:
-        pattern.append(re.escape(template[at:start]))
-        at = end
-        if role == "%":
-            pattern.append(re.escape("%"))
-            continue
-        group = f"f{len(fields)}"
-        before, after = template[start - 1:start], template[end:end + 1]
-        shape = SHAPES.get(role) or (QUOTED if (before, after) == ('"', '"') else
-                                     BRACKETED if (before, after) == ("[", "]") else BARE)
-        if role == "time_clf_bracketed":
-            pattern.append(shape.replace("(", f"(?P<{group}>", 1))
-        else:
-            pattern.append(f"(?P<{group}>{shape})")
-        fields.append((group, role, header))
-        key = header or ("host" if role in (HOST, SERVER_NAME) else None)  # the Host as sent, or the server's name
-        if key:
-            always[key] = always.get(key, False) or not conditional
-    pattern.append(re.escape(template[at:]))
-    _require({role for _, role, _ in fields}, {header for _, _, header in fields})
-    logged = frozenset(key for key, every_line in always.items() if every_line)
-    return TemplateFormat(name, server, "".join(pattern), fields, logged)
-
-
-def _require(roles, headers):
+def _require(template):
+    roles = {each.role for each in template.fields}
     have = {"time": bool(roles & TIME_ROLES), "ip": "ip" in roles, "status": "status" in roles,
-            "request": "request" in roles or ("method" in roles and bool(roles & {"target", "path"})),
-            "user-agent": "user-agent" in headers}
+            "request": "request" in roles or ("method" in roles and bool(roles & {TARGET, PATH})),
+            "user-agent": any(each.header == "user-agent" for each in template.fields)}
     lacking = [name for name in REQUIRED if not have[name]]
     if lacking:
         raise FormatError(lacking)
 
 
+def _address_reader(template):
+    """For a format with a visitor's text before the address, a reader of the address alone, to which all that a
+    visitor sends is any text; None for another format. A visitor can write a whole line into that text, with an address
+    of its choice. The true line is another way to read it, and it is refused; but one that holds what its field never
+    does (a Host with a space in it, as nginx logs it with a 400) would leave the visitor's as the only way."""
+    def theirs(each):  # the server writes a field of one form, all but the protocol
+        return each.kind is None and (each.role not in ONE_FORM or each.role == PROTOCOL)
+
+    address = [each.role for each in template.fields].index("ip")
+    if not any(map(theirs, template.fields[:address])):
+        return None
+    fields = [replace(each, role=None, header=None, kind=None if theirs(each) else each.kind or each.role)
+              for each in template.fields]
+    fields[address] = template.fields[address]
+    return Reader(replace(template, fields=tuple(fields)))
+
+
 # ---------------------------------------------------------------- reading a line's values
-def _value(raw):
-    """A logged value with its escapes undone; None for nginx's and Apache's empty values."""
-    return None if raw is None or raw in SPEC["empty_values"] else unescape(raw)
+def _record(template, values):
+    roles, headers, hosts = {}, {}, {HOST: [], SERVER_NAME: []}
+    for index, raw in values.items():
+        each = template.fields[index]
+        value = None if raw in SPEC["empty_values"] else unescape(raw) if template.escaped else raw
+        if each.header:
+            if value is not None:
+                headers[each.header] = value
+        elif each.role in hosts:
+            hosts[each.role] += [] if value is None else [value]
+        elif each.role and roles.get(each.role) is None:
+            roles[each.role] = value
+    host = next(iter(hosts[HOST] + hosts[SERVER_NAME]), None)  # the first header, else the server's name
+    ip, t_ms, status = roles.get("ip"), line_ms(roles), roles.get("status")
+    if ip is None or not _is_address(ip) or t_ms is None:
+        return None
+    method, target, protocol = _request(roles)
+    return LogRecord(t_ms, ip, method, target, protocol, int(status) if status else None, host, roles.get("scheme"),
+                     headers)
+
+
+def _request(roles):
+    """(method, target, protocol) from the request line, or from its parts."""
+    if roles.get("request"):
+        return request_line(roles["request"])
+    target, path = roles.get(TARGET), roles.get(PATH)
+    if target is None and path:
+        query = roles.get(MARKED_QUERY) or (f"?{roles[QUERY]}" if roles.get(QUERY) else "")
+        target = quote(path, safe=DECODED, errors="surrogateescape") + query
+    return roles.get("method"), target, (roles.get(PROTOCOL) or "").strip(SPACES) or None
+
+
+def request_line(line):
+    """(method, target, protocol) of a logged request line, each None where there is none: the words parted by any run
+    of spaces (RFC 9112 3: SP, HTAB, VT, FF or CR), those around the line ignored; the method a token, the last word
+    the protocol when it names a version of HTTP, and all between them the target, whichever of its four forms it has
+    and whatever is in it (nginx before 1.21 serves one with spaces). Three None when no method begins it: a TLS
+    handshake, or another protocol's first bytes."""
+    line = line.strip(SPACES)
+    method = TOKEN.match(line)
+    rest = line[method.end():] if method else ""
+    target = rest.lstrip(SPACES)
+    if not target or rest == target:
+        return None, None, None
+    last = max(target.rfind(space) for space in SPACES)
+    protocol = target[last + 1:] if last >= 0 and VERSION.fullmatch(target, last + 1) else None
+    return method.group(), target[:last].rstrip(SPACES) if protocol else target, protocol
 
 
 def unescape(value):
@@ -310,23 +302,16 @@ def unescape(value):
             out += ESCAPED_CHARACTERS.get(character, ("\\" + character).encode("utf-8", "surrogateescape"))
         at = found.end()
     out += value[at:].encode("utf-8", "surrogateescape")
-    return out.decode("utf-8", "replace")
+    return out.decode("utf-8", "surrogateescape")
 
 
-def _record(roles, headers):
-    ip, t_ms = roles.get("ip"), line_ms(roles)
-    if ip is None or not _is_address(ip) or t_ms is None:
-        return None
-    method, target, protocol = roles.get("method"), roles.get("target"), roles.get("protocol")
-    if roles.get("request"):
-        line = REQUEST_LINE.fullmatch(roles["request"])
-        method, target, protocol = line.groups() if line else (None, None, None)
-    elif target is None and roles.get("path"):
-        query = roles.get("query_marked") or (f"?{roles['query']}" if roles.get("query") else "")
-        target = roles["path"] + query
-    status = roles.get("status")
-    return LogRecord(t_ms, ip, method, target, protocol, int(status) if status else None, roles.get("host"),
-                     roles.get("scheme"), headers)
+def as_bytes(value):
+    """The bytes a web server logged, of a record's text: a byte that is no UTF-8 is a surrogate in it (unescape). Half
+    a character, which JSON can hold and no server writes, as the bytes UTF-8 would give it."""
+    try:
+        return value.encode("utf-8", "surrogateescape")
+    except UnicodeEncodeError:
+        return value.encode("utf-8", "surrogatepass")
 
 
 def _dig(entry, dotted):
@@ -337,6 +322,15 @@ def _dig(entry, dotted):
 
 def _text(value):
     return value if isinstance(value, str) and value else None
+
+
+def _address(value):
+    """The address in a JSON value, alone or with a port (Caddy before 2.5: request.remote_addr); None for none."""
+    if not isinstance(value, str) or _is_address(value):
+        return value if isinstance(value, str) else None
+    host, colon, port = value.rpartition(":")
+    host = host[1:-1] if host.startswith("[") and host.endswith("]") else host
+    return host if colon and port.isdigit() and _is_address(host) else None
 
 
 def _is_address(value):

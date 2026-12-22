@@ -5,7 +5,8 @@ changes a verdict (a guessed pattern never makes a Bot or an Agent).
                                                                 evidence["weak"]
     reasons(found, settings=None) -> [reason dicts]
 
-  timezone-country   the browser's time zone is not one the address's country uses (IANA zone.tab: timezones.json)
+  timezone-country   the browser's time zone, by any of its names, is not one the address's country uses (IANA's
+                     zone.tab: timezones.json)
   language-country   the browser's languages name regions, none of them the address's country
   same-address       many sessions from one address (its salted hash) within a window
   header-order       a User-Agent that claims a browser, on requests whose header names come in an order that
@@ -29,6 +30,8 @@ compared with the zones the country uses, not by its offset.
 signals: env_signals' dict; requests: the visit's request facts (oldest first); raw: the raw stream's records; local:
 the uploads reached this computer's own listener straight from the browser (evidence.py: local mode).
 """
+import itertools
+
 from agentcake import datafiles
 from agentcake.detect import segment
 from agentcake.detect.shapes import distinct, is_measure, list_of, object_of
@@ -70,10 +73,10 @@ def reasons(found, settings=None):
         return []
     rule = (settings or datafiles.load(SETTINGS_FILE))["weak"]
     out = []
-    country = found.get("country")
-    zones = datafiles.load(TIMEZONES_FILE)["zones"]
+    country, listed = found.get("country"), datafiles.load(TIMEZONES_FILE)
     for tz in found.get("timezones") or []:
-        if country and tz in zones and country not in zones[tz]:
+        users = listed["zones"].get(tz) or listed["other_names"].get(tz)
+        if country and users and country not in users:
             out.append(reason("weak.timezone-country", "page", tz, tz=tz, country=country))
     regions = _distinct(_region(tag) for tag in found.get("languages") or [])
     if country and regions and country not in regions:
@@ -106,8 +109,10 @@ def _accepted(header):
 
 
 def _region(tag):
-    parts = str(tag).split(SUBTAG_SEPARATOR)
-    regions = [p.upper() for p in parts[1:] if len(p) == REGION_LENGTH and p.isalpha()]
+    """The country a language tag names, or None: its region subtag stands before its extensions, each begun by a
+    single letter or digit (BCP 47 2.1: de-DE-u-co-phonebk is Germany's, in a phone book's order)."""
+    parts = itertools.takewhile(lambda part: len(part) > 1, str(tag).split(SUBTAG_SEPARATOR))
+    regions = [p.upper() for p in list(parts)[1:] if len(p) == REGION_LENGTH and p.isalpha()]
     return regions[0] if regions else None
 
 

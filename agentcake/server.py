@@ -5,8 +5,9 @@ dashboard_listen and dashboard_url are set the dashboard listener in another (da
 the replay chunks in another (maintenance.py), and in another the daily check for the monthly update of the lists and
 the city database (updates.py, while lists_auto_update is on), which runs the update in a process of its own. Each
 request is answered by the view routes.py names for it, gzipped for the page's own request when it is a JSON answer
-of the API (compression.py). The local listener lets any origin post to collect (a site on
-this computer, such as a dev server on another port, sends its visits there) and to nothing else: no other answer
+of the API (compression.py). A HEAD, which many health checks send, is answered as the GET of its path, without the
+body (RFC 9110 9.3.2). The local listener lets any origin post to collect (a site on this computer, such as a dev
+server on another port, sends its visits there) and to nothing else: no other answer
 carries CORS headers, so no other site's page can read the local pages' data (/api also checks Host and Origin,
 api/answers.py). The public listener answers only below path_prefix. All three read a POST's body only when one
 Content-Length of digits frames it, within local_max_body_bytes on the local listener and public_max_body_bytes on the
@@ -28,8 +29,8 @@ start (Listener.server_bind). One process at a time owns a data folder: serve() 
 (locks.owner) before it writes anything or binds a port, and holds it until it returns; one that cannot have it within
 owner_wait_s says which process has which folder and returns 1, with no port bound and nothing written (a second cake of
 one folder, on another port, used to run beside the first, both writing cake.db and the replay chunks). A request whose
-answer fails, GET, POST or OPTIONS (its view raises, or what it answers cannot be written: a body UTF-8 cannot hold, a header
-Latin-1 cannot), is answered 500 and its connection closed, with one line in the log instead of the traceback, the error
+answer fails, whatever its method (its view raises, or what it answers cannot be written: a body UTF-8 cannot hold, a
+header Latin-1 cannot), is answered 500 and its connection closed, with one line in the log instead of the traceback, the error
 cut to log_error characters (data/sizes.json, wording.error_line); one that fails once its headers went out is closed,
 with one line too: anyone can send a request, and whatever it makes a view raise, it writes no more than that line
 (guarded). A Content-Length is read as digits.py reads a number anyone can send: one of more digits than the limit has
@@ -74,6 +75,7 @@ SCHEME, HOST, PORT = r"[A-Za-z][A-Za-z0-9+.-]*", r"(?:[A-Za-z0-9._~-]+|\[[0-9A-F
 ORIGIN = re.compile(f"null|{SCHEME}://{HOST}{PORT}")  # protocol: RFC 6454's serialized origin
 PREFLIGHT = {"Access-Control-Allow-Methods": "POST", "Access-Control-Allow-Headers": "Content-Type"}  # what cake.js sends
 CONTENT_LENGTH, TRANSFER_ENCODING = "Content-Length", "Transfer-Encoding"  # protocol: a body's framing (RFC 9112 6)
+HEAD = "HEAD"  # protocol: GET's answer without its body (RFC 9110 9.3.2)
 OWS = " \t"  # protocol: the spaces and tabs around a field's value, not part of it (RFC 9110 5.5, 5.6.3)
 REFUSED_BODY = {HTTPStatus.BAD_REQUEST: "bad length", HTTPStatus.LENGTH_REQUIRED: "length required",
                 HTTPStatus.REQUEST_ENTITY_TOO_LARGE: "too large"}  # answer bodies, as "not found" is
@@ -192,7 +194,9 @@ class LocalHandler(Deadlines, BaseHTTPRequestHandler):
         self.send_response(code); self.content_headers(code, ctype, b)
         for k, v in {**self.own_headers(code, ctype), **(extra or {}), **(self.cors_headers() if cors else {})}.items():
             self.send_header(k, v)
-        self.end_headers(); self.wfile.write(b)
+        self.end_headers()
+        if self.command != HEAD:
+            self.wfile.write(b)
 
     def own_headers(self, code, ctype):
         """The headers this listener puts on every answer it writes (the local listener's: none)."""
@@ -234,6 +238,9 @@ class LocalHandler(Deadlines, BaseHTTPRequestHandler):
         self.guarded(self.answer_options)
 
     def do_GET(self):
+        self.guarded(self.answer_get)
+
+    def do_HEAD(self):
         self.guarded(self.answer_get)
 
     def do_POST(self):

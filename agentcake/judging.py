@@ -86,10 +86,10 @@ OLD_VERDICTS = {"not_sure": "unsure", "too_little_data": "unsure"}  # 0.3.4's ve
 # the visit's merge reads it (visit_verdict.py)
 DETAIL = ("judging", "display_name", "operator", "kind", "name_certainty", "name_method", "category", "form",
           "verification", "impersonating", "percent", "handoffs", "human_run")
-# in the package folder; digits.py reads a signed request's port; evidence_lines.py and log_times.py are parts of
-# evidence.py and log_formats.py of their own
+# in the package folder; digits.py reads a signed request's port; evidence_lines.py is a part of evidence.py, and
+# log_patterns.py, log_templates.py and log_times.py are parts of log_formats.py, of their own
 MODEL_CODE = ("detect", "judging.py", "evidence.py", "evidence_lines.py", "web_device.py", "address_check.py",
-              "visit_batches.py", "log_formats.py", "log_times.py", "digits.py")
+              "visit_batches.py", "log_formats.py", "log_patterns.py", "log_templates.py", "log_times.py", "digits.py")
 MODEL_DATA = "data"  # the data files shipped with it: all of them (the judge reads most, and words some columns),
 NOT_JUDGE = ("data/intent.json",)  # but the likely intent's rules (intent.py): no verdict depends on them
 FAILED = "failed:"  # model_version after a judgement that failed: FAILED, the session's end_ms, ":", judge_here()

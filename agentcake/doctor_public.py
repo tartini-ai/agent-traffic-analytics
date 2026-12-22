@@ -43,7 +43,7 @@ import ssl
 from http import HTTPStatus
 from urllib.parse import urlsplit
 
-from agentcake import doctor_memory, doctor_platforms, netfacts, paths
+from agentcake import doctor_memory, doctor_platforms, netfacts, paths, site_origin
 from agentcake.address_check import CDN
 from agentcake.datafiles import load
 from agentcake.doctor_lines import SKIP, WARN, bounded, said, skipped
@@ -74,8 +74,13 @@ AFTER_DNS = ("doctor_public_cert",) + AFTER_CERTIFICATE
 def public_header(c):
     if c.get("public_url"):
         return text("doctor_public_header", url=c["public_url"])
-    site = SITE_ORIGIN.format(domain=c["site_domain"]) if c.get("site_domain") else ""
+    site = website(c) if c.get("site_domain") else ""
     return text("doctor_public_header_path", url=site + (c.get("path_prefix") or "") + "/")
+
+
+def website(c):
+    """site_domain as its pages' Origin, as browsers write it."""
+    return SITE_ORIGIN.format(domain=site_origin.as_sent(c.get("site_domain") or ""))
 
 
 def public_checks(c, health, net=None):
@@ -103,7 +108,7 @@ def subdomain_checks(c, health, net):
         return lines + skipped(AFTER_THIS, text("doctor_public_why_other", url=root))
     if not c.get("site_domain"):
         return lines + [(text(key), SKIP, no_site_domain()) for key in AFTER_THIS]
-    origin = SITE_ORIGIN.format(domain=c["site_domain"])
+    origin = website(c)
     preflight = exchange(net, root + COLLECT_PATH, "OPTIONS", dict(PREFLIGHT, Origin=origin), timeout=timeout)
     upload = send_self_check(c, health, net, root + COLLECT_PATH, origin)
     return lines + cors_checks(origin, preflight, upload) + upload_lines(c, upload, path=False)
@@ -113,7 +118,7 @@ def path_checks(c, health, net):
     """Lines 5 and 6 of the same-site path."""
     if not c.get("site_domain"):
         return [(text(key), SKIP, no_site_domain()) for key in UPLOAD_LINES]
-    origin = SITE_ORIGIN.format(domain=c["site_domain"])
+    origin = website(c)
     upload = send_self_check(c, health, net, origin + (c.get("path_prefix") or "") + COLLECT_PATH, origin)
     return upload_lines(c, upload, path=True)
 
@@ -279,7 +284,7 @@ def visitors_check(c, health):
     sessions, cdn = state.get("sessions") or 0, state.get("cdn") or 0
     if state.get("misconfigured"):
         path = not c.get("public_url")
-        url = SITE_ORIGIN.format(domain=c.get("site_domain") or "") if path else cake_root(c)
+        url = website(c) if path else cake_root(c)
         fix = doctor_platforms.address_fix([], path, **fix_values(c, url))
         return name, False, text("doctor_public_visitors_cdn", cdn=cdn, sessions=sessions, fix=fix)
     if not sessions:

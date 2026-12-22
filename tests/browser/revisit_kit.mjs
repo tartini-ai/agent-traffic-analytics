@@ -4,6 +4,7 @@
 // 127.0.0.1, so a person's own cake (~/.cake, its port) is never touched.
 import { execFileSync, spawn } from "node:child_process"
 import { mkdtempSync, readFileSync, rmSync } from "node:fs"
+import { get } from "node:http"
 import { createRequire } from "node:module"
 import net from "node:net"
 import os from "node:os"
@@ -29,6 +30,14 @@ const QUERY = "import json, sqlite3, sys\ncon = sqlite3.connect(sys.argv[1])\n" 
 // Playwright's Chromium as web/scripts/shots.mjs finds it; WebKit and Firefox from Playwright's own cache.
 
 export const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+/** The text at an address of AgentCake's. Not by fetch: Node.js's own ends the process (undici's assert(!this.paused))
+ * when the server closes the connection while a long answer is still being read, as it did on GitHub's Windows machines. */
+export const textAt = (url) => new Promise((resolve, reject) => {
+  get(url, (response) => {
+    const parts = []
+    response.on("data", (part) => parts.push(part)).on("end", () => resolve(Buffer.concat(parts).toString())).on("error", reject)
+  }).on("error", reject)
+})
 export const tokenIn = (serverTiming) => (/(?:^|,)\s*cake;desc="([^"]+)"/.exec(serverTiming || "") || [])[1] || null
 
 export function argument(name, fallback) {
@@ -134,7 +143,9 @@ export async function startCake() {
   const deadline = Date.now() + START_TIMEOUT_MS
   while (Date.now() < deadline && child.exitCode === null) {
     try {
-      if ((await fetch(`${cake.base}/api/health`)).ok) return cake
+      const answer = await fetch(`${cake.base}/api/health`)
+      await answer.arrayBuffer() // left unread, it can end Node.js once the server closes the connection
+      if (answer.ok) return cake
     } catch {
       // not listening yet
     }

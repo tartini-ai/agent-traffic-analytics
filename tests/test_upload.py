@@ -6,15 +6,18 @@ A gzip body is unzipped within its limit; a version 1 batch must carry its dedup
 has none and is still read; records keep their order, their page view and their content; a record without a usable
 time is left out and counted; a batch with too many records is refused before anything is read. The identify hash is
 kept only as cake.js writes it (a SHA-256 in lowercase hexadecimal); an id or an e-mail address in its place is
-dropped, never stored.
+dropped, never stored. The page's address is kept without the tokens in it, nor a name and a password in front of its
+host, whichever cake.js sent it.
 """
 import gzip
 import hashlib
 import json
 import os
+import re
 import sys
 import unittest
 from http import HTTPStatus
+from urllib.parse import quote
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, HERE)
@@ -53,6 +56,48 @@ def refusal(fn, *args):
     with unittest.TestCase().assertRaises(upload.Refused) as caught:
         fn(*args)
     return caught.exception.reason, caught.exception.status, caught.exception.records
+
+
+class PageAddress(unittest.TestCase):
+    """cake.js masks the secrets in the page's address since 0.6.9. A page opened before the upgrade goes on with the
+    older one, which sends the address as it is."""
+
+    def url(self, address):
+        return read(v1(u=address)).url
+
+    def test_the_value_of_a_secret_in_it_is_masked_and_the_rest_stays(self):
+        with open(os.path.join(HERE, "tests", "fixtures", "link_addresses.json"), encoding="utf-8") as f:
+            rows = json.load(f)["addresses"]
+        secret = "zq4j2-0xT7/kW+e="
+        for row in rows:
+            path = re.match("[^?#]*", row)[0]
+            masked = path.replace("{}", secret) + row[len(path):].replace("{}", "*" * len(secret))
+            self.assertEqual(masked, self.url(row.replace("{}", secret)))
+
+    def test_the_path_stays_whole_as_the_log_lines_of_the_page_are_found_by_it(self):
+        address = "https://shop.example/cart;jsessionid=4F2?sid={}"
+        self.assertEqual(address.format("***"), self.url(address.format("7A1")))
+
+    def test_so_is_one_that_the_limit_cuts(self):
+        start = "https://shop.example/reset?token="
+        self.assertEqual(start + "*" * (CAPS["url"] - len(start)), self.url(start + "a" * CAPS["url"]))
+
+    def test_no_address_stays_none(self):
+        self.assertEqual([None, None, ""], [self.url(address) for address in (None, 7, "")])
+
+    def test_so_goes_a_name_and_a_password_in_each_address_of_its_site_that_it_holds(self):
+        """As cake.js takes them out since 0.6.9 (tests/browser/test_batch_address_logic.py): a script wrote the address
+        there from document.URL, as encoded as the page made it, and the older one sent it as it is."""
+        page = "https://shop.example/login?next={}&token="
+        signed = "https://admin:zqPASSzq@shop.example:443/account?tab=1"
+        for times in range(4):
+            carried, kept = signed, signed.replace("admin:zqPASSzq@", "")
+            for _ in range(times):
+                carried, kept = quote(carried, safe=""), quote(kept, safe="")
+            with self.subTest(times=times):
+                self.assertEqual(page.format(kept) + "*" * 9, self.url(page.format(carried) + "zqTOKENzq"))
+        other = "https://shop.example/login?next=https://admin:zqPASSzq@shop.example.com/"
+        self.assertEqual(other, self.url(other))  # another site's, as cake.js leaves it
 
 
 class Body(unittest.TestCase):

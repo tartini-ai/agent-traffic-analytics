@@ -618,6 +618,7 @@ else:
 | POST | `/cake/edge` | Page requests from your web server's log. These requests are signed with the server middleware's secret. For details, see Server logs. |
 | GET | `/cake/healthz` | A health check that returns `ok` |
 
+- AgentCake answers a HEAD request, which some uptime monitors send, as it answers GET, but without the body.
 - The dashboard, sessions, replay, settings and the JSON API are never served there, under any path.
 - The collect endpoint accepts uploads from any site (CORS). All responses set `Access-Control-Allow-Origin` to the
   request's origin and include `Vary: Origin`. AgentCake also sets these headers when it rejects an upload.
@@ -912,7 +913,7 @@ AgentCake with `docker compose restart agentcake` or `sudo systemctl restart cak
 | `trust_lb` | `true` | If this setting is on, AgentCake reads the visitor's IP address from headers that Caddy or your load balancer sets on the public listener. Off by default. |
 | `proxy_hops` | `0` (default) | This setting applies only to the path option. The number of proxies in front of AgentCake that add an address to `X-Forwarded-For`. AgentCake counts that number of entries from the right to find the visitor's address. If the value is 0, AgentCake reads only `X-Cake-Client-IP`. |
 | `site_key` | Created on first use | The key in your script tag. The collect endpoint rejects any other key. |
-| `site_domain` | `example.com` | Your site's domain. The dashboard uses this domain as its title. The domain also determines which uploads count as visits to your site. AgentCake keeps uploads from other sites but excludes them from the dashboard. |
+| `site_domain` | `example.com` | Your site's domain. The dashboard uses this domain as its title. The domain also determines which uploads count as visits to your site. AgentCake keeps uploads from other sites but excludes them from the dashboard. You can write a domain with letters beyond ASCII either way: `bücher.example` or `xn--bcher-kva.example`. |
 | `port` | `7878` (default) | The port of the local page, which always uses 127.0.0.1. |
 | `budget_mb` | See Disk budget | The disk budget for the database and the replay chunks, in MB. |
 | `auto_free` | `true` (default) | When this setting is on and less than 10% of the budget is left, AgentCake deletes the oldest session replays first. AgentCake treats replays of all session types the same way. |
@@ -1045,6 +1046,10 @@ rules `/api/collect|`, `/analytics/collect?`, and `/stats/collect?`.
 Content blocker lists also target words such as analytics, tracking, telemetry, stats, and metrics. PostHog's guides to serving its script through your own domain give the same
 advice for [paths](https://posthog.com/docs/advanced/proxy/cloudflare) and
 [subdomains](https://posthog.com/docs/advanced/proxy/managed-reverse-proxy).
+
+If your website asks visitors for a name and a password (HTTP authentication), turn this off for these two paths. The
+page script sends its uploads without them. If your server asks for them there too, it answers each upload with HTTP
+status 401, and AgentCake records nothing.
 
 Keep the original `Host` header. Agents that sign their requests include your site's host name in the signature.
 AgentCake verifies the signature against this host name.
@@ -1313,6 +1318,12 @@ How it works:
   and whether a Web Bot Auth signature verifies with the bundled keys, checked at the time the line was logged. It
   also keeps `Sec-Purpose`, as the server middleware's token does. Never the address, the query, cookies or
   credentials.
+- If the log has a format of your own, save its directive from your web server's configuration in a file, such as
+  `own.conf`, and give that to the import: `--nginx-format "$(cat own.conf)"` for a `log_format` directive, or
+  `--apache-format "$(cat own.conf)"` for a `LogFormat` directive. Typed into the command itself, an nginx directive
+  loses its quotes to the shell. In that format, put values that can hold spaces, such as the User-Agent, in quotes,
+  as the combined format does. A line that can be read in two ways counts as unreadable, so that nothing a visitor
+  sends passes for another field.
 - The log stays yours: it is read line by line where it lies, never copied, and only page requests leave the machine:
   a GET of a page, not a redirect or a static file.
 - `/cake/edge` hears only a sender with the server middleware's secret: each request carries the HMAC of its time and
@@ -1684,15 +1695,16 @@ A newer AgentCake brings an older database up to date when it opens it. The way 
 with the backup, not the previous program alone. Restore the backup before the previous program starts, as
 [Backups](#backups) says.
 
-Back from 0.6.8 to 0.6.7, you don't need to restore the backup: 0.6.7 opens the database as 0.6.8 left it, with the
-visits recorded since, and classifies the sessions again. With systemd, also leave Caddy and `cake.service` as they
-are: both releases have the same `deploy/Caddyfile` and `deploy/cake.service`.
+Back from 0.6.9 to 0.6.8, or from either to 0.6.7, you don't need to restore the backup: the previous release opens the
+database as the newer one left it, with the visits recorded since, and classifies the sessions again. With systemd, also
+leave Caddy and `cake.service` as they are: the three releases have the same `deploy/Caddyfile` and
+`deploy/cake.service`.
 
-Back from 0.6.8 or 0.6.7 to 0.6.6, you don't need to restore the backup: 0.6.6 opens the database as the newer release
-left it, with the visits recorded since, and classifies the sessions again. As it does, it needs as much memory as it
-always did: a long session, such as one recorded while the newer release ran, can make it restart again and again. With
-systemd, also leave Caddy as it is: 0.6.6 works behind the newer release's site, and 0.6.6's `deploy/Caddyfile` begins
-with global options, which Caddy can't load after those at the top of `/etc/caddy/Caddyfile`.
+Back from 0.6.9, 0.6.8 or 0.6.7 to 0.6.6, you don't need to restore the backup: 0.6.6 opens the database as the newer
+release left it, with the visits recorded since, and classifies the sessions again. As it does, it needs as much memory
+as it always did: a long session, such as one recorded while the newer release ran, can make it restart again and again.
+With systemd, also leave Caddy as it is: 0.6.6 works behind the newer release's site, and 0.6.6's `deploy/Caddyfile`
+begins with global options, which Caddy can't load after those at the top of `/etc/caddy/Caddyfile`.
 
 - With systemd, stop the service, and restore the backup. Then put the previous program back: move `/opt/cake/app` aside
   and `/opt/cake/app-<old version>` back to its place, or install the previous wheel in the virtual environment. If you

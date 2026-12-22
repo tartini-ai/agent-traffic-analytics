@@ -66,9 +66,10 @@ async function openWith(on, answer) {
 }
 const firstFont = (page) => page.evaluate(() => window.firstFont)
 /** The scripts and the stylesheet the page asks for, once it has them all: the stylesheet's link comes after the scripts'
- *  tags. (Its DOMContentLoaded may wait for the stylesheet.) */
+ *  tags. (Its DOMContentLoaded may wait for the stylesheet.) WebKit runs the page's script while the stylesheet is on its
+ *  way, and the script then adds the same link once more (src/lib/stylesheet.ts): a look after that finds two. */
 async function itsFiles(page) {
-  await page.locator('link[rel="stylesheet"]').waitFor({ ...SHOWN, state: "attached" })
+  await page.locator('link[rel="stylesheet"]').first().waitFor({ ...SHOWN, state: "attached" })
   return page.locator('script[src], link[rel="stylesheet"]').evaluateAll((els) => els.map((el) => el.src || el.href))
 }
 

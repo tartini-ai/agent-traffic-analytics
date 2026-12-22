@@ -3,7 +3,236 @@
 Every release of AgentCake, newest first. Each release's files and their `SHA256SUMS` are on
 [GitHub Releases](https://github.com/tartini-ai/agent-traffic-analytics/releases).
 
-## 0.6.9 (unreleased)
+## 0.6.9
+
+### Text that a replay should not hold
+
+- In some cases, a session replay held text that [`PRIVACY.md`](PRIVACY.md) says AgentCake masks or never records. This
+  affects every version from 0.4.0 to 0.6.8. The page script now masks this text or leaves it out. An ordinary element
+  marked private, with ordinary content in it, was always left out.
+- What such a replay held:
+  - **Private parts**: what a web component or a frame of your own website showed, when the component or the frame
+    itself was marked private, with `data-cake-private` or with **Mask elements** in Settings. What a component shows in
+    a private part of its own (through a slot). What changed in an element after your page had marked it private, or had
+    moved it into a private one. A private form that has a field named `matches` or `classList`.
+  - **Editors**: what a visitor typed into an editor that makes its whole document editable (`document.designMode`). The
+    address, the title and the picture of a link or a picture that a visitor pasted into an editable element.
+  - **Fields**: the value of a hidden field, a checkbox or a radio button. The name of a file that a visitor chose. What
+    a field had held before it was emptied. The value that a web component keeps in its `value` attribute.
+  - **What your pages hold for scripts, and visitors don't see**: data in attributes, where Livewire (`wire:snapshot`),
+    Inertia (`data-page`), Astro (`props`) and WordPress blocks (`data-wp-context`) keep the state of a page. With
+    Livewire, for example, that can be the values of a form's fields, with a password among them. Tokens in attributes,
+    such as the session that Phoenix LiveView keeps in `data-phx-session`. Code in attributes, such as `onclick`.
+    Comments, some of the page's scripts, `noscript` elements, and what `meta` tags say, such as a security token. The
+    source of a page in the tag that shows it (an `iframe`'s `srcdoc`, or an address that begins with `data:text/html`).
+  - **The address**: what follows the `#` in your page's address, where some sign-in links keep a token. The name and
+    the password in it, when a visitor opened your page as `https://name:password@example.com/`.
+- Of the keys typed into a password field, AgentCake keeps nothing. This now also holds while your page shows the
+  password, for a payment card field however its `autocomplete` is written, for a password field that a page of XML
+  writes `type="PASSWORD"`, and for a field that a web component hides from scripts (a closed shadow root). Before,
+  AgentCake kept when each key was pressed there and its kind, such as letter or digit, but not which key.
+- `data-consent="required"` now works however you write it. With `data-consent="Required"`, the page script recorded
+  visitors before they agreed.
+- Upgrade if your website has forms, text editors or web components, if it uses WordPress or a framework such as
+  Livewire, Inertia or Astro, or if you marked parts of it private.
+- AgentCake now also masks secrets in web addresses: in the addresses of links, forms and frames, such as the token in a
+  link to unsubscribe, and in the address of the page itself, such as the code that a sign-in service adds to it,
+  wherever a replay holds that address. `PRIVACY.md` didn't promise this before. AgentCake recognizes a secret by the
+  name of its parameter, such as `token`, `key`, `code`, `signature`, `session` or `password`. Campaign parameters, such
+  as `utm_source`, stay, but not a secret in one, as in `utm_content=https://example.com/?token=…`.
+- The page's address that each upload carries, which AgentCake keeps with each session, kept a name and a password in
+  front of your domain where your page's address held your own address with them, as a script may write it into a
+  parameter such as `?next=`. This affects every version from 0.4.0 to 0.6.8. The page script now takes them out, as in
+  the replay, and AgentCake does the same with what a page that still runs an earlier page script sends.
+- These secrets in web addresses stay: one under a name that AgentCake doesn't know, one in the path, as in
+  `/reset/4f2a9c`, and one of the address of a picture, a video or a style sheet itself, because a website may not show
+  these without all their parameters. If that address begins as the page's own does, up to its `?` or `#`, as a picture
+  at `/view?image=5&key=…` on the page `/view?token=…`, its secrets are masked too, and the replay may not show the
+  picture. Nor does AgentCake recognize the page's own address where a script writes it in another form: in base64,
+  percent-encoded more than 5 times, with its domain in letters beyond ASCII (`bücher.example`), or with a port other
+  than the page's, which makes it another website's address. An address ends at a space, also one a script decoded from
+  `%20`, and at a quote mark, `"` or `'`. Outside quotes, it also ends at a parenthesis, unless that is one of a pair
+  with no other parenthesis inside, as in `?q=(tea)`. A secret after that point, or the rest of one, stays. To keep one
+  out of replays, mark its element with `data-cake-private`.
+- Under **Pages visited**, the dashboard now shows such an address as `/reset?token=*****`. If your pages use one of
+  these names for something else, such as `?code=` for a product, the dashboard doesn't show that value either.
+- `PRIVACY.md` now says more exactly what AgentCake records, and which parts you need to mark yourself. AgentCake keeps
+  the length of what a visitor types into a field, and which boxes are ticked. If your page shows or copies what a
+  visitor typed, such as search words in a heading, the replay shows it like any other text of the page.
+
+### Replays that AgentCake has already stored
+
+- After the upgrade, AgentCake goes through the replays that it has stored, once, and masks or removes this text in
+  them, also the secrets in web addresses. It masks those in the page addresses that it keeps with each session too,
+  where it also takes out a name and a password in front of your domain, and in the stack traces that the page script
+  sent to classify a visit, which name your page by its address. It starts on its own and works in the background, for
+  up to 5 of every 30 seconds, while it records as usual. In a test on a Mac, 2,000 replays (1.6 GB of events) took
+  about half an hour. A small server takes longer. `agentcake doctor` says how many replays it has checked, how many it
+  has changed, and how many are left.
+- AgentCake 0.4.0 and 0.4.1 recorded the whole address of the page that a visitor came from. Of that address, AgentCake
+  now keeps only its origin, such as `https://example.com/`, which is what browsers send to another website by default.
+- A replay keeps all its events and their times, and no classification changes. What is masked can't be brought back. If
+  you go back to 0.6.8, it plays the masked replays too. If you then upgrade again, AgentCake also masks what 0.6.8
+  recorded in between.
+- AgentCake also masks the secrets in the campaign values that it has stored, as the page script now does: in replays,
+  under **Sources**, and when a page that was opened before the upgrade sends them. Under **Sources** and **Paths**, the
+  dashboard now counts each visit as if this version had recorded it. If a page's path held a name and a password in
+  front of your domain, its page views now count for the same page without them.
+- In the first quiet night after that, AgentCake also writes its database file anew, so that unused parts of the file
+  don't keep any of this text. If a page that was open before the upgrade sends more of it later, AgentCake does so once
+  more, 30 days after the upgrade. For that moment it needs free disk space of twice the file's size. Without the space,
+  it waits for a night that has it.
+- In a stored replay, AgentCake can't recognize all of this text. These stay until you delete the session:
+  - What changed in an element after your page had marked it private.
+  - What a visitor typed into an editor that makes its whole document editable (`document.designMode`).
+  - What a page in a private frame showed, if that page loads the page script itself.
+  - A secret in the address of a frame of your own website, where a style in that frame holds it. This happens if a `/`
+    follows the secret, as in `/pay?token=…&next=/orders`. AgentCake masks it only if something in the frame has an
+    address that begins with `#`, such as a link to the top of its page.
+  - A name and a password in front of your domain, where your page wrote the domain in letters beyond ASCII, as in
+    `https://name:password@bücher.example/`.
+  - When each key was pressed, and its kind, in some password and card fields: a password field while your page showed
+    the password, a payment card field whose `autocomplete` doesn't begin with `cc-` (such as `billing cc-number`), and
+    such a field that a web component hides from scripts (a closed shadow root).
+  - Visits recorded before the visitor agreed, if your page script's tag says `data-consent="Required"` with a capital
+    letter.
+- If one of these applies to your website, delete the sessions that visited those pages. On the dashboard, choose the
+  page in **Paths**, open each session, and choose **Delete session**. To delete everything that AgentCake has recorded,
+  choose **Delete all data** in Settings.
+- AgentCake leaves backups as they are. The copies that it made in `backups/` hold the page addresses as they were, but
+  no replays, apart from the last seconds of a visit that was open at that moment. A backup that you made of the whole
+  data folder holds the replays as they were too. Delete what you no longer need.
+
+### The website middleware
+
+- AgentCake's middleware for Express, Connect and `node:http` could change or break a page that sends its headers with
+  `writeHead`. On Node.js 20, a page that gave `writeHead` a list with two cookies sent only the last one, so a visitor
+  could lose a login. On every version of Node.js, a page that gave it a list of pairs, such as `[...response.headers]`,
+  failed with an error. Such pages now go out as they do without the middleware.
+- With Express, Connect and `node:http`, a page that gives its headers after an empty status message, as in
+  `writeHead(200, undefined, headers)`, and sends a `Server-Timing` header of its own now keeps AgentCake's entry in it.
+  Before, the visit had no data from the middleware.
+- If your website runs the middleware for Express, Connect or `node:http`, replace its `agentcake-edge` folder with a
+  new copy, as "Add it to your site" in [`edge/node/README.md`](edge/node/README.md#add-it-to-your-site) says, and
+  deploy your website again.
+- The middleware's option `cut` is gone, in Node.js, Python, PHP and WordPress. It set how many characters of each of
+  the browser's headers the middleware passes on, but AgentCake compares them at fixed lengths. If a website's setup
+  made the User-Agent shorter, AgentCake took the middleware's data for another visitor's and left it out. If your setup
+  has `cut`, take it out. The new middleware ignores it, and names it once in your website's log. If your setup doesn't
+  have it, you can keep the middleware that you have for Next.js, Hono, Python, PHP or WordPress.
+
+### Upgrading from 0.6.8
+
+- `deploy/Caddyfile`, `deploy/compose.caddyfile`, `deploy/cake.service` and the settings stay as they are.
+- The page script changes, and your website needs no change: browsers load the new one within 5 minutes after the
+  upgrade. A page that a visitor already has open keeps the old page script until they load a page again.
+- If another machine runs `agentcake logs import`, upgrade AgentCake there too. You can upgrade the two in any order:
+  0.6.8 and 0.6.9 work together. All the log lines that this release can match need both.
+- After the upgrade, AgentCake classifies the sessions it already has again, once: a session when you open it, and the
+  others in the background, newest first. While it does, the dashboard may answer more slowly.
+- To go back to 0.6.8, put its program back as SERVER.md's [Upgrading](SERVER.md#upgrading) says. You don't need to
+  restore the backup: 0.6.8 opens the database as 0.6.9 left it, with the visits recorded since the upgrade, and
+  classifies the sessions again.
+
+### Your web server's log
+
+- `agentcake logs import` now reads the request of a log line whatever its method is. Of an `M-SEARCH` request, which
+  network scanners send, it read neither the method nor the address, because it didn't expect a hyphen there.
+  Contributed by baimocn in [#52](https://github.com/tartini-ai/agent-traffic-analytics/pull/52).
+- That report led to a search for the same kind of mistake: a value that the standards allow, or that web servers do
+  write, but that AgentCake didn't expect. It covered everything AgentCake reads from outside. This section and the
+  others say what it found.
+- In the formats of nginx, Apache and Caddy that AgentCake knows, it now also reads the lines of visitors who signed in
+  with a user name that has a space in it, request lines with more than one space or a tab between their words or with
+  a space in the address, and lines longer than 16,384 characters, up to 1 MiB. For Caddy, it also reads times in
+  milliseconds, in nanoseconds and in the `common_log` form, and the address with its port that Caddy wrote before 2.5.
+- For a log format of your own, you can now give the directive as it is in your web server's configuration, with its
+  quotes, its comments and its line breaks ([`SERVER.md`](SERVER.md#server-logs) shows how). AgentCake now reads formats
+  that write the host and the address as one, the path and the query as two, or tabs between the fields. It also reads
+  lines in which a value that AgentCake doesn't use has a rare form, such as nginx's list of servers after a retry. In a
+  test with a real nginx, 510 formats from public repositories and 49,875 log lines, AgentCake 0.6.9 reads 7,464 lines
+  that 0.6.8 couldn't read, and 2,642 that it read wrong.
+- A line that can be read in two ways now counts as unreadable. It happens in a format without quotes, when a header
+  holds the character that separates the fields. AgentCake 0.6.8 took one of the two ways, and the User-Agent could end
+  up as part of the host.
+- A page request now finds its visit also when the User-Agent has letters beyond ASCII, when its address or its headers
+  are longer than 2,000 characters, or when it came from a link-local address. One line with an impossible time no
+  longer makes AgentCake refuse the other lines that were sent with it.
+
+### Your website's address
+
+- The setting `site_domain` now works with a domain as people write it, such as `bücher.example`. Browsers send that
+  name as `xn--bcher-kva.example`. AgentCake compared the two as they were, took every visit for one to another website,
+  and left them all out of the dashboard. If you entered your domain in the `xn--` form, nothing changes.
+- `agentcake doctor` now opens a page address that has a space or a letter beyond ASCII in it, as browsers do. Before,
+  it stopped with an error.
+- On your own computer, a website that you develop at another of the computer's addresses, such as `127.0.0.2` or
+  `0.0.0.0`, now counts as your website, as one at `localhost` does. AgentCake left its visits out of the dashboard. The
+  link to your website in the top bar now opens such an address with `http`.
+- AgentCake now records a visit to a page opened with a name and a password in its address
+  (`https://name:password@example.com/`) also where your pages load the page script from a path on your website, such as
+  `/cake/cake.js`. Before, the browser refused to send anything of such a visit. If your website asks for a name and a
+  password, SERVER.md now says what to set for [these paths](SERVER.md#path-rules).
+
+### Uptime monitors
+
+- AgentCake now answers a `HEAD` request as it answers `GET`, without the body. Some uptime monitors and load balancers
+  check a server with `HEAD`. AgentCake answered 501, so they showed it as down.
+
+### Detection
+
+- The lists that ship with AgentCake were built on 2026-12-20. They name the same agents and bots as 0.6.8's. Anthropic
+  now publishes 56 more addresses for its hosted browser, which AgentCake calls Claude Duet, and AgentCake confirms its
+  visits from them.
+- A browser's language can carry more than a language and a country: `de-u-co-phonebk` is German, sorted like a phone
+  book. AgentCake read the `co` as Colombia, and a visitor in Germany then seemed to have a language that doesn't fit
+  the place. It now reads the country only where the standard (BCP 47) puts it.
+- AgentCake now knows the time zones by their other names too. Chrome and Edge call India's `Asia/Calcutta`, and
+  AgentCake knew it as `Asia/Kolkata` only. So for a visitor with that time zone, or with one of Vietnam, Nepal,
+  Myanmar or Ukraine, the replay page never said that the time zone isn't used in the country of the IP address. It is
+  shown for information only and doesn't change the classification.
+- A signed request of an agent (Web Bot Auth) whose `Host` or `Signature-Agent` ends in a colon without a port is now
+  checked as the standard says. Before, AgentCake called a right signature invalid, or didn't name its signer.
+- A comment after an address in the lists that DigitalOcean and iCloud Private Relay publish no longer stops the monthly
+  update of all lists.
+
+### A pause in Chrome and Edge
+
+- The page script no longer makes Chrome and Edge stand still for a moment. Once in each tab, shortly after the first
+  page has loaded, it checks how the browser was started, and the whole browser waited while it did. In our tests this
+  took 0.02 to 0.08 seconds on Windows, 0.05 to 0.3 seconds on Macs with an Intel processor, 0.03 seconds on newer Macs
+  and on Linux, and longer on a busy computer. The check finds the same as before.
+- If a person's computer stood still for more than 10 seconds in the middle of this check, for example because it went
+  to sleep, AgentCake could take the person for an agent. The check now gives no answer then.
+- If a script of your website removes hidden frames from its pages, it could do so in the middle of this check. The
+  page then got an error, and some results of the page script never arrived. Both are fixed.
+
+### Other changes
+
+- Replays of pages with a CDATA section now open. SVG files from some design programs have one, and so do XHTML pages.
+  Before, such a replay didn't open, or lacked what the page had added at that moment. This also works for the replays
+  that you already have.
+- AgentCake now records pages whose own scripts have a class, a constant or a variable with a name that the browser has
+  too. Before, it recorded nothing on a page with a `const URL` or a `class Date`, for example, and no replay on a page
+  with a `class Map` or a `class Set`. The same goes for a page with a picture, a form or a frame named like a property
+  of the page's document, such as `hasFocus` or `currentScript`.
+- When a framework for micro-frontends, such as qiankun, micro-app or Garfish, runs the page script in its sandbox, the
+  visit now has a replay. Before, it was recorded without one.
+- A click in a form that has a field named `id` is now recorded with the form's own id. Before, it was recorded as a
+  click in `#[object HTMLInputElement]`.
+- The Path funnel now finds a step with letters beyond ASCII as you type it, such as `/café`. Browsers send it as
+  `/caf%C3%A9`, so no visit matched.
+- In Settings, where you name your shop's pages, a part of an address with a `^` or a `|` in it now matches its pages.
+  Browsers send `^` as `%5E`, and Chrome and Edge send `|` as `%7C`.
+- `agentcake logs import --to` now sends to every address of the same computer, such as `127.0.0.2`, without going
+  through your system's proxy. Before, it did so for `127.0.0.1`, `localhost` and `::1` only.
+- On Linux, `agentcake doctor` now also warns that the data folder is on a network share when the name of the share's
+  mount point isn't UTF-8, or has a control character in it.
+- AgentCake now records a page whose address has a campaign value of more than 200 characters with an emoji at the
+  200th. The page script cuts such a value in the middle of the emoji. Since 0.4.2, AgentCake couldn't store the upload
+  that held it, and the page script sent that upload again and again. The dashboard shows the half emoji as �.
+  The same goes for a browser that reports half such a character in its User-Agent or its language, as a script or an
+  automated browser can make it do: AgentCake couldn't store any of its uploads.
 
 ### Documentation
 
@@ -11,6 +240,11 @@ Every release of AgentCake, newest first. Each release's files and their `SHA256
   systemd. Before, the guide looked for AgentCake on a server with Docker's commands only, and said to install Docker on
   a server without it. Only [Upgrading](SERVER.md#upgrading) had the steps for systemd. Now the guide has the agent look
   for both setups, and upgrade AgentCake the way it runs. With systemd, it leaves Docker out.
+- For a server that you already have, the guide now has the agent ask you for its name or address, and look at the SSH
+  settings of that server alone. It tells the agent not to open `~/.ssh/config` or `~/.ssh/known_hosts`, which list all
+  your servers. In our tests, Claude Code sometimes opened the first to find the server by itself.
+- [`CONTRIBUTING.md`](CONTRIBUTING.md) now says how long all the tests take, and how to run only those of the part that
+  you change.
 
 ## 0.6.8
 

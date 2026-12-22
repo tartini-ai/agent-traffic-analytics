@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Private parts</title>
+<!-- Private parts of every making, each beside a public one made alike (tests/browser/test_own_site_private_parts.py).
+     A part is the steps from the page to what it shows: a box (a plain element), a form, a component (an element with a
+     shadow root), a slot (a component that shows the element given to it in a box of its own) or a frame (a document
+     of this site); ! marks the step that is private, ? the one that the site owner hides in AgentCake's settings, +
+     the one that becomes private once the page runs, > a private one that the rest, built beside it, is moved into
+     then, and ^ the same, with the rest built in a component beside it. In a frame this page builds the rest. All parts
+     are in a form. A form's fields have the names of properties that a script reads of an element: the form gives its
+     field instead. -->
+<script src="/cake.js" data-site="{{SITE_KEY}}" defer></script>
+<style>
+body { font: 14px system-ui, sans-serif; margin: 8px; }
+iframe { width: 620px; height: 90px; border: 1px solid #ccc; }
+#scrolls { width: 300px; height: 40px; overflow: auto; }
+#scrolls p { height: 400px; }
+</style>
+</head>
+<body>
+<!-- Where the page itself takes the keys: no field, so none can be private. -->
+<div id="takes" tabindex="0">Takes keys</div>
+<div id="scrolls"><p>Scrolls with the keys</p></div>
+<script>
+  var NAMES = ['parentNode', 'parentElement', 'matches', 'closest', 'classList', 'assignedSlot', 'getRootNode',
+    'shadowRoot', 'host']
+  var MARKED = /[!?+>^]$/
+  var PLACES = { text: 0, value: 0, placeholder: 0, title: 0, alt: 0, 'aria-label': 0 }
+  var top = window.top
+  top.parts = top.parts || {}
+  top.marked = top.marked || []
+  top.moved = top.moved || []
+
+  function word(part, moment, place) {
+    return '[' + part + ' ' + moment + ' ' + place + ']'
+  }
+
+  function show(root, part, moment) {
+    var say = function (place) {
+      return place + '="' + word(part, moment, place) + '"'
+    }
+    root.innerHTML = '<p ' + say('title') + ' ' + say('aria-label') + '>' + word(part, moment, 'text') + '</p>' +
+      '<input ' + say('value') + ' ' + say('placeholder') + '><img width="9" height="9" ' + say('alt') + '>'
+  }
+
+  // The same, word for word in place: what a component does when its data changes.
+  function change(root, part, moment) {
+    var line = root.querySelector('p')
+    line.firstChild.data = word(part, moment, 'text')
+    line.title = word(part, moment, 'title')
+    line.setAttribute('aria-label', word(part, moment, 'aria-label'))
+    root.querySelector('input').value = word(part, moment, 'value')
+    root.querySelector('input').placeholder = word(part, moment, 'placeholder')
+    root.querySelector('img').alt = word(part, moment, 'alt')
+  }
+
+  function form() {
+    var el = document.createElement('form')
+    NAMES.forEach(function (name) {
+      var field = document.createElement('input')
+      field.type = 'hidden'
+      field.name = name
+      el.append(field)
+    })
+    return el
+  }
+
+  function build(root, steps, part) {
+    if (!steps.length) {
+      top.parts[part] = root
+      return show(root, part, 'first')
+    }
+    var step = steps[0]
+    var kind = step.replace(MARKED, '')
+    var el = kind === 'form' ? form() : document.createElement(kind === 'frame' ? 'iframe' : 'div')
+    var given = document.createElement('div')
+    if (step !== kind) {
+      el.title = word(part, 'first', 'own-title')
+      // A form that changes itself, with such a field, is one whose changes rrweb stops at.
+      if (kind !== 'form') top.marked.push({ el: el, part: part, how: step.slice(kind.length) })
+      if (/[!>^]$/.test(step)) el.setAttribute('data-cake-private', '')
+      if (step.endsWith('?')) el.className = 'owner-hides'
+    }
+    var rest = steps.slice(1)
+    if (kind === 'frame') {
+      el.src = location.pathname + '?' + new URLSearchParams({ nocake: 1, steps: rest.join('/'), part: part })
+    }
+    if (kind === 'slot') {
+      var component = document.createElement('div')
+      component.append(given)
+      component.attachShadow({ mode: 'open' }).append(el)
+      el.append(document.createElement('slot'))
+      root.append(component)
+      return build(given, rest, part)
+    }
+    root.append(el)
+    if (kind === 'form') {
+      el.append(given)
+      return build(given, rest, part)
+    }
+    if (kind === 'frame') return
+    var inner = kind === 'component' ? el.attachShadow({ mode: 'open' }) : el
+    if (/[>^]$/.test(step)) { // in an element of its own: rrweb stops at the changes of the form around all parts
+      var beside = document.createElement('div')
+      root.append(beside)
+      var from = step.endsWith('^') ? beside.attachShadow({ mode: 'open' }) : beside
+      from.append(given)
+      top.moved.push({ rest: given, to: inner })
+      inner = given
+    }
+    build(inner, rest, part)
+  }
+
+  var asked = new URLSearchParams(location.search)
+  if (asked.has('part')) build(document.body, asked.get('steps').split('/').filter(Boolean), asked.get('part'))
+  else {
+    var all = form()
+    document.body.append(all)
+    asked.getAll('make').forEach(function (part) {
+      build(all, part.split('/'), part)
+    })
+  }
+
+  // Whether a key would go to a part's field now.
+  function hasFocus(part) {
+    var field = top.parts[part].querySelector('input')
+    return field.getRootNode().activeElement === field && field.ownerDocument.hasFocus()
+  }
+
+  // Where a part's field is in the window, through every frame around it.
+  function fieldAt(part) {
+    var field = top.parts[part].querySelector('input')
+    field.scrollIntoView({ block: 'center' })
+    var box = field.getBoundingClientRect()
+    var x = box.left + box.width / 2
+    var y = box.top + box.height / 2
+    for (var view = field.ownerDocument.defaultView; view !== top; view = view.parent) {
+      var frame = view.frameElement.getBoundingClientRect()
+      x += frame.left + view.frameElement.clientLeft
+      y += frame.top + view.frameElement.clientTop
+    }
+    return { x: x, y: y }
+  }
+</script>
+</body>
+</html>

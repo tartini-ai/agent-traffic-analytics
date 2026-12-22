@@ -42,7 +42,7 @@ from datetime import timedelta
 from http import HTTPStatus
 from urllib.parse import urldefrag, urlsplit, urlunsplit
 
-from agentcake import paths
+from agentcake import paths, site_origin
 from agentcake.datafiles import load, sizes
 from agentcake.doctor_lines import SKIP, WARN, bounded, said
 from agentcake.doctor_net import user_agent
@@ -126,7 +126,7 @@ def open_page(url, headers, timeout):
     """The Page of one GET, its redirects followed; an HTTP error status is an answer too. No answer raises
     PageNotOpened."""
     try:
-        request = urllib.request.Request(url, headers=headers)
+        request = urllib.request.Request(site_origin.url_as_sent(url), headers=headers)
     except ValueError as error:  # an address that is no URL
         raise PageNotOpened(error, url) from error
     try:

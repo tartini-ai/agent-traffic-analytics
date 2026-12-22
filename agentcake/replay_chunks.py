@@ -129,17 +129,31 @@ def write_chunk(meta, lines, codec, level, now_ms, cfg=SETTINGS):
 
 def build_chunk(meta, lines, codec, level):
     """(chunk bytes, raw payload size): the compression half of write_chunk, which needs no lock (recompress.py)."""
-    comp = codecs.compressor(codec, level)
-    parts, raw, crc = [], 0, 0
+    builder = Builder(codec, level)
     for line in lines:
+        builder.add(line)
+    return builder.finish(meta)
+
+
+class Builder:
+    """build_chunk(), a line at a time (replay_cleanup.py builds chunks that overlap in time together)."""
+
+    def __init__(self, codec, level):
+        self.codec, self.level, self.raw, self.crc = codec, level, 0, 0
+        self._compressor, self._parts = codecs.compressor(codec, level), []
+
+    def add(self, line):
         piece = (line + NEWLINE).encode("utf-8")
-        raw += len(piece)
-        crc = zlib.crc32(piece, crc)
-        parts.append(comp.compress(piece))
-    parts.append(comp.flush())
-    header = json.dumps(dict(meta, v=FORMAT, codec=codec, level=level, raw=raw, crc32=crc),
-                        separators=(",", ":")).encode()
-    return b"".join([MAGIC, HEADER_LENGTH.pack(len(header)), header] + parts), raw
+        self.raw += len(piece)
+        self.crc = zlib.crc32(piece, self.crc)
+        self._parts.append(self._compressor.compress(piece))
+
+    def finish(self, meta):
+        """(chunk bytes, raw payload size)"""
+        self._parts.append(self._compressor.flush())
+        header = json.dumps(dict(meta, v=FORMAT, codec=self.codec, level=self.level, raw=self.raw, crc32=self.crc),
+                            separators=(",", ":")).encode()
+        return b"".join([MAGIC, HEADER_LENGTH.pack(len(header)), header] + self._parts), self.raw
 
 
 def append_chunk(blob, raw_bytes, now_ms, cfg=SETTINGS):

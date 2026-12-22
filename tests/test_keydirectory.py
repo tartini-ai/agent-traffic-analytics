@@ -68,6 +68,8 @@ class SignerIdentifiers(unittest.TestCase):
             "https://CHATGPT.com:443/": "chatgpt.com",
             "HTTPS://chatgpt.com": "chatgpt.com",
             "https://chatgpt.com:8443": "chatgpt.com:8443",
+            "https://chatgpt.com:": "chatgpt.com",  # an empty port is the default one (RFC 3986 3.2.3)
+            "https://a.example:/jwks.json": "https://a.example/jwks.json",
             "https://a.example/keys/../jwks.json?v=2": "https://a.example/jwks.json",
             "https://a.example/%7euser/%6a%77ks": "https://a.example/~user/jwks",
             "https://a.example/a%2fb": "https://a.example/a%2Fb",

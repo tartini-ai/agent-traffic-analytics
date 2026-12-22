@@ -60,7 +60,16 @@ other warnings shown, as unittest shows them without a `-W` option. `CAKE_HOME` 
 folder. The tests fail when it is not set or points at `~/.cake`, so they never read or change your own AgentCake
 data. The browser tests run when `web/node_modules/playwright-core` is there (or `CAKE_PLAYWRIGHT` names another
 copy), and say why they are skipped otherwise. They open Chromium; `tests/browser/dashboard_matrix.py` opens the
-dashboard in Firefox and WebKit too, and as phones show it. For a change to the local pages, also run, in `web/`:
+dashboard in Firefox and WebKit too, and as phones show it.
+
+All the tests together take 20 to 30 minutes on GitHub's machines. While you work, run only those of the modules you
+change. Most files take a few seconds. For example, for a change to how web server logs are read:
+
+```sh
+CAKE_HOME="$(mktemp -d)" python3 -I -m unittest discover -s tests -p "test_log*.py"
+```
+
+For a change to the local pages, also run, in `web/`:
 
 ```sh
 npm ci --ignore-scripts

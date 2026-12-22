@@ -19,10 +19,44 @@ iframe { width: 100%; height: 160px; border: 0; }
 <label for="secret">Marked data-cake-private (not recorded at all)</label><input id="secret" type="text" data-cake-private>
 <label for="pw">Password (not recorded at all)</label><input id="pw" type="password">
 <label for="cc">Card number, autocomplete cc-number (not recorded at all)</label><input id="cc" type="text" autocomplete="cc-number">
+<label for="cc-billing">Card number of a billing section, in capitals (not recorded at all)</label><input id="cc-billing" type="text" autocomplete="section-pay billing CC-Number">
 <label for="notes">Notes (a textarea: masked)</label><textarea id="notes"></textarea>
 <p>Editable text (contenteditable: masked like an input)</p><div id="note" contenteditable="true"></div>
 <p>A payment form inside a frame</p>
 <iframe id="pay" src="/pages/pay-frame.html" title="Payment"></iframe>
+<p>A component whose private part holds another component: the field is two shadow roots deep (not recorded at all)</p>
+<div id="component"></div>
+<!-- document.host is this form, as a shadow root's host is its component: nothing around it is private for that -->
+<form name="host" data-cake-private></form>
+<p>A letter in a frame that is editable as a whole (designMode: masked like an editable element)</p>
+<iframe id="letter" title="Letter"></iframe>
+<p>Private parts that say something only once the page runs: a component that is private itself, a frame of this site,
+and a part made private while it is open (not recorded at all from then on)</p>
+<div id="late" data-cake-private></div>
+<iframe id="own" title="Private frame" data-cake-private></iframe>
+<div id="turned"><p>Shown at first</p></div>
 <p><button id="press" type="button">Press me</button> <a id="shop" href="/demo">Go to the shop</a></p>
+<script>
+  var shadow = document.getElementById('component').attachShadow({ mode: 'open' })
+  shadow.innerHTML = '<div data-cake-private><div id="part"></div></div>'
+  shadow.getElementById('part').attachShadow({ mode: 'open' }).innerHTML = '<label>Nested <input id="nested" type="text"></label>'
+  document.getElementById('letter').contentDocument.designMode = 'on'
+  // What the private parts say once the recording runs: the test's canary.
+  window.tellPrivateParts = function (text) {
+    var late = document.getElementById('late').attachShadow({ mode: 'open' })
+    late.innerHTML = '<p></p><input>'
+    late.querySelector('p').textContent = text
+    late.querySelector('input').value = text
+    document.getElementById('own').contentDocument.body.textContent = text
+    shadow.getElementById('part').shadowRoot.getElementById('nested').value = text
+    var turned = document.getElementById('turned')
+    turned.setAttribute('data-cake-private', '')
+    turned.firstChild.firstChild.data = text
+    turned.firstChild.title = text
+    setTimeout(function () {
+      late.querySelector('p').firstChild.data = text + ' again'
+    }, 100)
+  }
+</script>
 </body>
 </html>

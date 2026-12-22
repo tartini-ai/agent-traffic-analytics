@@ -36,6 +36,7 @@
         "sha256": "ed094ea321235eddfeba07e46694ca2bab8c33b6db2c4b37f48cab306f70065b"
       },
       {"file": "static/src/util.js", "wrap": "scoped"},
+      {"file": "static/src/privacy.js", "wrap": "scoped"},
       {"file": "static/src/session.js", "wrap": "scoped"},
       {"file": "static/src/visitor.js", "wrap": "scoped"},
       {"file": "static/src/identify.js", "wrap": "scoped"},
@@ -149,6 +150,7 @@
       "frame_history_writes": 300,
       "frame_burst_writes": 50,
       "frame_burst_gap_ms": 20,
+      "frame_window_ms": 9000,
       "probe_attr": "data-cake-probe",
       "cdp_rounds": 3,
       "cdp_message": "cake probe",

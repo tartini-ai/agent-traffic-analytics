@@ -1,6 +1,8 @@
 // The consent cases for the cake.js browser tests (checked by
 // tests/test_privacy_recording.py), run by drive.mjs on tests/browser/pages/consent.html: a consent bar whose Accept
 // calls window.cake.start() and whose Reject calls window.cake.stop() (cake.js has data-consent="required").
+//   consent_waiting               not answered, on a page whose tag says data-consent="Required": HTML reads its own
+//                                 attributes' words in any case
 //   consent_reject                refused at once
 //   consent_accept_reject         accepted, two presses, refused
 //   consent_accept                accepted, then a second page (the "yes" is remembered)
@@ -115,6 +117,19 @@ async function holdUploads(page) {
 }
 
 export function consentScenarios(base) {
+  async function consentWaiting(page, log) {
+    await page.route((url) => url.pathname === '/pages/consent.html', async (route) => {
+      const answer = await route.fetch()
+      const html = (await answer.text()).replace('data-consent="required" defer', 'data-consent="Required" defer')
+      await route.fulfill({ response: answer, body: html })
+    })
+    await page.goto(base + '/pages/consent.html')
+    log.consent = await page.getAttribute('script[data-consent]', 'data-consent')
+    await page.click('#press')
+    await sleep(2500) // longer than the shortest send interval
+    log.visit_id = await visitId(page)
+  }
+
   async function consentReject(page, log) {
     await page.goto(base + '/pages/consent.html')
     await sleep(800)
@@ -194,6 +209,7 @@ export function consentScenarios(base) {
   }
 
   return {
+    consent_waiting: consentWaiting,
     consent_reject: consentReject,
     consent_accept_reject: consentAcceptReject,
     consent_accept: consentAccept,

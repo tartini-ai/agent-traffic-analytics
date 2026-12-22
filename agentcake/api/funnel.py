@@ -6,13 +6,16 @@ counts every visit the Paths table counts at its path, also one whose records th
 AgentCake before 0.6.5 stored them with zstd; lzma, on a Python built without it); the later ones follow its page
 history from a view of the first step, and the answer says how many of the first step's visits cannot be followed so
 (unreadable: one of their tabs has page records in such a codec), so its conversions can be read for what they are.
+
+A step's path is matched as the browser writes it (shop_pages.opened), and the answer names it as it was asked for:
+/café, as the address bar shows it, is the /caf%C3%A9 a page view's path holds.
 """
 from heapq import merge
 from http import HTTPStatus
 from itertools import groupby
 from operator import itemgetter
 
-from agentcake import config, judging, streams, timezone, web_time
+from agentcake import config, judging, shop_pages, streams, timezone, web_time
 from agentcake.api import answers, periods, visits, web
 
 MIN_STEPS = 2  # protocol: the report compares at least two steps
@@ -40,8 +43,9 @@ def report(con, scope, steps):
     """{"steps": counts by step and verdict, "unreadable": how many of the first step's visits cannot be followed}
     (see the module docstring); a view can advance the visit by at most one step."""
     counts = [{"path": path, **dict.fromkeys(web.COUNTED, 0)} for path in steps]
+    paths = [shop_pages.opened(path) for path in steps]
     unreadable = 0
-    candidates = web.visiting(scope, steps[0])
+    candidates = web.visiting(scope, paths[0])
     for (_, verdict), tabs in groupby(_tabs(con, candidates), key=itemgetter(0, 1)):
         tabs = list(tabs)
         counts[0][verdict] += 1  # a view of the first step, as the Paths table counts it (see the module docstring)
@@ -50,7 +54,7 @@ def report(con, scope, steps):
                      for _, _, tab, url, start in tabs]
         step = 0
         for _, path in merge(*histories, key=itemgetter(0)):
-            if path == steps[step]:
+            if path == paths[step]:
                 if step:
                     counts[step][verdict] += 1
                 step += 1

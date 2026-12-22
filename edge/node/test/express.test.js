@@ -62,6 +62,14 @@ test("the entry survives a handler that writes its own Server-Timing with setHea
       res.writeHead(200, "OK", ["Content-Type", "text/html", "Server-Timing", "db;dur=53"])
       res.end("<p>ok</p>")
     },
+    "writeHead with the headers third and no status message": (req, res) => {
+      res.writeHead(200, undefined, { "Content-Type": "text/html", "Server-Timing": "db;dur=53" })
+      res.end("<p>ok</p>")
+    },
+    "writeHead with the headers third and a null status message": (req, res) => {
+      res.writeHead(200, null, ["Content-Type", "text/html", "Server-Timing", "db;dur=53"])
+      res.end("<p>ok</p>")
+    },
   }
   for (const [why, handler] of Object.entries(handlers)) {
     await withServer(mount(), handler, async (origin) => {
@@ -69,6 +77,42 @@ test("the entry survives a handler that writes its own Server-Timing with setHea
       assert.match(timing, /db;dur=53/, `${why}: the site's own entry is kept`)
       assert.equal(cakeEntries(timing).length, 1, `${why}: and cake's is there once`)
     })
+  }
+})
+
+test("a page that gives writeHead a list of pairs, as [...response.headers] makes one, still opens", async () => {
+  const pairs = (req, res) => {
+    res.writeHead(200, [...new Headers({ "Content-Type": "text/html", "Server-Timing": "db;dur=53", "X-Own": "1" })])
+    res.end("<p>ok</p>")
+  }
+  await withServer(mount(), pairs, async (origin) => {
+    const res = await send(origin, "/")
+    assert.equal(res.status, 200)
+    assert.equal(res.headers["x-own"], "1")
+    assert.equal(res.headers["content-type"], "text/html")
+    assert.match(res.headers["server-timing"], /db;dur=53/, "the site's own entry is kept")
+    assert.equal(cakeEntries(res.headers["server-timing"]).length, 1, "and cake's is there once")
+  })
+})
+
+test("a header that a page gives writeHead more than once goes out with all its values, as without cake", async () => {
+  const own = [["Content-Type", "text/html"], ["Set-Cookie", "session=1; Path=/"], ["set-cookie", "cart=2; Path=/"],
+    ["Link", "</a.css>; rel=preload"], ["Link", "</b.css>; rel=preload"]]
+  const heads = { pairs: own, "a flat list": own.flat(), "a list with two values": ["Content-Type", "text/html", "Link",
+    own[3][1], "Link", own[4][1], "Set-Cookie", [own[1][1], own[2][1]]],
+    "an object with two spellings": { "Set-Cookie": own[1][1], "set-cookie": own[2][1], Link: [own[3][1], own[4][1]] } }
+  for (const [why, head] of Object.entries(heads)) {
+    const handler = (req, res) => {
+      res.writeHead(200, head)
+      res.end("<p>ok</p>")
+    }
+    for (const middleware of [(req, res, next) => next(), mount()]) {
+      await withServer(middleware, handler, async (origin) => {
+        const { headers } = await send(origin, "/")
+        assert.deepEqual(headers["set-cookie"], ["session=1; Path=/", "cart=2; Path=/"], why)
+        assert.equal(headers.link, "</a.css>; rel=preload, </b.css>; rel=preload", why)
+      })
+    }
   }
 })
 
@@ -240,9 +284,15 @@ test("noStore makes HTML private and unstored, and leaves every other type alone
     res.writeHead(200, { "Content-Type": "text/html", "Cache-Control": "public, max-age=600" })
     res.end("<p>cached</p>")
   }
-  await withServer(mount({ noStore: true }), cachedPage, async (origin) => {
-    assert.equal((await send(origin, "/")).headers["cache-control"], fixed.no_store_value)
-  })
+  const headersThird = (req, res) => {
+    res.writeHead(200, undefined, { "Content-Type": "text/html", "Cache-Control": "public, max-age=600" })
+    res.end("<p>cached</p>")
+  }
+  for (const handler of [cachedPage, headersThird]) {
+    await withServer(mount({ noStore: true }), handler, async (origin) => {
+      assert.equal((await send(origin, "/")).headers["cache-control"], fixed.no_store_value, handler.name)
+    })
+  }
   await withServer(mount({ noStore: true }), json, async (origin) => {
     assert.equal((await send(origin, "/data")).headers["cache-control"], "max-age=60")
   })

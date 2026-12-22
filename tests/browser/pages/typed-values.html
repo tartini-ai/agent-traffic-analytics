@@ -1,0 +1,257 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>What fields hold</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="Color-Scheme" content="light">
+<meta name="csrf-token" content="[meta first]">
+<!-- Every way a page holds what nobody may read in a replay, each with a word of its own
+     (tests/browser/test_own_site_typed_values.py): [kind moment]. The moments: first, in the page as it opens; early,
+     emptied before cake.js runs; late, emptied once it runs; set, by a script once it runs; added, with an element
+     that appears then. ?frame=<name> is a page of this site shown in a frame, with cake.js of its own. -->
+<script src="/cake.js" data-site="{{SITE_KEY}}" defer></script>
+<style>
+body { font: 14px system-ui, sans-serif; margin: 8px; }
+iframe { width: 300px; height: 50px; border: 1px solid #ccc; }
+[contenteditable] { min-height: 20px; border: 1px solid #ccc; }
+</style>
+</head>
+<body>
+<x-card><template shadowrootmode="open">
+  <p>[declared public]</p><p data-cake-private>[declared private]</p>
+</template></x-card>
+<template><p>[template first]</p></template>
+<script>
+  // What a field of each type takes, unlike anything else on the page. The month, the week and the time are their own.
+  var FILLED = {
+    text: '[text kept]', search: '[search kept]', email: 'kept@email.example', tel: '[tel kept]',
+    url: 'https://url-kept.example/', number: '8314159265', date: '3021-04-05', month: '3022-06', week: '3023-W07',
+    time: '13:57:24.680', 'datetime-local': '3024-08-09T10:11', textarea: '[textarea kept]'
+  }
+
+  function word(kind, moment) {
+    return '[' + kind + ' ' + moment + ']'
+  }
+
+  function add(html) {
+    document.body.insertAdjacentHTML('beforeend', html)
+    return document.body.lastElementChild
+  }
+
+  function filled(type, moment) {
+    var value = FILLED[type].replace('kept', moment)
+    return add(type === 'textarea' ? '<textarea>' + value + '</textarea>'
+      : '<input type="' + type + '" step="any" value="' + value + '">')
+  }
+
+  function hidden(moment) {
+    return add('<input type="hidden" value="' + word('hidden', moment) + '">')
+  }
+
+  function component(moment) {
+    return add('<x-field value="' + word('component', moment) + '"></x-field>')
+  }
+
+  // The document of a frame whose page is written into the frame's own tag.
+  function source(moment) {
+    return '<p>' + word('source public', moment) + '</p><p data-cake-private>' + word('source private', moment) +
+      '</p><textarea>' + word('source field', moment) + '</textarea>'
+  }
+
+  // An editor in a frame, as older ones are: all of its page can be edited, and nothing in it says so. What is written
+  // there holds a form with the name of the property that tells.
+  function editorInFrame() {
+    document.body.append(document.createElement('iframe'))
+    document.body.lastElementChild.srcdoc = '<script>document.designMode = "on"<\/script>' +
+      '<form name="designMode"></form><p class="in-frame-editor" title="' + word('frame editor', 'title') + '">' +
+      word('frame editor', 'text') + ' <a href="https://pasted.example/frame-editor-link">a link</a></p>'
+  }
+
+  function sourced(moment) {
+    var el = document.createElement('iframe')
+    el.srcdoc = source(moment)
+    document.body.append(el)
+    return el
+  }
+
+  // What an element's attributes hold for the page's own scripts: data as JSON (a long one is not read, and one may be
+  // indented, percent-encoded, in base64 or behind a name, as WordPress writes it), HTML with a private part in it,
+  // code, files to download, and tokens: signed ones, as Phoenix LiveView has them, and by the attribute's name.
+  function attribute(el, moment) {
+    var state = { data: { password: word('state', moment) } }
+    var text = JSON.stringify(state)
+    var code = 'void ' + JSON.stringify(word('code', moment))
+    var file = word('file', moment)
+    var token = btoa('signed in with ' + word('token', moment)).replace(/=/g, '')
+    var held = {
+      'wire:snapshot': text, 'data-list': JSON.stringify([state]), 'data-long': JSON.stringify([text.repeat(50)]),
+      'data-encoded': encodeURIComponent(text), 'data-encoded-2': encodeURIComponent(JSON.stringify([state], null, 2)),
+      'data-token': btoa(text), 'data-indented': btoa(JSON.stringify(state, null, 2)),
+      'data-wp-context': 'a-site/form::' + text, 'data-wp-long': 'a-site/form::' + JSON.stringify([text.repeat(50)]),
+      'data-wp-class--open': 'a-site/form::state.isOpen',
+      'data-bs-content': 'Signed in as <b data-cake-private>' + word('state', moment) + '</b>',
+      onclick: code, '@click': code, 'x-data': '{ email: ' + JSON.stringify(word('code', moment)) + ' }',
+      'data-ng-init': 'email = ' + JSON.stringify(word('code', moment)), 'data-bind': 'text: ' + word('code', moment),
+      'data-phx-static': 'SFMyNTY.' + token + '.' + 'x'.repeat(43), 'data-csrf': token, 'signed-stream-name': token,
+      'data-session': 'open',
+      // What styles go by, or the page shows: not source.
+      title: '{' + word('title', moment) + '}', 'data-label': '{' + word('label', moment) + '}',
+      'x-placement': 'bottom-start'
+    }
+    Object.keys(held).forEach(function (name) {
+      if (name !== '@click') return el.setAttribute(name, held[name])
+      // Only the parser takes such a name, in some browsers.
+      var parsed = document.createElement('div')
+      parsed.innerHTML = '<i ' + name + '=\'' + held[name] + '\'></i>'
+      el.setAttributeNode(parsed.firstChild.removeAttributeNode(parsed.firstChild.attributes[0]))
+    })
+    ;['javascript:' + code, 'data:text/csv,' + file, 'data:image/gif;base64,R0lGODlhAQABAAAAACw=#' + file]
+      .forEach(function (address, i) {
+        el.children[i].setAttribute('href', address)
+      })
+    // A picture's address may not say what it is.
+    el.lastChild.src = 'data:application/octet-stream;base64,R0lGODlhAQABAAAAACw=#' + word('image', moment)
+    return el
+  }
+
+  function attributed(moment) {
+    return attribute(add('<div class="[&_a]:underline"><a>code</a><a download>table</a><a download>drawing</a><img>' +
+      '</div>'), moment)
+  }
+
+  // A frame, an object and an embed whose address holds their page, and an object whose address holds a picture.
+  function addressed(moment) {
+    var page = 'data:text/html,' + word('source data', moment)
+    add('<object data="' + page + '"></object><embed src=" ' + page + '">')
+    var picture = 'data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22/%3E#' + word('picture', moment)
+    add('<object data="' + picture + '"></object>')
+    return add('<iframe src="' + page + '"></iframe>')
+  }
+
+  // The same value in capitals: not editable, as the page says, and a password field, in a page of XML too.
+  function capitals() {
+    add('<p contenteditable="FALSE">' + word('capitals', 'public') + '</p>')
+    var page = '<html xmlns="http://www.w3.org/1999/xhtml"><body><input type="PASSWORD" name="' +
+      word('capitals', 'password') + '"/><script type="application/json">' + word('script', 'in a page of XML') +
+      '<\/script><p onClick="void \'' + word('code', 'in capitals') + '\'" Data-State="[&quot;' +
+      word('state', 'in capitals') + '&quot;]" SrcDoc="' + word('source', 'in capitals') + '">XML</p>' +
+      '<p><![CDATA[' + word('cdata', 'in a page of XML') + ']]></p>' +
+      '<p contenteditable="true"><![CDATA[' + word('cdata', 'edited') + ']]></p></body></html>'
+    add('<iframe></iframe>').src = URL.createObjectURL(new Blob([page], { type: 'application/xhtml+xml' }))
+  }
+
+  // An SVG file put into the page, as many sites do with their icons: its styles and its text are in CDATA sections.
+  function svgFile() {
+    var file = '<svg xmlns="http://www.w3.org/2000/svg" width="200" height="20">' +
+      '<style><![CDATA[.in-file { fill: rgb(1, 2, 3) }]]></style>' +
+      '<text class="in-file" y="15"><![CDATA[' + word('cdata', 'in a file') + ']]></text></svg>'
+    var read = new DOMParser().parseFromString(file, 'image/svg+xml')
+    document.body.append(document.importNode(read.documentElement, true))
+  }
+
+  // What a browser without scripts would show.
+  function scriptless(moment) {
+    return add('<noscript><p data-cake-private>' + word('noscript private', moment) + '</p><input value="' +
+      word('noscript field', moment) + '"></noscript>')
+  }
+
+  // Source too: a comment, and the data a script element holds, one in a picture's page (SVG) among them.
+  function data(tag, moment) {
+    return '<script type="application/json">' + word(tag, moment) + '<\/script>'
+  }
+
+  function sources(moment) {
+    var comment = document.createComment('<p data-cake-private>' + word('comment', moment) + '</p>')
+    document.body.append(comment)
+    add('<svg width="9" height="9">' + data('svg script', moment) + '</svg>')
+    return { comment: comment, script: add(data('script', moment)).firstChild }
+  }
+
+  // An element whose shadow tree holds html; its root.
+  function shadow(html, mode) {
+    var root = add('<x-card></x-card>').attachShadow({ mode: mode || 'open' })
+    root.innerHTML = html
+    return root
+  }
+
+  function build() {
+    add('<p>' + word('public', 'text') + '</p>')
+    add('<input type="submit" value="' + word('public', 'button') + '">')
+    hidden('first')
+    window.hiddenSet = add('<input type="hidden">')
+    window.hiddenAttribute = add('<input type="hidden">')
+    component('first')
+    window.componentSet = add('<x-field></x-field>')
+    window.emptied = Object.keys(FILLED).map(function (type) {
+      filled(type, 'early').value = ''
+      return filled(type, 'late')
+    })
+    add('<input type="checkbox" checked value="' + word('box', 'ticked') + '">')
+    add('<input type="radio" value="' + word('box', 'chosen') + '">').checked = true
+    add('<input type="file" id="file">')
+    sourced('first')
+    window.sourceSet = sourced('early')
+    addressed('first')
+    capitals()
+    svgFile()
+    scriptless('first')
+    window.scriptlessSet = scriptless('early')
+    sources('first')
+    window.sourcesSet = sources('early')
+    attributed('first')
+    window.attributesSet = attributed('early')
+    window.editor = add('<div contenteditable="true"></div>')
+    editorInFrame()
+    ;['private', 'public'].forEach(function (who) {
+      var mark = who === 'private' ? ' data-cake-private' : ''
+      add('<iframe' + mark + ' src="' + location.pathname + '?frame=' + who + '"></iframe>')
+      var host = shadow('<div' + mark + '><slot></slot></div>').host
+      host.textContent = word('slot', who)
+    })
+    var closed = shadow('<input type="password"><input autocomplete="cc-number">' +
+      '<div data-cake-private><input></div>', 'closed')
+    window.fields = {
+      public: add('<input>'),
+      'password shown': add('<input type="password">'),
+      'password shown midway': add('<input type="password">'),
+      'password as text': add('<input type="text" autocomplete="current-password">'),
+      'new password as text': add('<input type="text" autocomplete="section-a new-password">'),
+      'password in a closed component': closed.children[0],
+      'card in a closed component': closed.children[1],
+      'private part of a closed component': closed.querySelector('div input')
+    }
+  }
+
+  // Once cake.js records.
+  function change() {
+    hiddenSet.value = word('hidden', 'set')
+    hiddenAttribute.setAttribute('value', word('hidden', 'attribute'))
+    hidden('added')
+    componentSet.setAttribute('value', word('component', 'set'))
+    component('added')
+    emptied.forEach(function (field) { field.value = '' })
+    sourceSet.srcdoc = source('set')
+    sourced('added')
+    addressed('added')
+    scriptlessSet.firstChild.data = '<p data-cake-private>' + word('noscript private', 'set') + '</p>'
+    scriptless('added')
+    sourcesSet.comment.data = word('comment', 'set')
+    sourcesSet.script.data = word('script', 'set')
+    sources('added')
+    attribute(attributesSet, 'set')
+    attributed('added')
+    document.querySelector('meta[name=csrf-token]').content = word('meta', 'set')
+    add('<meta name="user" content="' + word('meta', 'added') + '">')
+    editor.focus()
+    document.execCommand('insertHTML', false, '<p title="' + word('pasted', 'title') + '">' + word('pasted', 'text') +
+      ' <a href="https://pasted.example/pasted-link">a link</a> <img alt="' + word('pasted', 'alt') +
+      '" src="data:image/gif;base64,R0lGODlhAQABAAAAACw=#' + word('pasted', 'image') + '"></p>')
+  }
+
+  var frame = new URLSearchParams(location.search).get('frame')
+  if (frame) add('<p>' + word('frame', frame) + '</p>')
+  else build()
+</script>
+</body>
+</html>

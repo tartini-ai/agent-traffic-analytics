@@ -27,6 +27,14 @@ session (only then are its stored records read).
     fill(con, session_id, records, rows, url)   a session recorded before this: records, its stored (stream,
                                            record, page view) triples, oldest first; rows, batch_rows(); url, its
                                            landing address
+    cleaned(con, session_id, records)      the cleaning of stored data changed these page and path records of the
+                                           session, [(record, as it is now)]: each one's page view moves to the path
+                                           the record holds now, as many as there are (web_props.cleaned)
+    address_cleaned(con, session_id, url, kept)   url_cleanup.py changed one of its addresses: all the session's page
+                                           views of its path move to the path of kept
+                                           Where either changes a path, the session's likely intent, whose reasons name
+                                           a page by its path (intent.py), is worked out again: no write that SQLite
+                                           sees makes it stale (schema.sql)
     page_history(con, session_id, url, start, skip_missing=False) -> [(time, path)]: the timed history of a tab
                                            with counted views; skip_missing, what can be read (streams.readable_events)
     active(first_t, last_t, hidden_ms, hidden_since) -> (active_ms, total_ms) or None without a time
@@ -52,6 +60,7 @@ import json
 from collections import Counter, namedtuple
 
 from agentcake import addresses, streams
+from agentcake.upload import well_formed
 from agentcake.datafiles import load
 
 SCRIPT = load("data/cakejs.json")["script"]
@@ -95,6 +104,26 @@ def fill(con, session_id, records, rows, url=None):
     con.execute("UPDATE session_web SET first_t=?, last_t=?, hidden_ms=?, hidden_since=?, vis_t=?, vis_pv=? "
                 "WHERE session_id=?", (*_kept_span(con, session_id), hidden_ms, since,
                                        changes[-1][0] if changes else None, shown, session_id))
+
+
+def cleaned(con, session_id, records):
+    """Move each page view that a page or path record gave to the path the record holds now (see the docstring): views
+    of two paths that become one are added up. One that is no longer there (moved with its address) stays moved."""
+    moved = Counter((_own_path(record), _own_path(now)) for record, now in records if record.get("ty") in (PAGE, PATH))
+    moved = {(path, kept): count for (path, kept), count in moved.items() if path and kept and path != kept}
+    for (path, kept), count in moved.items():
+        _move_views(con, session_id, path, kept, count)
+    if moved:
+        _intent_stale(con, session_id)
+
+
+def address_cleaned(con, session_id, url, kept):
+    """Move the session's page views of an address's path to the path of kept, the address as it is now: all of them,
+    as an address stands for each page view that a record without a path of its own, or fill(), took from it."""
+    path, now = _path(url), _path(kept)
+    if path != now:
+        _move_views(con, session_id, path, now)
+        _intent_stale(con, session_id)
 
 
 def batch_rows(con, session_id):
@@ -223,15 +252,30 @@ def _add_views(con, session_id, counted):
                     "UPDATE SET views=views+excluded.views", [(session_id, path, n) for path, n in counted.items()])
 
 
+def _move_views(con, session_id, path, kept, count=None):
+    """Move count of the session's page views of path (all of them for None) to kept, as many as it has."""
+    found = con.execute("SELECT views FROM web_paths WHERE session_id=? AND path=?", (session_id, path)).fetchone()
+    views = (found[0] if count is None else min(found[0], count)) if found else 0
+    if views > 0:
+        con.execute("UPDATE web_paths SET views=views-? WHERE session_id=? AND path=?", (views, session_id, path))
+        con.execute("DELETE FROM web_paths WHERE session_id=? AND path=? AND views <= 0", (session_id, path))
+        _add_views(con, session_id, {kept: views})
+
+
+def _intent_stale(con, session_id):
+    con.execute("INSERT INTO intent_only_changed SELECT visit_id FROM session_web WHERE session_id=?", (session_id,))
+
+
 def _path_of(record, url):
     """The path of a page view: its record's own (a path record's, a page record's), else its address's."""
     return _own_path(record) or _path(url)
 
 
 def _own_path(record):
-    """A record's own path: its p when that is text and not empty (an upload's p may be anything), else None."""
+    """A record's own path: its p when that is text and not empty (an upload's p may be anything), else None. Half
+    of a character beyond U+FFFF in it is U+FFFD (upload.well_formed)."""
     path = record.get("p")
-    return path if isinstance(path, str) and path else None
+    return well_formed(path) if isinstance(path, str) and path else None
 
 
 def _path(url):

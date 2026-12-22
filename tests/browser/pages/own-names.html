@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>A page with names that the browser has too</title>
+<style>button { position: fixed; left: 0; top: 0; width: 200px; height: 40px; }</style>
+<!-- What the page calls by such names is its own. tests/browser/test_own_site_names.py gives them in the address:
+     ?class=Node,Blob&let=innerWidth, ?function=Node, ?blocked=Audio, ?img=body,referrer (or form, or iframe),
+     ?unknown=:read-write, ?text=toString, ?list=find, or ?wrapped=nodes. -->
+<script>
+  // A class or a variable (let) leaves the window's property of that name as it is; a function takes its place. An ad
+  // blocker may have a script stop as it reads one (blocked). An older browser doesn't know every selector (unknown).
+  // Every object may tell what it holds where a page puts it in a sentence (text). A list may find a value's place, or
+  // false (list): pages had this of their own before the browsers had a find.
+  var forms = { class: 'class NAME {}', let: "let NAME = 'menu'", function: 'function NAME() {}',
+    blocked: "Object.defineProperty(window, 'NAME', { get: function () { throw new ReferenceError('NAME') } })",
+    unknown: 'var find = DocumentFragment.prototype.querySelector; DocumentFragment.prototype.querySelector = ' +
+      "function (list) { if (list.includes('NAME')) throw new SyntaxError(list); return find.call(this, list) }",
+    text: 'Object.prototype.NAME = function () { return JSON.stringify(this) }',
+    list: 'Array.prototype.NAME = function (value) { return this.indexOf(value) >= 0 && this.indexOf(value) }' }
+  // A picture, a form or a frame takes the place of the document's property of its name (document.body).
+  var elements = { img: '<img name="NAME" alt="">', form: '<form name="NAME"></form>',
+    iframe: '<iframe name="NAME" width="9" height="9"></iframe>' }
+
+  function written(kinds) {
+    return Array.from(new URLSearchParams(location.search), function (asked) {
+      return asked[0] in kinds ? asked[1].split(',').map(function (name) {
+        return kinds[asked[0]].replaceAll('NAME', name)
+      }).join('\n') : ''
+    }).join('\n')
+  }
+
+  var named = written(elements)
+  var script = document.createElement('script')
+  script.text = written(forms)
+  document.head.append(script)
+
+  // A library may give scripts an object of its own in each node's place, which the browser's own functions refuse
+  // (wrapped): what createElement makes, what an event and a change of the page tell of, as webcomponents.js 0.7 does
+  // for its Shadow DOM.
+  function Wrapped(node) { this.node = node }
+  function wrap(node) {
+    for (let name in node) {
+      if (name in Wrapped.prototype) continue
+      Object.defineProperty(Wrapped.prototype, name, typeof node[name] === 'function'
+        ? { value: function () { return this.node[name].apply(this.node, arguments) } }
+        : { get: function () { return this.node[name] }, set: function (value) { this.node[name] = value } })
+    }
+    return node instanceof Node ? new Wrapped(node) : node
+  }
+  function wrapAll() {
+    ['createElement', 'createTextNode'].forEach(function (name) {
+      var make = Document.prototype[name]
+      Document.prototype[name] = function () { return wrap(make.apply(this, arguments)) }
+    })
+    var appendChild = Node.prototype.appendChild
+    HTMLBodyElement.prototype.appendChild = function (child) { return appendChild.call(this, child.node || child) }
+    var listen = window.addEventListener
+    window.addEventListener = document.addEventListener = function (type, tell, options) {
+      listen.call(this, type, function (event) {
+        tell(new Proxy(event, { get: function (event, name) {
+          var value = event[name]
+          return typeof value === 'function' ? value.bind(event) : name === 'target' ? wrap(value) : value
+        } }))
+      }, options)
+    }
+    var Observer = window.MutationObserver
+    window.MutationObserver = function (tell) {
+      return new Observer(function (changes) {
+        tell(changes.map(function (change) {
+          return { type: change.type, target: wrap(change.target), attributeName: change.attributeName,
+            addedNodes: Array.from(change.addedNodes, wrap), removedNodes: Array.from(change.removedNodes, wrap) }
+        }))
+      })
+    }
+  }
+  if (location.search.includes('wrapped=')) wrapAll()  // the page may have a URLSearchParams of its own by now
+</script>
+<script src="/cake.js" data-site="{{SITE_KEY}}" defer></script>
+</head>
+<body>
+<p>[public text]</p>
+<p data-cake-private>[private text]</p>
+<section id="card" data-cake-private></section>
+<form name="URL" id="order">
+<button type="button" onclick="change()">[public button]</button>
+<img name="URL" alt=""><input type="hidden" name="id">
+</form>
+<div id="named"></div>
+<iframe id="letter"
+  srcdoc="<script>document.designMode = 'on'</script><img name='designMode' alt=''><p>one</p>"></iframe>
+<img id="said" alt="">
+<script>
+  document.getElementById('card').attachShadow({ mode: 'open' }).innerHTML = '<b>[private component]</b>'
+  var text = document.querySelector('p')
+  var inside = document.getElementById('card').shadowRoot.querySelector('b')
+  var letter = document.getElementById('letter')
+  var said = document.getElementById('said')
+  document.getElementById('named').innerHTML = named
+
+  // What the visitor writes in the editor: a page with elements of any name.
+  function write(when) {
+    letter.contentWindow.document.querySelector('p').insertAdjacentHTML('afterend', '<p title="[private title ' + when +
+      ']">[private letter] <a href="https://pasted.example/private-link">a link</a></p>')
+  }
+  letter.onload = function () { write('first') }
+
+  function change() {
+    text.textContent = '[public later]'
+    inside.textContent = '[private later]'
+    write('later')
+    said.src = '/said-' + typeof (window.cake || {}).identify
+  }
+</script>
+</body>
+</html>

@@ -157,6 +157,14 @@ class Refresh(unittest.TestCase):
         self.assertEqual([release[key] for key in ("version", "iana", "zones", "listed")], ["2099.1", "2099a", 3, 1])
         self.assertEqual(sorted(os.listdir(self.folder)), ["timezones.json", "zoneinfo"], "no scratch folder left")
 
+    def test_a_zones_other_names_are_listed_with_its_countries(self):
+        """A name is another one of a zone in zone.tab when it is compiled to the same bytes (US/Pacific here, and not
+        the area-wide PST, though it is too)."""
+        pacific = compiled("America/Los_Angeles")
+        self.refresh(pypi(wheel(dict(ZONES, **{"US/Pacific": pacific, "PST": pacific}))))
+        with open(self.timezones, encoding="utf-8") as f:
+            self.assertEqual(json.load(f)["other_names"], {"US/Pacific": ["US"]})
+
     def test_a_wheel_without_the_sha256_pypi_publishes_writes_nothing(self):
         fetch = pypi(wheel())
         with self.assertRaisesRegex(build_zoneinfo.RefreshError, "sha256"):

@@ -188,9 +188,10 @@ class AgentcakeEdgeToken(unittest.TestCase):
         edge = edge_token.EDGE
         for key in ("token_prefix", "payload_version", "entry_name", "token_id_bytes", "page_method", "page_dest", "page_type",
                     "markdown_type", "verdict_types", "verdict_id_max", "verdict_reasons_max", "version_max",
-                    "secret_trim_chars"):  # what is taken off around a secret: one secret, one key on both sides
+                    "secret_trim_chars",  # what is taken off around a secret: one secret, one key on both sides
+                    "cut"):  # what the token says is compared with what the upload shows, cut alike
             self.assertEqual(edge[key], node["fixed"][key], key)
-        for key in ("cut", "max_header_names", "skip_extensions"):
+        for key in ("max_header_names", "skip_extensions"):
             self.assertEqual(edge[key], node["options"][key], key)
         for role, name in edge["headers"].items():
             self.assertEqual(name, node_headers[role], role)

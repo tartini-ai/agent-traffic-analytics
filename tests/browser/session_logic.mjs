@@ -49,6 +49,7 @@ function make(options = {}) {
     replay: { snapshot: () => log.push(['snapshot']) },
     source: { fields: () => ({ rd: 'www.example.org', utm: {}, ck: [], lang: 'en-US', tzo: 0 }) },
     visitor: { follow: () => follow },
+    own: (node, name) => node[name],
     listen: (target, type, fn) => listeners.push({ target, type, fn })
   }
   const window = { name: 'window' }

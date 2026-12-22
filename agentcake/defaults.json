@@ -1,7 +1,7 @@
 {
   "port": {"default": 7878, "about": "Port of the local page, which only ever listens on 127.0.0.1. $CAKE_PORT overrides it."},
   "site_key": {"default": null, "type": "str", "pattern": "ck_[A-Za-z0-9_]{3,40}", "about": "Made on first start; the page script sends it with every visit."},
-  "site_domain": {"default": "", "pattern": "[\\w-]+(\\.[\\w-]+)*(:[0-9]{1,5})?", "about": "Your website's domain, without https:// (setup --print --site, or the settings page): uploads from another site are kept but left out of the dashboard."},
+  "site_domain": {"default": "", "pattern": "[A-Za-z0-9_-]+(\\.[A-Za-z0-9_-]+)*(:[0-9]{1,5})?", "domain": true, "about": "Your website's domain, without https:// (setup --print --site, or the settings page): uploads from another site are kept but left out of the dashboard."},
   "site_dir": {"default": "", "about": "Your website's code folder (setup --print --site, doctor)."},
   "framework": {"default": "", "about": "Your website's framework, as setup --print --site detected it."},
   "site_url": {"default": "", "pattern": "https?://[^\\s/?#]+[^\\s]*", "about": "A page of your website that doctor opens to check that it loads cake.js and that its response carries the server middleware's token, e.g. http://localhost:3000/ for a dev server or https://example.com/ for the live site; empty: doctor reads the site's files only (setup --print --site)."},

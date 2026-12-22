@@ -4,12 +4,13 @@
 
 Chromium (tests/browser/drive.mjs) types a made-up canary string into every kind of field on a test page (an ordinary
 input, a data-cake-private input, a password, a payment card field, a textarea, an editable element, the fields of a
-payment form in a frame) and a made-up card number only this run knows into the card fields, then checks out in the
-demo shop with the canary and the test card 4242 4242 4242 4242. Every upload the stand-in collector received is then
-searched: the canary, this run's card number and 4242 4242 4242 4242 appear nowhere (the shop's checkout no longer
-prints a card number, so the search makes no exception); no record holds a key's name or a typed value; private
-fields send nothing typed. Then the three consent cases on a page with
-a consent bar (data-consent="required"): refused at once, nothing is sent; accepted and refused later, from the
+payment form in a frame, a field in the private part of a component, a document in design mode) and a made-up card
+number only this run knows into the card fields, has the page show the canary in private parts once it runs, then checks
+out in the demo shop with the canary and the test card 4242 4242 4242 4242. Every upload the stand-in collector received
+is then searched: the canary, this run's card number and 4242 4242 4242 4242 appear nowhere (the shop's checkout no
+longer prints a card number, so the search makes no exception); no record holds a key's name or a typed value; private
+fields send nothing typed. Then the consent cases on a page with a consent bar (data-consent="required"): before an
+answer, however the tag writes the word, and refused at once, nothing is sent; accepted and refused later, from the
 moment the click on Reject reaches the page cake.js makes no batch and starts no upload, and the visit id is gone;
 accepted, every page is recorded. The refusal's moment and the uploads the page started are taken in the page itself,
 on the clock cake.js stamps its batches with (tests/browser/consent.mjs, watchRefusal): a mark taken by the driver
@@ -33,11 +34,12 @@ sys.path.insert(0, HERE)
 from browser import harness, uploads  # noqa: E402  (tests/ is put on sys.path first)
 
 CARD = "4242 4242 4242 4242"
-PRIVATE_FIELDS = {"#secret", "#pw", "#cc", "#cardnumber", "#expiry", "#cvc"}
+PRIVATE_FIELDS = {"#secret", "#pw", "#cc", "#cc-billing", "#cardnumber", "#expiry", "#cvc", "#nested",
+                  "#component"}  # the component around #nested, which the page sees as its events' target
 KEY_FIELDS = {"t", "ty", "tr", "hf", "vs", "kc", "ce", "rp", "s", "r"}
 INPUT_FIELDS = {"t", "ty", "tr", "hf", "vs", "it", "ic", "len", "s", "r"}
 NAMING_FIELDS = {"key", "code", "keyCode", "which", "charCode", "char", "data", "value", "text"}
-PLAN = ("privacy:1,consent_reject:1,consent_accept_reject:1,consent_accept:1,"
+PLAN = ("privacy:1,consent_waiting:1,consent_reject:1,consent_accept_reject:1,consent_accept:1,"
         "consent_reject_while_zipping:1,consent_reject_in_flight:1")
 
 
@@ -137,7 +139,9 @@ class PrivacyRecording(unittest.TestCase):
 
     def test_only_the_fields_that_may_be_recorded_send_key_events(self):
         # On the test page the canary is typed into three fields cake.js may record (#name, #notes, the editable
-        # #note) and into #secret, #pw, and this run's card number into #cc: only the first three's keys arrive.
+        # #note) and into #secret, #pw and #nested, which is two shadow roots deep, in the private part of a component;
+        # and this run's card number into #cc and into #cc-billing, whose autocomplete names its section and group
+        # first and is written in capitals, as HTML allows: only the first three's keys arrive.
         page = next(view for view in self.runs["privacy-1"] if view["urls"][0].endswith("/pages/private.html"))
         keydowns = [r for r in page["r"] if r.get("ty") == "keydown"]
         self.assertEqual(len(keydowns), 3 * len(self.canary))
@@ -148,6 +152,12 @@ class PrivacyRecording(unittest.TestCase):
                 self.assertNotIn(record.get("s"), PRIVATE_FIELDS)
 
     # ---------------------------------------------------------------- consent
+    def test_before_an_answer_nothing_is_sent_however_the_tag_writes_required(self):
+        log = self.logs["consent_waiting-1"]
+        self.assertEqual(log["consent"], "Required")
+        self.assertEqual(self.entries_during("consent_waiting-1"), [])
+        self.assertIsNone(log["visit_id"])
+
     def test_refused_at_once_nothing_is_sent(self):
         log = self.logs["consent_reject-1"]
         self.assertEqual(self.entries_during("consent_reject-1"), [])

@@ -93,6 +93,24 @@ class View(unittest.TestCase):
         self.addCleanup(con.close)
         self.assertEqual(log_report.last(con)["format"], "nginx-agentcake")
 
+    def test_a_record_of_no_possible_time_is_bad_and_the_others_are_read(self):
+        """An import before 0.6.9 reads Caddy's unix_nano times as seconds: past every integer the database holds."""
+        create_secret()
+        body = envelope([record(t_ms) for t_ms in (1797740202500123456000, 2 ** 63, -1, int(time.time() * MS_PER_S))])
+        answer = self.post(body, sign(srv_secret(), body, int(time.time() * MS_PER_S)))
+        self.assertEqual(answer.status, 200)
+        counts = json.loads(answer.body)
+        self.assertEqual((counts["bad"], counts["unmatched"]), (3, 1))
+
+    def test_a_record_with_half_a_character_stops_no_other(self):
+        """JSON can hold one (RFC 8259 8.2: "\\ud800"), UTF-8 and the database cannot."""
+        create_secret()
+        now = int(time.time() * MS_PER_S)
+        body = envelope([dict(record(now - 60_000 * number), **part) for number, part in enumerate((
+            {"u": "/\ud800"}, {"h": "shop.example\ud800"}, {"hd": {UA: "Bot \ud800\udce9"}}, {}))])
+        answer = self.post(body, sign(srv_secret(), body, now))
+        self.assertEqual((answer.status, json.loads(answer.body)["unmatched"]), (200, 4))
+
     def test_read_envelope_keeps_omitted_missing_distinct_from_empty_list(self):
         explicit = edge_api.read_envelope(envelope(format_name="nginx-custom"))
         self.assertEqual(explicit["fields"]["missing"], [])

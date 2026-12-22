@@ -163,9 +163,10 @@ def request_facts(headers, origin, lb, found):
 
 def address_hashes(salt, address):
     """{"ip_hash", "net_hash"}: HMAC-SHA256 with the salt of the address and of its /24 or /48 (ip_prefix), cut to
-    ip_hash_hex hex digits; an IPv4-mapped IPv6 address hashes as its IPv4. {} for text that is not an address."""
+    ip_hash_hex hex digits; an IPv4-mapped IPv6 address hashes as its IPv4, a link-local one without its zone, which
+    names a link of the computer that wrote it (RFC 4007 11.2: fe80::1%eth0). {} for text that is not an address."""
     try:
-        ip = ipaddress.ip_address(str(address).strip())
+        ip = ipaddress.ip_address(ipaddress.ip_address(str(address).strip()).packed)  # its bytes hold no zone
     except ValueError:
         return {}
     ip = getattr(ip, "ipv4_mapped", None) or ip

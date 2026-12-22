@@ -175,11 +175,12 @@ class UpgradingFrom066(unittest.TestCase):
                       "recorded while 0.6.7 ran, can make it restart again and again, even if none did before the "
                       "upgrade.", self.text)
         # SERVER.md's way back, which the entry sends the owner to, says the same for this release, before the steps
-        # that restore the backup: an owner who reads them first loses the visits recorded since the upgrade. 0.6.8 has
-        # 0.6.7's tables, so it holds for an owner who went from 0.6.6 straight to 0.6.8 too
+        # that restore the backup: an owner who reads them first loses the visits recorded since the upgrade. 0.6.8
+        # and 0.6.9 have 0.6.7's tables, so it holds for an owner who went from 0.6.6 straight to one of them too
         server = flat(self.server)
-        exception = server.index("Back from 0.6.8 or 0.6.7 to 0.6.6, you don't need to restore the backup: 0.6.6 opens "
-                                 "the database as the newer release left it, with the visits recorded since, and "
+        exception = server.index("Back from 0.6.9, 0.6.8 or 0.6.7 to 0.6.6, you don't need to restore the backup: "
+                                 "0.6.6 opens the database as the newer release left it, with the visits recorded "
+                                 "since, and "
                                  "classifies the sessions again. As it does, it needs as much memory as it always did: a "
                                  "long session, such as one recorded while the newer release ran, can make it restart "
                                  "again and again. With systemd, also leave Caddy as it is: 0.6.6 works behind the newer "

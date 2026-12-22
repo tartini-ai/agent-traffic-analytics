@@ -241,11 +241,13 @@ async function typeInto(page, locator, text) {
 
 async function privacy(page, log) {
   await page.goto(base + '/pages/private.html')
-  for (const field of ['#name', '#secret', '#pw', '#notes', '#note']) await typeInto(page, page.locator(field), canary)
-  await typeInto(page, page.locator('#cc'), card)
+  for (const field of ['#name', '#secret', '#pw', '#notes', '#note', '#nested']) await typeInto(page, page.locator(field), canary)
+  for (const field of ['#cc', '#cc-billing']) await typeInto(page, page.locator(field), card)
   const frame = page.frameLocator('#pay')
   await typeInto(page, frame.locator('#holder'), canary)
   await typeInto(page, frame.locator('#card'), card)
+  await typeInto(page, page.frameLocator('#letter').locator('body'), canary)
+  await page.evaluate((text) => window.tellPrivateParts(text), canary)
   await sleep(600)
   // The shop's checkout, the canary in every text field: typed key by key in some, filled at once in others.
   await page.goto(base + '/demo/product?id=classic-tee')

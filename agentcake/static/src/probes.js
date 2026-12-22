@@ -26,8 +26,10 @@ function withTimeout(promise) {
   })
 }
 
-// Read in the page and in a worker: automation that patches navigator in the page often forgets workers.
-function navigatorFacts() {
+// Read in the page and in a worker: automation that patches navigator in the page often forgets workers. The worker
+// runs this function's text, and knows no name of this script's, which the release's minifier makes short: the function
+// is given what it reads.
+function navigatorFacts(navigator) {
   return {
     userAgent: navigator.userAgent,
     platform: navigator.platform,
@@ -50,7 +52,7 @@ function comparable(key, value) {
 
 function workerConsistency() {
   return new Promise(function (resolve, reject) {
-    var source = 'var navigatorFacts = ' + navigatorFacts.toString() + '; postMessage(navigatorFacts())'
+    var source = 'postMessage((' + navigatorFacts.toString() + ')(navigator))'
     var url = URL.createObjectURL(new Blob([source], { type: 'text/javascript' }))
     var worker = new Worker(url)
     var finish = function () {
@@ -59,7 +61,7 @@ function workerConsistency() {
     }
     worker.onmessage = function (e) {
       finish()
-      var page = navigatorFacts()
+      var page = navigatorFacts(navigator)
       var differs = Object.keys(page).filter(function (key) {
         var mine = page[key]
         var theirs = e.data[key]
@@ -161,7 +163,7 @@ function resolves(context, family) {
 }
 
 function fonts() {
-  var context = document.createElement('canvas').getContext('2d')
+  var context = C.own(document, 'createElement')('canvas').getContext('2d')
   if (!context) return Promise.resolve(null)
   var found = {}
   CFG.probes.fonts.forEach(function (font) {
@@ -180,7 +182,7 @@ function systemFontNames() {
   var names = CFG.probes.system_font_names
   if (new RegExp(names.apple_claim).test(said)) return Promise.resolve('agree')
   if (!new RegExp(names.other_claim).test(said)) return Promise.resolve('unknown')
-  var context = document.createElement('canvas').getContext('2d')
+  var context = C.own(document, 'createElement')('canvas').getContext('2d')
   if (!context) return Promise.resolve('unknown')
   var apple = names.keywords.some(function (keyword) {
     return resolves(context, keyword)

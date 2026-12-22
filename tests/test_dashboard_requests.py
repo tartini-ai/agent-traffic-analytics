@@ -58,7 +58,8 @@ class Requests(unittest.TestCase):
 class OddRequests(Requests):
     def test_no_spelling_of_an_api_path_nor_another_method_reaches_its_data_without_a_login(self):
         """The route table looks up the path urlsplit reads: a path written another way is another path (a 404, or a
-        page, which holds no data), or the same one with its login; a method with no answer of its own gets 501."""
+        page, which holds no data), or the same one with its login; a HEAD is refused as a GET is, and a method with no
+        answer of its own gets 501."""
         for path in ("/api/overview", "//api/overview", "/api//overview", "/api/overview/", "/api/./overview",
                      "/x/../api/overview", "/%61pi/overview", "/api%2Foverview", "/API/overview", "/api/overview?x=1",
                      "//x/api/overview", "https://agentcake.example.com/api/overview",
@@ -66,9 +67,9 @@ class OddRequests(Requests):
             with self.subTest(path=path):
                 answer = self.running.get(path)
                 self.assertFalse(answer.status == 200 and isinstance(answer.body, dict), (answer.status, answer.body))
-        for method in ("HEAD", "PUT", "DELETE", "PATCH", "TRACE"):
+        for method, status in (("HEAD", 401), ("PUT", 501), ("DELETE", 501), ("PATCH", 501), ("TRACE", 501)):
             with self.subTest(method=method):
-                self.assertGreaterEqual(self.running.send(method, "/api/overview").status, 400)
+                self.assertEqual(self.running.send(method, "/api/overview").status, status)
 
     def test_no_file_but_the_pages_and_the_players_two_is_served(self):
         """A path is read as a file of the compiled pages only where its real path stays in their folder (a path

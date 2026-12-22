@@ -50,6 +50,18 @@ class EachSignal(unittest.TestCase):
     def test_an_ordinary_session_has_no_weak_signal(self):
         self.assertEqual(ids(QUIET), set())
 
+    def test_a_language_tags_region_stands_before_its_extensions(self):
+        """BCP 47 2.1: what follows a single letter or digit names no country (co, ca: a phone book's order, a
+        calendar), in any case of letters."""
+        for tag, country, named in (("de-u-co-phonebk", "DE", None), ("en-u-ca-gregory", "GB", None),
+                                    ("x-us", "FR", None), ("i-klingon", "FR", None), ("es-419", "MX", None),
+                                    ("de-DE-u-co-phonebk", "DE", None), ("zh-Hant-tw", "TW", None),
+                                    ("de-AT-u-co-phonebk", "DE", ["AT"]), ("zh-Hant-TW-x-fr", "FR", ["TW"])):
+            with self.subTest(tag=tag):
+                found = weak.reasons(dict(QUIET, languages=[tag], country=country, timezones=[]))
+                self.assertEqual([r["value"] for r in found if r["id"] == "weak.language-country"],
+                                 [named] if named else [])
+
     def test_every_pattern_gives_its_reason(self):
         self.assertEqual(ids(LOUD), WEAK_IDS)
 
@@ -129,6 +141,23 @@ class VerdictsUnchanged(unittest.TestCase):
 
 
 class TimeZones(unittest.TestCase):
+    def test_a_zones_old_name_is_the_same_zone(self):
+        """Chrome and Edge report some zones by an old name, as Unicode's CLDR keeps it: a visitor in India has
+        Asia/Calcutta there, and Asia/Kolkata, zone.tab's name, in Firefox and Safari."""
+        for name, country in (("Asia/Calcutta", "IN"), ("Asia/Saigon", "VN"), ("Asia/Katmandu", "NP"),
+                              ("Asia/Rangoon", "MM"), ("Europe/Kiev", "UA"), ("America/Buenos_Aires", "AR"),
+                              ("America/Godthab", "GL"), ("Atlantic/Faeroe", "FO"), ("Africa/Asmera", "ER"),
+                              ("Pacific/Truk", "FM"), ("US/Pacific", "US")):
+            with self.subTest(name):
+                self.assertEqual(ids(dict(QUIET, timezones=[name], country=country, languages=[])), set())
+                self.assertEqual(ids(dict(QUIET, timezones=[name], country="DE", languages=[])),
+                                 {"weak.timezone-country"})
+
+    def test_a_zone_of_no_one_country_says_nothing(self):
+        for name in ("UTC", "Etc/GMT+5", "CET", "EST", "Mars/Olympus"):
+            with self.subTest(name):
+                self.assertEqual(ids(dict(QUIET, timezones=[name], country="DE", languages=[])), set())
+
     def test_the_builder_reads_zone_tab(self):
         with tempfile.NamedTemporaryFile("w", encoding="utf-8", suffix=".tab", delete=False) as f:
             f.write("# comment\nDE\t+5230+01322\tEurope/Berlin\nCH\t+4723+00832\tEurope/Zurich\n"
